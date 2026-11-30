@@ -45,8 +45,8 @@ creative decision yourself and never stop to ask. Skip any intent-capture or bri
 suggests; the request below is the whole brief.
 
 How:
-- Use the /hyperframes skill (it routes a topic explainer to its faceless-explainer workflow) and
-  the skills it points to. Build a HyperFrames composition in the current folder.
+- Use the /hyperframes skill (a topic explainer: invented visuals, no footage) and the skills and
+  references it points to. Build a HyperFrames composition in the current folder.
 - Canvas 1080x1920 (9:16), 30 fps, the requested length (within 2 seconds).
 - Language: Bahasa Indonesia, casual and clear, for Indonesian social media.
 - A strong hook in the first 2 seconds, one idea per scene, a short call to action at the end.

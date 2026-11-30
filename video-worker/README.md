@@ -38,7 +38,7 @@ Prasyarat di host (bukan di container):
    ```
 3. **Skill HyperFrames** untuk Claude Code user itu:
    ```sh
-   npx hyperframes skills      # memasang skill hyperframes, faceless-explainer, media-use, dst. ke ~/.claude/skills
+   npx hyperframes skills      # memasang skill hyperframes, media-use, dst. ke ~/.claude/skills
    ```
 4. **TTS (HeyGen)**: pasang CLI `heygen` (v0.3.0+, lihat https://developers.heygen.com/cli), lalu
    ```sh
