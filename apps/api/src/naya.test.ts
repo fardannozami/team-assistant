@@ -2,7 +2,7 @@
  * Naya: single sign-on helpers and the MCP endpoint Hermes agents call.
  */
 import { describe, expect, test } from "bun:test";
-import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema } from "@repo/shared";
+import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
 import { handleRpc, type McpTool } from "./modules/mcp/protocol.js";
 import { READ_TOOLS } from "./modules/mcp/tools.js";
@@ -49,6 +49,12 @@ describe("video reels", () => {
     expect(nayaVideoSchema.safeParse({ topic: "ab" }).success).toBe(false);
     expect(nayaVideoSchema.safeParse({ topic: "Tips hemat listrik", durationSec: 45 }).success).toBe(false);
     expect(nayaVideoSchema.parse({ topic: "Tips", durationSec: 60, notes: "untuk ibu rumah tangga" }).durationSec).toBe(60);
+  });
+
+  test("a HeyGen key is one trimmed token of a sensible length", () => {
+    expect(nayaVideoSettingsSchema.parse({ heygenApiKey: "  sk_V2_abcdef123456  " })).toEqual({ heygenApiKey: "sk_V2_abcdef123456" });
+    expect(nayaVideoSettingsSchema.safeParse({ heygenApiKey: "short" }).success).toBe(false);
+    expect(nayaVideoSettingsSchema.safeParse({ heygenApiKey: "two words here" }).success).toBe(false);
   });
 
   test("the worker reports done with a caption, or failed with an error", () => {

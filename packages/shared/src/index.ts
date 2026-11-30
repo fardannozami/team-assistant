@@ -454,6 +454,11 @@ export const nayaVideoSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
 });
 
+/** Video Reels settings: the workspace's own HeyGen API key (platform.heygen.com/api-keys). */
+export const nayaVideoSettingsSchema = z.object({
+  heygenApiKey: z.string().trim().min(10, "API key HeyGen terlalu pendek").max(300).regex(/^\S+$/, "API key tidak boleh berisi spasi"),
+});
+
 /** What the video worker reports when a job ends. */
 export const nayaVideoFinishSchema = z.discriminatedUnion("status", [
   z.object({

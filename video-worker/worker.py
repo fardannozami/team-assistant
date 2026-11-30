@@ -97,7 +97,7 @@ def api(method: str, path: str, body: bytes | dict | None = None, content_type: 
         raise RuntimeError(f"API {method} {path}: HTTP {e.code} {e.read()[:300]!r}") from e
 
 
-def claude(prompt: str, cwd: Path) -> dict:
+def claude(prompt: str, cwd: Path, heygen_key: str | None = None) -> dict:
     cmd = [
         "claude", "-p",
         "--output-format", "json",
@@ -109,8 +109,11 @@ def claude(prompt: str, cwd: Path) -> dict:
         "--no-session-persistence",
         "--append-system-prompt", SYSTEM,
     ]
-    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=cwd)
-    (cwd / "claude.log").write_text(f"exit {p.returncode}\n--- stdout\n{p.stdout}\n--- stderr\n{p.stderr}")
+    # The workspace's own HeyGen key (set in Naya) wins over the host's `heygen auth login`.
+    env = {**os.environ, **({"HEYGEN_API_KEY": heygen_key} if heygen_key else {})}
+    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=cwd, env=env)
+    transcript = f"exit {p.returncode}\n--- stdout\n{p.stdout}\n--- stderr\n{p.stderr}"
+    (cwd / "claude.log").write_text(transcript.replace(heygen_key, "[HEYGEN_API_KEY]") if heygen_key else transcript)
     if p.returncode != 0:
         raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-600:]}")
     out = json.loads(p.stdout)
@@ -132,7 +135,7 @@ def make(job: dict) -> None:
     )
     log(f"{jid}: start ({job['durationSec']}s) {job['topic'][:80]!r}")
     try:
-        ans = claude(prompt, folder)
+        ans = claude(prompt, folder, job.get("heygenApiKey"))
         video = folder / "final.mp4"
         if not ans.get("ok"):
             raise RuntimeError(ans.get("reason") or "Claude could not finish the video.")

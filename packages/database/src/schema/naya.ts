@@ -159,3 +159,13 @@ export const nayaVideos = pgTable(
   },
   (t) => [index("naya_videos_workspace_created_idx").on(t.workspaceId, t.createdAt)],
 );
+
+/** Per-workspace keys for Video Reels (bring your own key). The worker hands them to Claude's tools. */
+export const nayaVideoSettings = pgTable("naya_video_settings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  workspaceId: workspaceRef().unique(),
+  heygenApiKey: text("heygen_api_key"), // encrypted (encryptSecret); voiceover TTS through the heygen CLI
+  heygenApiKeyHint: text("heygen_api_key_hint"), // last 4 characters, for display
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

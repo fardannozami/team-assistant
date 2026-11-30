@@ -972,7 +972,9 @@ a.primary-button { display: inline-block; text-align: center; text-decoration: n
 .continue-box { border-top: 1px dashed var(--border-strong); margin-top: 14px; padding-top: 12px; }
 
 /* Video Reels */
-.video-form-card { max-width: 760px; }
+.video-form-card { display: grid; gap: 10px; max-width: 760px; }
+.video-form-card + .video-form-card { margin-top: 14px; }
+.video-form-card > p, .video-form-card h2 { margin: 0; }
 .video-form-card h2, .video-item h2 { font-size: 21px; font-weight: 500; letter-spacing: -.03em; margin-bottom: 14px; }
 .video-list { display: grid; gap: 14px; margin-top: 24px; }
 .video-item { display: grid; gap: 12px; }

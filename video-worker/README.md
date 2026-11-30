@@ -40,12 +40,16 @@ Prasyarat di host (bukan di container):
    ```sh
    npx hyperframes skills      # memasang skill hyperframes, media-use, dst. ke ~/.claude/skills
    ```
-4. **TTS (HeyGen)**: pasang CLI `heygen` (v0.3.0+, lihat https://developers.heygen.com/cli), lalu
+4. **TTS (HeyGen)**: pasang CLI `heygen` (v0.3.0+, lihat https://developers.heygen.com/cli):
    ```sh
-   heygen auth login --oauth   # OAuth = kuota gratis langganan; --api-key memakai kredit API
-   npx hyperframes media-use resolve --doctor
+   curl -fsSL https://static.heygen.ai/cli/install.sh | bash   # ke ~/.local/bin
    ```
-   Tanpa TTS yang berfungsi, job gagal dengan alasan "heygen belum login" agar terlihat di Naya.
+   API key-nya dibawa sendiri oleh tiap workspace (*bring your own key*): Owner/Admin mengisinya di
+   Naya › Video Reels › Pengaturan HeyGen. Key disimpan terenkripsi (`naya_video_settings`), dikirim
+   ke worker saat klaim, lalu diberikan ke Claude sebagai `HEYGEN_API_KEY`, yang didahulukan CLI
+   `heygen` di atas login yang tersimpan. Tanpa key di Naya, worker memakai login host
+   (`heygen auth login`) bila ada. Tanpa keduanya, job gagal dengan alasan "heygen belum login"
+   agar terlihat di Naya.
 5. Salin folder ini ke server, mis. `/root/team-assistant/video-worker/`.
 
 Crontab:

@@ -132,6 +132,71 @@ function VideoItem({ video, onChanged }: { video: Video; onChanged: () => void }
   </article>
 }
 
+interface VideoSettings { heygen: { configured: boolean; hint: string | null; updatedAt: string | null; updatedBy: string | null } }
+
+/** PUT/DELETE with a JSON answer; apiPost only posts. */
+async function send<T>(method: 'PUT' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
+  try {
+    const response = await apiFetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) })
+    const data = await response.json().catch(() => undefined) as (T & { error?: string }) | undefined
+    if (!response.ok || !data) return { ok: false, message: describeFailure(response.status, data?.error) }
+    return { ok: true, data }
+  } catch {
+    return { ok: false, message: describeFailure(undefined) }
+  }
+}
+
+/** Bring your own key: the workspace's HeyGen API key for the voiceover, stored encrypted by the API. */
+function HeygenSettings() {
+  const settings = usePolling<VideoSettings>('/api/videos/settings', 0)
+  const [saved, setSaved] = useState<VideoSettings>()
+  const [editing, setEditing] = useState(false)
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const current = saved ?? (settings.status === 'ready' ? settings.data : undefined)
+  const heygen = current?.heygen
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    const result = await send<VideoSettings>('PUT', '/api/videos/settings', { heygenApiKey: key })
+    setBusy(false)
+    if (!result.ok) { setMessage({ ok: false, text: result.message }); return }
+    setSaved(result.data)
+    setKey('')
+    setEditing(false)
+    setMessage({ ok: true, text: 'API key HeyGen tersimpan.' })
+  }
+  const remove = async () => {
+    if (!window.confirm('Hapus API key HeyGen? Video baru tidak akan punya voiceover sampai key diisi lagi.')) return
+    setBusy(true)
+    const result = await send<VideoSettings>('DELETE', '/api/videos/settings')
+    setBusy(false)
+    if (!result.ok) { setMessage({ ok: false, text: result.message }); return }
+    setSaved(result.data)
+    setMessage({ ok: true, text: 'API key HeyGen dihapus.' })
+  }
+
+  return <section className="card video-form-card" aria-labelledby="heygen-title">
+    <div className="video-item-head">
+      <div><p className="eyebrow">PENGATURAN · VOICEOVER</p><h2 id="heygen-title">API key HeyGen</h2></div>
+      {heygen && <span className={`badge ${heygen.configured ? 'good' : 'unknown'}`}>{heygen.configured ? `Terpasang ····${heygen.hint}` : 'Belum diisi'}</span>}
+    </div>
+    <p className="muted">Voiceover dibuat dengan TTS HeyGen memakai key milik workspace ini, jadi biayanya masuk ke kredit API akun HeyGen Anda. Buat key di <a href="https://platform.heygen.com/api-keys" target="_blank" rel="noopener">platform.heygen.com/api-keys</a>. Key disimpan terenkripsi dan tidak pernah ditampilkan lagi.</p>
+    {settings.status === 'failed' && !saved && <p className="form-error" role="alert">{settings.message}</p>}
+    {heygen?.configured && heygen.updatedAt && <p className="muted">Diubah {formatRelative(heygen.updatedAt)}{heygen.updatedBy ? ` oleh ${heygen.updatedBy}` : ''}.</p>}
+    {heygen && (editing || !heygen.configured
+      ? <form className="instruction-form" onSubmit={save}>
+        <label className="field-label" htmlFor="heygen-key">API key HeyGen</label>
+        <input id="heygen-key" className="text-input" type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} minLength={10} maxLength={300} required/>
+        <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || key.trim().length < 10}>{busy ? 'Menyimpan…' : 'Simpan key'}</button>{heygen.configured && <button type="button" className="secondary-button" onClick={() => { setEditing(false); setKey('') }}>Batal</button>}</div>
+      </form>
+      : <div className="review-actions"><button type="button" className="secondary-button" onClick={() => { setEditing(true); setMessage(undefined) }}>Ganti key</button><button type="button" className="secondary-button bad" disabled={busy} onClick={remove}>Hapus key</button></div>)}
+    {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+  </section>
+}
+
 export function Videos() {
   const list = usePolling<{ videos: Video[]; fetchedAt: string }>('/api/videos', 10_000)
   const [topic, setTopic] = useState('')
@@ -157,6 +222,7 @@ export function Videos() {
   }
 
   return <><PageTitle eyebrow="CLAUDE CODE × HYPERFRAMES" title="Video Reels">Tulis topiknya, Claude Code membuat naskah, voiceover bahasa Indonesia, caption, dan animasi 9:16 siap upload ke Instagram Reels atau TikTok.</PageTitle>
+    <HeygenSettings/>
     <section className="card video-form-card" aria-labelledby="video-form-title">
       <h2 id="video-form-title">Buat video baru</h2>
       <form className="instruction-form" onSubmit={submit}>

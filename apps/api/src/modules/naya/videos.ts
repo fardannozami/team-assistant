@@ -1,10 +1,11 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
-import { nayaSees, nayaVideoFinishSchema, nayaVideoSchema } from "@repo/shared";
-import { createDbClient, nayaVideos, users } from "@repo/database";
+import { nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
+import { createDbClient, nayaVideos, nayaVideoSettings, users } from "@repo/database";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
+import { decryptSecret, encryptSecret } from "../../lib/secrets.js";
 import { parseWith } from "../../lib/validate.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
@@ -51,7 +52,54 @@ async function findVideo(workspaceId: string, id: string) {
   return row;
 }
 
+/** The workspace's HeyGen key, decrypted; null when none is set or it can no longer be read. */
+async function heygenKey(workspaceId: string): Promise<string | null> {
+  const [row] = await db.select({ key: nayaVideoSettings.heygenApiKey }).from(nayaVideoSettings).where(eq(nayaVideoSettings.workspaceId, workspaceId)).limit(1);
+  if (!row?.key) return null;
+  try {
+    return await decryptSecret(row.key);
+  } catch {
+    console.warn(`naya videos: HeyGen key of workspace ${workspaceId} cannot be decrypted (ENCRYPTION_KEY changed?)`);
+    return null;
+  }
+}
+
+async function settingsOf(workspaceId: string) {
+  const [row] = await db
+    .select({ hint: nayaVideoSettings.heygenApiKeyHint, updatedAt: nayaVideoSettings.updatedAt, updatedBy: users.name })
+    .from(nayaVideoSettings)
+    .leftJoin(users, eq(users.id, nayaVideoSettings.updatedBy))
+    .where(eq(nayaVideoSettings.workspaceId, workspaceId))
+    .limit(1);
+  return { heygen: { configured: Boolean(row?.hint), hint: row?.hint ?? null, updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null } };
+}
+
 /* ---------- Owner/Admin ---------- */
+
+// Settings come before "/:id" so "settings" is never read as a video id.
+videosApi.get("/settings", requireRole(), canMake, async (c) => c.json(await settingsOf(getWorkspaceId(c))));
+
+/** Bring your own key: the workspace's HeyGen API key for the voiceover. Never sent back, only its last 4 characters. */
+videosApi.put("/settings", requireRole(), canMake, async (c) => {
+  const { heygenApiKey } = parseWith(nayaVideoSettingsSchema, await c.req.json());
+  const workspaceId = getWorkspaceId(c);
+  const actorId = getActorId(c);
+  const values = { heygenApiKey: await encryptSecret(heygenApiKey), heygenApiKeyHint: heygenApiKey.slice(-4), updatedBy: actorId, updatedAt: new Date() };
+  await db.insert(nayaVideoSettings).values({ workspaceId, ...values }).onConflictDoUpdate({ target: nayaVideoSettings.workspaceId, set: values });
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { heygen: true });
+  return c.json(await settingsOf(workspaceId));
+});
+
+videosApi.delete("/settings", requireRole(), canMake, async (c) => {
+  const workspaceId = getWorkspaceId(c);
+  const actorId = getActorId(c);
+  await db
+    .update(nayaVideoSettings)
+    .set({ heygenApiKey: null, heygenApiKeyHint: null, updatedBy: actorId, updatedAt: new Date() })
+    .where(eq(nayaVideoSettings.workspaceId, workspaceId));
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { heygen: false });
+  return c.json(await settingsOf(workspaceId));
+});
 
 videosApi.get("/", requireRole(), canMake, async (c) => {
   const rows = await db
@@ -109,7 +157,10 @@ videosApi.delete("/:id", requireRole(), canMake, async (c) => {
 
 /* ---------- video-worker (x-internal-token + x-workspace-id) ---------- */
 
-/** The oldest queued job, now running; null when there is none. Also fails runs left by a dead worker. */
+/**
+ * The oldest queued job, now running; null when there is none. Also fails runs left by a dead worker.
+ * Carries the workspace's own HeyGen key (if set), which the worker passes to Claude's tools as HEYGEN_API_KEY.
+ */
 videosApi.post("/claim", ...worker, async (c) => {
   const workspaceId = getWorkspaceId(c);
   await db
@@ -132,7 +183,7 @@ videosApi.post("/claim", ...worker, async (c) => {
       .returning({ id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes });
     return claimed ?? null;
   });
-  return c.json({ job });
+  return c.json({ job: job && { ...job, heygenApiKey: await heygenKey(workspaceId) } });
 });
 
 /** The rendered MP4 as the raw request body. */
