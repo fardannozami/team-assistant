@@ -483,6 +483,11 @@ export async function systemRun(file: string, args: string[], options: RunOption
     const failure = describeFailure(error)
     const benign = options.benign?.test(failure.stdout) ?? false
     recordCommand({ command, ok: benign, durationMs: Date.now() - started, at: new Date(started).toISOString(), ...(benign ? {} : { error: failure.message }) })
+    // Only the count reaches Naya (Panel › Stats); the cause goes to `docker logs` for whoever debugs it.
+    if (!benign) {
+      const reason = failure.stderr.trim().split('\n').pop()?.slice(0, 300)
+      console.warn(`hermes-bridge: ${command} failed after ${Date.now() - started} ms (${failure.code}): ${failure.message}${reason ? ` ${reason}` : ''}`)
+    }
     throw failure
   }
 }

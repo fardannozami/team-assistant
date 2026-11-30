@@ -190,13 +190,12 @@ function hudItems(office: OfficeSnapshot | undefined, dashboard: DashboardSnapsh
     items.push({ label: 'Gateway', value: `${summary.gatewaysReachable}/${summary.gatewaysDeclared}`, title: 'Profil yang gateway Hermes-nya berjalan (agent khusus CLI tidak butuh gateway)', page: 'Agents' })
   }
   if (!dashboard) return items
-  const { tasks, calendar, commands } = dashboard
+  const { tasks, calendar } = dashboard
   if (tasks.availability === 'available') {
     const open = Object.entries(tasks.byStatus).filter(([status]) => !['done', 'archived'].includes(status)).reduce((sum, [, count]) => sum + count, 0)
     items.push({ label: 'Tugas', value: `${tasks.byStatus.running ?? 0} dikerjakan · ${open} terbuka`, page: 'Task Board' })
   } else items.push({ label: 'Tugas', value: 'Tidak tersedia', tone: 'warn', page: 'Task Board' })
   if (calendar.availability === 'available') items.push({ label: 'Cron berikutnya', value: calendar.nextRun ? formatDateTime(calendar.nextRun) : '—', page: 'Calendar' })
-  if (commands.failed > 0) items.push({ label: 'Error CLI', value: String(commands.failed), tone: 'bad', title: 'Pembacaan CLI Hermes yang gagal' })
   return items
 }
 

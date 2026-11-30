@@ -77,7 +77,6 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     onSignedOut()
   }
 
-  const alerts = (data && data.commands.failed > 0 ? 1 : 0)
   const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/> : page === 'Usage' ? <Usage/>: page === 'Task Board' ? <TaskBoard/> : page === 'My Tasks' ? <MyTasks/> : page === 'Calendar' ? <Calendar/> : page === 'Video' ? <Videos/> : <Settings/>
 
   return <div className={`app${page === 'Office' ? ' app-office' : ''}`}>
@@ -88,7 +87,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
       <div className="sidebar-note"><span className="dot"/> {me.user.name.toUpperCase()} · {(me.user.role ?? 'TANPA PERAN').toUpperCase()}</div>
       <small className="drawer-hint">Tekan M untuk membuka atau menutup menu</small>
     </aside>
-    <main><header><span className="header-title"><button type="button" ref={menuButton} className="icon-button menu-button" onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))} aria-controls="app-sidebar" aria-expanded={menuOpen} aria-label={menuOpen ? 'Tutup menu' : 'Buka menu'} title="Menu (M)">☰{alerts > 0 && <span className="menu-alert" aria-label={`${alerts} peringatan di menu`}/>}</button><span>NAYA / {pageLabel(page).toUpperCase()}</span></span><span className="header-actions"><span className={`sync-label${dashboard.status === 'failed' ? ' text-bad' : ''}`}>{syncLabel}</span><button type="button" className="icon-button theme-toggle" onClick={toggleTheme} aria-label={`Ganti ke mode ${theme === 'dark' ? 'terang' : 'gelap'}`} title={`Ganti ke mode ${theme === 'dark' ? 'terang' : 'gelap'}`}>{theme === 'dark' ? '☀' : '☾'}</button>
+    <main><header><span className="header-title"><button type="button" ref={menuButton} className="icon-button menu-button" onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))} aria-controls="app-sidebar" aria-expanded={menuOpen} aria-label={menuOpen ? 'Tutup menu' : 'Buka menu'} title="Menu (M)">☰</button><span>NAYA / {pageLabel(page).toUpperCase()}</span></span><span className="header-actions"><span className={`sync-label${dashboard.status === 'failed' ? ' text-bad' : ''}`}>{syncLabel}</span><button type="button" className="icon-button theme-toggle" onClick={toggleTheme} aria-label={`Ganti ke mode ${theme === 'dark' ? 'terang' : 'gelap'}`} title={`Ganti ke mode ${theme === 'dark' ? 'terang' : 'gelap'}`}>{theme === 'dark' ? '☀' : '☾'}</button>
         <span className="account"><button type="button" className="refresh-button account-button" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen(!accountOpen)} title={me.user.email}>{me.user.name}<small>{me.user.role ?? 'Tanpa peran'}</small></button>
           {accountOpen && <span className="account-menu" role="menu"><a role="menuitem" href={DAILY_URL} target="_blank" rel="noopener">Buka daily ↗</a><button type="button" role="menuitem" onClick={signOut}>Keluar</button></span>}</span></span></header>
       {!me.hermes && <section className="notice" role="alert"><strong>Hermes belum terhubung.</strong> API daily belum diberi HERMES_BRIDGE_URL dan BRIDGE_TOKEN, jadi kantor dan papan tugas kosong.</section>}

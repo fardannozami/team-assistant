@@ -535,7 +535,6 @@ aside.drawer[hidden] { display: none; }
 .drawer .sidebar-note { display: block; margin-top: auto; padding-top: 20px; }
 .drawer-hint { color: var(--text-dim); display: block; margin-top: 8px; }
 .menu-button { position: relative; }
-.menu-alert { background: var(--c-ff9d8f); border: 2px solid var(--surface); border-radius: 50%; height: 10px; position: absolute; right: -4px; top: -4px; width: 10px; }
 .header-actions { gap: 10px; }
 
 /* Office is the home page and fills the screen below the header. */
