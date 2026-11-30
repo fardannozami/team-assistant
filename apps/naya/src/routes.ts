@@ -1,4 +1,4 @@
-export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Usage', 'Calendar', 'Settings'] as const
+export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Usage', 'Calendar', 'Video', 'Settings'] as const
 export type Page = typeof navigation[number]
 
 /** The page shown when the address names no page (or an unknown one). */
@@ -12,14 +12,15 @@ const LABELS: Record<Page, string> = {
   Usage: 'Pemakaian',
   'Task Board': 'Papan Tugas',
   Calendar: 'Kalender',
+  Video: 'Video Reels',
   Settings: 'Pengaturan',
 }
 
-/** Pages only some roles see: Agent, Kalender and Pemakaian. */
-const VIEW_OF: Partial<Record<Page, 'agents' | 'calendar' | 'usage'>> = { Agents: 'agents', Calendar: 'calendar', Usage: 'usage' }
+/** Pages only some roles see: Agent, Kalender, Pemakaian and Video Reels. */
+const VIEW_OF: Partial<Record<Page, 'agents' | 'calendar' | 'usage' | 'videos'>> = { Agents: 'agents', Calendar: 'calendar', Usage: 'usage', Video: 'videos' }
 
 /** Whether a person with these views may open the page (everyone sees the others). */
-export function canOpen(page: Page, see: { agents: boolean; calendar: boolean; usage: boolean } | undefined): boolean {
+export function canOpen(page: Page, see: { agents: boolean; calendar: boolean; usage: boolean; videos: boolean } | undefined): boolean {
   const view = VIEW_OF[page]
   return !view || !!see?.[view]
 }

@@ -30,6 +30,7 @@ import { teamToday, withOwnTasks } from "./team.js";
 import { boardOf, cardSummaries, continueCard, currentBoard, decideItem, getChecklist, inbox, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyHandoffs } from "./notify.js";
+import { videosApi } from "./videos.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -269,6 +270,10 @@ nayaApi.post("/tasks/:id/continue", anyone, async (c) => {
 
 /** The worker, every 10 minutes: hand reviewed cards to their PIC over WhatsApp, nudge overdue ones. */
 nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) => c.json(await notifyHandoffs(getWorkspaceId(c))));
+
+/* ---------- Video Reels (Owner/Admin; rendered by video-worker) ---------- */
+
+nayaApi.route("/videos", videosApi);
 
 /* ---------- Chat with an agent (SSE) ---------- */
 

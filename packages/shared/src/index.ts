@@ -405,6 +405,8 @@ export const NAYA_VIEWS = {
   calendar: ["Owner", "Admin", "Manager", "PM"],
   /** Pemakaian: tokens and AI cost (PM and Manager may look, nothing there changes anything). */
   usage: ["Owner", "Admin", "Manager", "PM"],
+  /** Video Reels: Claude Code renders reels from a topic (costs Claude and TTS credits). */
+  videos: ["Owner", "Admin"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;
 export type NayaView = keyof typeof NAYA_VIEWS;
 
@@ -440,6 +442,27 @@ export function nayaGroupOf(pic: string | null | undefined): NayaGroup | null {
  */
 export const NAYA_NEXT_STEPS = ["design", "development", "none"] as const;
 export type NayaNext = (typeof NAYA_NEXT_STEPS)[number];
+
+/** Lengths a reel can be, in seconds. */
+export const NAYA_VIDEO_DURATIONS = [15, 30, 60] as const;
+export const NAYA_VIDEO_STATUSES = ["queued", "running", "done", "failed"] as const;
+
+/** A reel for Claude Code to make: topic, length and optional notes on style or audience. */
+export const nayaVideoSchema = z.object({
+  topic: z.string().trim().min(3, "Topik minimal 3 karakter").max(500),
+  durationSec: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+/** What the video worker reports when a job ends. */
+export const nayaVideoFinishSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("done"),
+    title: z.string().trim().max(200).optional(),
+    caption: z.string().trim().max(2200).optional(),
+  }),
+  z.object({ status: z.literal("failed"), error: z.string().max(2000) }),
+]);
 
 export const nayaInstructionSchema = z.object({
   title: z.string().trim().min(1, "Judul wajib diisi").max(200),

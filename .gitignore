@@ -46,3 +46,7 @@ claude-worker/work/
 claude-worker/.lock
 claude-worker/state.json
 claude-worker/worker.log
+# video-worker runtime files (server only)
+video-worker/work/
+video-worker/.lock
+video-worker/worker.log

@@ -2,7 +2,7 @@
  * Naya: single sign-on helpers and the MCP endpoint Hermes agents call.
  */
 import { describe, expect, test } from "bun:test";
-import { createApiTokenSchema } from "@repo/shared";
+import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema } from "@repo/shared";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
 import { handleRpc, type McpTool } from "./modules/mcp/protocol.js";
 import { READ_TOOLS } from "./modules/mcp/tools.js";
@@ -36,6 +36,25 @@ describe("whatsapp sign-in link", () => {
     expect(isNayaKeyword("  naya ")).toBe(true);
     expect(isNayaKeyword("naya tolong carikan leads")).toBe(false);
     expect(isNayaKeyword("")).toBe(false);
+  });
+});
+
+describe("video reels", () => {
+  test("only Owner and Admin make reels", () => {
+    expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map((role) => nayaSees(role, "videos"))).toEqual([true, true, false, false, false, false]);
+  });
+
+  test("a topic is required; length is 15, 30 or 60 seconds (30 by default)", () => {
+    expect(nayaVideoSchema.parse({ topic: "  Tips hemat listrik  " })).toEqual({ topic: "Tips hemat listrik", durationSec: 30 });
+    expect(nayaVideoSchema.safeParse({ topic: "ab" }).success).toBe(false);
+    expect(nayaVideoSchema.safeParse({ topic: "Tips hemat listrik", durationSec: 45 }).success).toBe(false);
+    expect(nayaVideoSchema.parse({ topic: "Tips", durationSec: 60, notes: "untuk ibu rumah tangga" }).durationSec).toBe(60);
+  });
+
+  test("the worker reports done with a caption, or failed with an error", () => {
+    expect(nayaVideoFinishSchema.parse({ status: "done", title: "Hemat", caption: "#hemat" })).toMatchObject({ status: "done" });
+    expect(nayaVideoFinishSchema.safeParse({ status: "failed" }).success).toBe(false);
+    expect(nayaVideoFinishSchema.safeParse({ status: "running" }).success).toBe(false);
   });
 });
 
@@ -203,8 +222,10 @@ describe("naya permissions", () => {
   test("roles decide instructing, reviewing, commenting and chatting", () => {
     expect(nayaPermissions("PM", agents)).toMatchObject({ instruct: true, review: true, comment: true, manageAgents: false, chat: ["sales"] });
     expect(nayaPermissions("Manager", agents)).toMatchObject({ instruct: false, review: true, comment: true, chat: [] });
-    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false } });
-    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true });
+    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false } });
+    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false });
+    expect(nayaPermissions("Admin", agents).see.videos).toBe(true);
+    expect(nayaPermissions("Owner", agents).see.videos).toBe(true);
     expect(nayaPermissions("Owner", agents)).toMatchObject({ manageAgents: true, chat: ["naya", "sales"] });
     expect(nayaPermissions(null, agents)).toMatchObject({ instruct: false, review: false, comment: false, chat: [] });
   });

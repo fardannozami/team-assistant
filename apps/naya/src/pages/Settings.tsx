@@ -13,6 +13,7 @@ const VIEWS: [keyof Permissions['see'], string][] = [
   ['agents', 'Membuka halaman Agent'],
   ['calendar', 'Membuka Kalender'],
   ['usage', 'Membuka Pemakaian (token dan biaya AI)'],
+  ['videos', 'Membuat Video Reels dengan Claude Code'],
 ]
 
 export function Settings() {

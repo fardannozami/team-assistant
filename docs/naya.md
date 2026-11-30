@@ -88,6 +88,10 @@ Claude Code gets its own desk when `claude --version` works where the bridge run
   3. Set `CLAUDE_ACTIVITY_DIR=/var/lib/claude-activity` in `.env`, then run `docker compose -f docker-compose.prod.yml up -d hermes`. The folder is mounted read-only. The script writes it readable for others, so the container's user (uid 10000) can read it.
   The desk turns Working within a minute or two of a prompt, and its name is shown as the second "Coder" next to OpenCode.
 
+## Video Reels
+
+Owner and Admin get a **Video Reels** page. They write a topic, pick 15, 30 or 60 seconds, and add optional notes on style or audience. The job is queued in `naya_videos`, at most 5 per workspace. [`video-worker/`](../video-worker/README.md) runs on the host next to `claude-worker` and claims jobs one at a time with the internal token. Claude Code then makes the reel with the HyperFrames skills: an Indonesian script, a TTS voiceover through `heygen`, synced captions, and a 9:16 render. The worker uploads the MP4 to the API, which keeps it in its data volume (`NAYA_VIDEO_DIR`, default `apps/api/data/videos`). The page plays it, offers the download, and shows a caption ready to paste. Other roles do not see the page, and the API refuses them too (`NAYA_VIEWS.videos`).
+
 ## The team in the office
 
 People on the team (daily's standup targets) get an avatar next to the agents, with an ID lanyard. It follows their standup for today (their shift's date), from `GET /naya/team`:

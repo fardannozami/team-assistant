@@ -134,3 +134,28 @@ export const nayaLearnedRules = pgTable("naya_learned_rules", {
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Reels made by video-worker (Claude Code + HyperFrames on the host) from a topic. Owner/Admin
+ * queue them in Naya; the worker claims one at a time and uploads the MP4 to the API's data folder.
+ */
+export const nayaVideos = pgTable(
+  "naya_videos",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    topic: text("topic").notNull(),
+    durationSec: integer("duration_sec").notNull(),
+    notes: text("notes"),
+    status: text("status").notNull().default("queued"), // queued | running | done | failed
+    title: text("title"),
+    caption: text("caption"), // ready to paste into Instagram/TikTok, hashtags included
+    error: text("error"),
+    fileBytes: integer("file_bytes"), // set once the MP4 is stored
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("naya_videos_workspace_created_idx").on(t.workspaceId, t.createdAt)],
+);
