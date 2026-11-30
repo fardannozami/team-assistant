@@ -1136,11 +1136,17 @@ const calendarSource = cachedSource(async () => collectCalendar(systemRun, (awai
 const activitySource = cachedSource(() => collectActivity(systemRun, hermesHome()))
 const knowledgeSource = cachedSource(() => collectKnowledge(), CLI_ONLY_CACHE_MS, STALE_MS)
 const channelSource = cachedSource(() => collectChannels(), CLI_ONLY_CACHE_MS, STALE_MS)
-const usageSources = new Map(USAGE_PERIODS.map((days) => [days, cachedSource(async () => collectUsage(days, (await getSnapshot()).profiles.data.map((profile) => profile.name)), INSIGHTS_CACHE_MS)]))
+// One `hermes insights` per profile takes seconds, so a stale read answers at once and refreshes behind it.
+const usageSources = new Map(USAGE_PERIODS.map((days) => [days, cachedSource(async () => collectUsage(days, (await getSnapshot()).profiles.data.map((profile) => profile.name)), INSIGHTS_CACHE_MS, STALE_MS)]))
 
 /** Token usage of every agent over 1, 7 or 30 days (anything else reads as 7). */
 export function getUsage(days: number, now = Date.now()): Promise<UsageSnapshot> {
   return (usageSources.get(days as typeof USAGE_PERIODS[number]) ?? usageSources.get(INSIGHT_DAYS)!)(now)
+}
+
+/** Reads every usage period once, one after another, so the first visitor does not wait for the CLI. */
+export async function warmUsage(): Promise<void> {
+  for (const days of [INSIGHT_DAYS, ...USAGE_PERIODS.filter((period) => period !== INSIGHT_DAYS)]) await getUsage(days).catch(() => undefined)
 }
 const logsSource = cachedSource(() => collectLogs(), 5_000)
 const claudeSessionsSource = cachedSource(() => collectClaudeSessions(), 15_000)
