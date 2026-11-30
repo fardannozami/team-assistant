@@ -197,6 +197,13 @@
       "when": 1796012014197,
       "tag": "0027_naya_video_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796012578280,
+      "tag": "0028_naya_video_voiceover",
+      "breakpoints": true
     }
   ]
 }

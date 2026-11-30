@@ -6,6 +6,7 @@ Owner/Admin menulis topik di halaman *Video Reels*; topik masuk antrean (`naya_v
 
 1. menulis naskah berbahasa Indonesia dengan hook, satu ide per adegan, dan CTA,
 2. membuat voiceover TTS bahasa Indonesia (skill `media-use`, lewat CLI `heygen`) dan caption tersinkron,
+   atau, untuk video tanpa suara, teks kinetik saja,
 3. menganimasikan komposisi HyperFrames 1080×1920 (9:16), lalu merender `final.mp4`,
 4. menulis judul dan caption Reels beserta hashtag.
 
@@ -48,8 +49,11 @@ Prasyarat di host (bukan di container):
    Naya › Video Reels › Pengaturan HeyGen. Key disimpan terenkripsi (`naya_video_settings`), dikirim
    ke worker saat klaim, lalu diberikan ke Claude sebagai `HEYGEN_API_KEY`, yang didahulukan CLI
    `heygen` di atas login yang tersimpan. Tanpa key di Naya, worker memakai login host
-   (`heygen auth login`) bila ada. Tanpa keduanya, job gagal dengan alasan "heygen belum login"
-   agar terlihat di Naya.
+   (`heygen auth login`) bila ada.
+
+   Tanpa key di Naya, form hanya bisa membuat video **tanpa suara** (teks kinetik), dan API menolak
+   permintaan video bersuara. Sebelum menandai selesai, worker sendiri memeriksa `final.mp4` dengan
+   `ffprobe`: harus 1080×1920, durasinya sesuai, dan ada audio bila diminta voiceover.
 5. Salin folder ini ke server, mis. `/root/team-assistant/video-worker/`.
 
 Crontab:

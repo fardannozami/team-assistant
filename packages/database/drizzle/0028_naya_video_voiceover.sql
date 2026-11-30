@@ -1,0 +1,1 @@
+ALTER TABLE "naya_videos" ADD COLUMN "voiceover" boolean DEFAULT true NOT NULL;

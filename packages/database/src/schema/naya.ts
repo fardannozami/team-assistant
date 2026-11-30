@@ -147,6 +147,7 @@ export const nayaVideos = pgTable(
     topic: text("topic").notNull(),
     durationSec: integer("duration_sec").notNull(),
     notes: text("notes"),
+    voiceover: boolean("voiceover").default(true).notNull(), // false: kinetic text only, no audio (no HeyGen key needed)
     status: text("status").notNull().default("queued"), // queued | running | done | failed
     title: text("title"),
     caption: text("caption"), // ready to paste into Instagram/TikTok, hashtags included

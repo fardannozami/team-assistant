@@ -44,8 +44,9 @@ describe("video reels", () => {
     expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map((role) => nayaSees(role, "videos"))).toEqual([true, true, false, false, false, false]);
   });
 
-  test("a topic is required; length is 15, 30 or 60 seconds (30 by default)", () => {
-    expect(nayaVideoSchema.parse({ topic: "  Tips hemat listrik  " })).toEqual({ topic: "Tips hemat listrik", durationSec: 30 });
+  test("a topic is required; length is 15, 30 or 60 seconds (30 by default); voiceover unless turned off", () => {
+    expect(nayaVideoSchema.parse({ topic: "  Tips hemat listrik  " })).toEqual({ topic: "Tips hemat listrik", durationSec: 30, voiceover: true });
+    expect(nayaVideoSchema.parse({ topic: "Tips hemat listrik", voiceover: false }).voiceover).toBe(false);
     expect(nayaVideoSchema.safeParse({ topic: "ab" }).success).toBe(false);
     expect(nayaVideoSchema.safeParse({ topic: "Tips hemat listrik", durationSec: 45 }).success).toBe(false);
     expect(nayaVideoSchema.parse({ topic: "Tips", durationSec: 60, notes: "untuk ibu rumah tangga" }).durationSec).toBe(60);

@@ -447,11 +447,15 @@ export type NayaNext = (typeof NAYA_NEXT_STEPS)[number];
 export const NAYA_VIDEO_DURATIONS = [15, 30, 60] as const;
 export const NAYA_VIDEO_STATUSES = ["queued", "running", "done", "failed"] as const;
 
-/** A reel for Claude Code to make: topic, length and optional notes on style or audience. */
+/**
+ * A reel for Claude Code to make: topic, length, optional notes on style or audience, and whether it
+ * gets an Indonesian voiceover (needs the workspace's HeyGen key) or only kinetic text.
+ */
 export const nayaVideoSchema = z.object({
   topic: z.string().trim().min(3, "Topik minimal 3 karakter").max(500),
   durationSec: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30),
   notes: z.string().trim().max(1000).optional(),
+  voiceover: z.boolean().default(true),
 });
 
 /** Video Reels settings: the workspace's own HeyGen API key (platform.heygen.com/api-keys). */

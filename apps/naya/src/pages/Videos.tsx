@@ -15,6 +15,7 @@ interface Video {
   topic: string
   durationSec: number
   notes: string | null
+  voiceover: boolean
   status: VideoStatus
   title: string | null
   caption: string | null
@@ -109,14 +110,14 @@ function VideoItem({ video, onChanged }: { video: Video; onChanged: () => void }
   return <article className="card video-item">
     <div className="video-item-head">
       <div>
-        <p className="eyebrow">{video.durationSec} DETIK · {(video.createdBy ?? 'TANPA NAMA').toUpperCase()} · {formatRelative(video.createdAt).toUpperCase()}</p>
+        <p className="eyebrow">{video.durationSec} DETIK{video.voiceover ? '' : ' · TANPA SUARA'} · {(video.createdBy ?? 'TANPA NAMA').toUpperCase()} · {formatRelative(video.createdAt).toUpperCase()}</p>
         <h2>{video.title ?? video.topic}</h2>
         {video.title && <p className="muted">Topik: {video.topic}</p>}
         {video.notes && <p className="muted">Catatan: {video.notes}</p>}
       </div>
       <span className={`badge ${status.tone}`}>{status.label}</span>
     </div>
-    {video.status === 'running' && <p className="muted">Claude Code sedang menulis naskah, membuat voiceover, dan merender sejak {formatDateTime(video.startedAt ?? undefined)}. Biasanya 5–20 menit.</p>}
+    {video.status === 'running' && <p className="muted">Claude Code sedang menulis naskah{video.voiceover ? ', membuat voiceover,' : ''} dan merender sejak {formatDateTime(video.startedAt ?? undefined)}. Biasanya 5–20 menit.</p>}
     {video.status === 'queued' && <p className="muted">Menunggu giliran. Worker mengambil satu video setiap kali, dicek tiap menit.</p>}
     {video.status === 'failed' && video.error && <p className="form-error">{video.error}</p>}
     {video.status === 'done' && <>
@@ -146,15 +147,15 @@ async function send<T>(method: 'PUT' | 'DELETE', path: string, body?: Record<str
   }
 }
 
-/** Bring your own key: the workspace's HeyGen API key for the voiceover, stored encrypted by the API. */
-function HeygenSettings() {
-  const settings = usePolling<VideoSettings>('/api/videos/settings', 0)
-  const [saved, setSaved] = useState<VideoSettings>()
+/**
+ * Bring your own key: the workspace's HeyGen API key for the voiceover, stored encrypted by the API.
+ * `current` is undefined while loading (or when it failed: `failure`); saving hands the new state up.
+ */
+function HeygenSettings({ current, failure, onSaved }: { current?: VideoSettings; failure?: string; onSaved: (settings: VideoSettings) => void }) {
   const [editing, setEditing] = useState(false)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  const current = saved ?? (settings.status === 'ready' ? settings.data : undefined)
   const heygen = current?.heygen
 
   const save = async (event: FormEvent) => {
@@ -163,7 +164,7 @@ function HeygenSettings() {
     const result = await send<VideoSettings>('PUT', '/api/videos/settings', { heygenApiKey: key })
     setBusy(false)
     if (!result.ok) { setMessage({ ok: false, text: result.message }); return }
-    setSaved(result.data)
+    onSaved(result.data)
     setKey('')
     setEditing(false)
     setMessage({ ok: true, text: 'API key HeyGen tersimpan.' })
@@ -174,7 +175,7 @@ function HeygenSettings() {
     const result = await send<VideoSettings>('DELETE', '/api/videos/settings')
     setBusy(false)
     if (!result.ok) { setMessage({ ok: false, text: result.message }); return }
-    setSaved(result.data)
+    onSaved(result.data)
     setMessage({ ok: true, text: 'API key HeyGen dihapus.' })
   }
 
@@ -184,7 +185,7 @@ function HeygenSettings() {
       {heygen && <span className={`badge ${heygen.configured ? 'good' : 'unknown'}`}>{heygen.configured ? `Terpasang ····${heygen.hint}` : 'Belum diisi'}</span>}
     </div>
     <p className="muted">Voiceover dibuat dengan TTS HeyGen memakai key milik workspace ini, jadi biayanya masuk ke kredit API akun HeyGen Anda. Buat key di <a href="https://platform.heygen.com/api-keys" target="_blank" rel="noopener">platform.heygen.com/api-keys</a>. Key disimpan terenkripsi dan tidak pernah ditampilkan lagi.</p>
-    {settings.status === 'failed' && !saved && <p className="form-error" role="alert">{settings.message}</p>}
+    {failure && <p className="form-error" role="alert">{failure}</p>}
     {heygen?.configured && heygen.updatedAt && <p className="muted">Diubah {formatRelative(heygen.updatedAt)}{heygen.updatedBy ? ` oleh ${heygen.updatedBy}` : ''}.</p>}
     {heygen && (editing || !heygen.configured
       ? <form className="instruction-form" onSubmit={save}>
@@ -202,6 +203,13 @@ export function Videos() {
   const [topic, setTopic] = useState('')
   const [durationSec, setDurationSec] = useState<typeof DURATIONS[number]>(30)
   const [notes, setNotes] = useState('')
+  const [wantsVoiceover, setWantsVoiceover] = useState(true)
+  const settingsRequest = usePolling<VideoSettings>('/api/videos/settings', 0)
+  const [savedSettings, setSavedSettings] = useState<VideoSettings>()
+  const settings = savedSettings ?? (settingsRequest.status === 'ready' ? settingsRequest.data : undefined)
+  // Without a key there is no voiceover: the reel is kinetic text only. While unknown, the API decides.
+  const noKey = settings !== undefined && !settings.heygen.configured
+  const voiceover = wantsVoiceover && !noKey
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
 
@@ -209,7 +217,7 @@ export function Videos() {
     event.preventDefault()
     setBusy(true)
     setMessage(undefined)
-    const result = await apiPost<{ id: string }>('/api/videos', { topic, durationSec, ...(notes.trim() ? { notes } : {}) })
+    const result = await apiPost<{ id: string }>('/api/videos', { topic, durationSec, voiceover, ...(notes.trim() ? { notes } : {}) })
     setBusy(false)
     if (!result.ok) {
       setMessage({ ok: false, text: result.message })
@@ -221,14 +229,17 @@ export function Videos() {
     list.refresh()
   }
 
-  return <><PageTitle eyebrow="CLAUDE CODE × HYPERFRAMES" title="Video Reels">Tulis topiknya, Claude Code membuat naskah, voiceover bahasa Indonesia, caption, dan animasi 9:16 siap upload ke Instagram Reels atau TikTok.</PageTitle>
-    <HeygenSettings/>
+  return <><PageTitle eyebrow="CLAUDE CODE × HYPERFRAMES" title="Video Reels">Tulis topiknya, Claude Code membuat naskah, voiceover bahasa Indonesia (atau teks kinetik tanpa suara), caption, dan animasi 9:16 siap upload ke Instagram Reels atau TikTok.</PageTitle>
+    <HeygenSettings current={settings} failure={settingsRequest.status === 'failed' && !savedSettings ? settingsRequest.message : undefined} onSaved={setSavedSettings}/>
     <section className="card video-form-card" aria-labelledby="video-form-title">
       <h2 id="video-form-title">Buat video baru</h2>
       <form className="instruction-form" onSubmit={submit}>
         <label className="field-label" htmlFor="video-topic">Topik</label>
         <textarea id="video-topic" value={topic} onChange={(event) => setTopic(event.target.value)} minLength={3} maxLength={500} placeholder="mis. 3 cara UMKM memakai AI untuk balas chat pelanggan" required autoFocus/>
         <label className="select-label">Durasi <select value={durationSec} onChange={(event) => setDurationSec(Number(event.target.value) as typeof durationSec)}>{DURATIONS.map((seconds) => <option key={seconds} value={seconds}>{seconds} detik</option>)}</select></label>
+        <label className="check-label"><input type="checkbox" checked={voiceover} disabled={noKey} onChange={(event) => setWantsVoiceover(event.target.checked)}/> Dengan voiceover bahasa Indonesia</label>
+        {noKey ? <p className="small-note">API key HeyGen belum diisi, jadi video dibuat <b>tanpa suara</b>: pesannya dibawa teks kinetik di layar. Isi key di atas untuk video bersuara.</p>
+          : !voiceover && <p className="small-note">Tanpa suara: pesannya dibawa teks kinetik di layar. Musik bisa ditambahkan saat upload ke Instagram atau TikTok.</p>}
         <label className="field-label" htmlFor="video-notes">Catatan gaya / audiens (opsional)</label>
         <textarea id="video-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} placeholder="mis. target pemilik toko online, nada santai, warna brand hijau"/>
         <button type="submit" className="primary-button" disabled={busy || topic.trim().length < 3}>{busy ? 'Mengirim…' : 'Buat video'}</button>

@@ -104,7 +104,7 @@ videosApi.delete("/settings", requireRole(), canMake, async (c) => {
 videosApi.get("/", requireRole(), canMake, async (c) => {
   const rows = await db
     .select({
-      id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes,
+      id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover,
       status: nayaVideos.status, title: nayaVideos.title, caption: nayaVideos.caption, error: nayaVideos.error,
       fileBytes: nayaVideos.fileBytes, createdAt: nayaVideos.createdAt, startedAt: nayaVideos.startedAt,
       finishedAt: nayaVideos.finishedAt, createdBy: users.name,
@@ -125,12 +125,14 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
     .select({ count: sql<number>`count(*)::int` })
     .from(nayaVideos)
     .where(and(eq(nayaVideos.workspaceId, workspaceId), inArray(nayaVideos.status, ["queued", "running"])));
+  // Without a key the voiceover would only fail after minutes of Claude; the form offers "Tanpa suara" instead.
+  if (input.voiceover && !(await heygenKey(workspaceId))) throw new HttpError(409, "Isi API key HeyGen dulu, atau pilih video tanpa suara.");
   if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} video dalam antrean. Tunggu sampai ada yang selesai.`);
   const [row] = await db
     .insert(nayaVideos)
-    .values({ workspaceId, topic: input.topic, durationSec: input.durationSec, notes: input.notes || null, createdBy: actorId })
+    .values({ workspaceId, topic: input.topic, durationSec: input.durationSec, notes: input.notes || null, voiceover: input.voiceover, createdBy: actorId })
     .returning({ id: nayaVideos.id });
-  await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { topic: input.topic, durationSec: input.durationSec });
+  await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { topic: input.topic, durationSec: input.durationSec, voiceover: input.voiceover });
   return c.json({ id: row!.id }, 201);
 });
 
@@ -180,10 +182,10 @@ videosApi.post("/claim", ...worker, async (c) => {
       .update(nayaVideos)
       .set({ status: "running", startedAt: new Date() })
       .where(eq(nayaVideos.id, next.id))
-      .returning({ id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes });
+      .returning({ id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover });
     return claimed ?? null;
   });
-  return c.json({ job: job && { ...job, heygenApiKey: await heygenKey(workspaceId) } });
+  return c.json({ job: job && { ...job, heygenApiKey: job.voiceover ? await heygenKey(workspaceId) : null } });
 });
 
 /** The rendered MP4 as the raw request body. */
