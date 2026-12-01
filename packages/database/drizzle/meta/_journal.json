@@ -204,6 +204,13 @@
       "when": 1796012578280,
       "tag": "0028_naya_video_voiceover",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796167725973,
+      "tag": "0029_naya_video_voice_provider",
+      "breakpoints": true
     }
   ]
 }

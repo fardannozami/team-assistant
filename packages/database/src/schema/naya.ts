@@ -147,7 +147,7 @@ export const nayaVideos = pgTable(
     topic: text("topic").notNull(),
     durationSec: integer("duration_sec").notNull(),
     notes: text("notes"),
-    voiceover: boolean("voiceover").default(true).notNull(), // false: kinetic text only, no audio (no HeyGen key needed)
+    voiceover: boolean("voiceover").default(true).notNull(), // false: kinetic text only, no audio
     status: text("status").notNull().default("queued"), // queued | running | done | failed
     title: text("title"),
     caption: text("caption"), // ready to paste into Instagram/TikTok, hashtags included
@@ -161,12 +161,21 @@ export const nayaVideos = pgTable(
   (t) => [index("naya_videos_workspace_created_idx").on(t.workspaceId, t.createdAt)],
 );
 
-/** Per-workspace keys for Video Reels (bring your own key). The worker hands them to Claude's tools. */
+/**
+ * Per-workspace voiceover settings for Video Reels: which TTS makes the voice and the keys it needs
+ * (bring your own key). The worker hands the chosen provider and its key to Claude's tools.
+ */
 export const nayaVideoSettings = pgTable("naya_video_settings", {
   id: uuid("id").defaultRandom().primaryKey(),
   workspaceId: workspaceRef().unique(),
+  voiceProvider: text("voice_provider").notNull().default("edge"), // edge (free, no key) | google | elevenlabs | heygen
+  voiceGender: text("voice_gender").notNull().default("female"), // female | male
   heygenApiKey: text("heygen_api_key"), // encrypted (encryptSecret); voiceover TTS through the heygen CLI
   heygenApiKeyHint: text("heygen_api_key_hint"), // last 4 characters, for display
+  googleApiKey: text("google_api_key"), // encrypted; Google Cloud Text-to-Speech
+  googleApiKeyHint: text("google_api_key_hint"),
+  elevenlabsApiKey: text("elevenlabs_api_key"), // encrypted; ElevenLabs
+  elevenlabsApiKeyHint: text("elevenlabs_api_key_hint"),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

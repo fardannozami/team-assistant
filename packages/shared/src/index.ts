@@ -458,10 +458,25 @@ export const nayaVideoSchema = z.object({
   voiceover: z.boolean().default(true),
 });
 
-/** Video Reels settings: the workspace's own HeyGen API key (platform.heygen.com/api-keys). */
-export const nayaVideoSettingsSchema = z.object({
-  heygenApiKey: z.string().trim().min(10, "API key HeyGen terlalu pendek").max(300).regex(/^\S+$/, "API key tidak boleh berisi spasi"),
-});
+/** Who voices a reel: Edge TTS is free and needs no key; the others use the workspace's own key. */
+export const NAYA_VOICE_PROVIDERS = ["edge", "google", "elevenlabs", "heygen"] as const;
+export type NayaVoiceProvider = (typeof NAYA_VOICE_PROVIDERS)[number];
+/** The providers that need a key, with the field that carries it in the settings. */
+export const NAYA_VOICE_KEYS = { google: "googleApiKey", elevenlabs: "elevenlabsApiKey", heygen: "heygenApiKey" } as const;
+
+const voiceKey = (name: string) =>
+  z.string().trim().min(10, `API key ${name} terlalu pendek`).max(300).regex(/^\S+$/, "API key tidak boleh berisi spasi");
+
+/** Video Reels settings, saved a part at a time: the voice provider, the voice, and any provider's key. */
+export const nayaVideoSettingsSchema = z
+  .object({
+    voiceProvider: z.enum(NAYA_VOICE_PROVIDERS).optional(),
+    voiceGender: z.enum(["female", "male"]).optional(),
+    heygenApiKey: voiceKey("HeyGen").optional(),
+    googleApiKey: voiceKey("Google").optional(),
+    elevenlabsApiKey: voiceKey("ElevenLabs").optional(),
+  })
+  .refine((settings) => Object.values(settings).some((value) => value !== undefined), "Tidak ada yang diubah.");
 
 /** What the video worker reports when a job ends. */
 export const nayaVideoFinishSchema = z.discriminatedUnion("status", [
