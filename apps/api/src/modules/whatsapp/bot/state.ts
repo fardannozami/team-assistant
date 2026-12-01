@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { fetchLatestBaileysVersion, type WAVersion } from "@whiskeysockets/baileys";
+import { fetchLatestBaileysVersion, fetchLatestWaWebVersion, type WAVersion } from "@whiskeysockets/baileys";
 import type makeWASocket from "@whiskeysockets/baileys";
 import pino from "pino";
 import { createDbClient, whatsappSessions } from "@repo/database";
@@ -36,9 +36,17 @@ export function sessionDir(workspaceId: string) {
   return path.join(SESSIONS_ROOT, workspaceId);
 }
 
+// Prefer the live WA Web revision: the number in the Baileys repo lags behind,
+// and WA rejects stale clients during the handshake (405/428). Neither fetch
+// throws; on failure they return the bundled version with isLatest: false, so
+// that result is not cached and the next connect tries again.
 export function getBaileysVersion(): Promise<WAVersion> {
-  g.__taBaileysVersion ??= fetchLatestBaileysVersion()
-    .then((r) => r.version)
+  g.__taBaileysVersion ??= fetchLatestWaWebVersion()
+    .then((r) => (r.isLatest ? r : fetchLatestBaileysVersion()))
+    .then((r) => {
+      if (!r.isLatest) g.__taBaileysVersion = undefined;
+      return r.version;
+    })
     .catch((error) => {
       g.__taBaileysVersion = undefined;
       throw error;
