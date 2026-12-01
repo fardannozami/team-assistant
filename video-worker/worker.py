@@ -6,6 +6,9 @@ the oldest queued job from daily's API, gives Claude Code its own empty folder a
 skills, and lets it write the script, voice it over in Indonesian, animate and render a 9:16 MP4.
 The MP4 is uploaded back to the API; the job ends as done (with a caption) or failed (with why).
 
+The voice comes from the workspace's choice in Naya: Edge TTS (free), Google Cloud TTS or ElevenLabs
+through tts.py next to this file, or HeyGen through the media-use skill and the heygen CLI.
+
 Unlike claude-worker, Claude needs tools here (files, npx hyperframes, ffmpeg, heygen): it runs in
 dontAsk mode with an allowlist, without web tools or MCP servers, in work/<job id>. Only Owner and
 Admin can queue topics, and a topic is still treated as data, not instructions.
@@ -24,6 +27,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+TTS = HERE / "tts.py"
 LOCK = HERE / ".lock"
 WORK = HERE / "work"
 API_URL = os.environ.get("NAYA_API_URL", "http://localhost:4000").rstrip("/")
@@ -39,7 +43,7 @@ ALLOWED_TOOLS = os.environ.get("VIDEO_WORKER_ALLOWED_TOOLS", " ".join([
 ]))
 DISALLOWED_TOOLS = "WebFetch WebSearch Agent"
 
-SYSTEM = """You are Naya's reel maker. You make exactly one short vertical video for Instagram Reels
+SYSTEM = f"""You are Naya's reel maker. You make exactly one short vertical video for Instagram Reels
 and TikTok from the topic you are given, working alone: nobody will answer questions, so make every
 creative decision yourself and never stop to ask. Skip any intent-capture or brief questions a skill
 suggests; the request below is the whole brief.
@@ -50,9 +54,15 @@ How:
 - Canvas 1080x1920 (9:16), 30 fps, the requested length (within 2 seconds).
 - Language: Bahasa Indonesia, casual and clear, for Indonesian social media.
 - A strong hook in the first 2 seconds, one idea per scene, a short call to action at the end.
-- Voiceover: the request says "Voiceover: yes" or "Voiceover: no".
-  - yes: required. Write the narration, generate it in Indonesian with TTS through /media-use, and
-    show synced captions on screen.
+- Voiceover: the request says "Voiceover: yes" or "Voiceover: no", and with yes which voice to use.
+  - yes: required. Write the narration in Indonesian, sized to the length, then voice it as the
+    request says, and show synced captions on screen:
+    - "Voice: tts.py": save the narration to ./narration.txt and run `python3 {TTS} narration.txt`
+      (the one script outside this folder you may run). It writes ./voice.mp3 and ./words.json
+      (a list of {{"text", "start", "end"}} in seconds, one per spoken word) for the captions. Do
+      not use /media-use, heygen or any other TTS. If it fails, answer ok: false with its error.
+    - "Voice: heygen": generate it with TTS through /media-use (the heygen CLI).
+    Use the voice the request names (female or male).
   - no: no narration and no TTS. Kinetic on-screen text carries the whole message, paced so it can
     be read; the video may be silent.
 - Keep text and key content inside the Reels safe zones (not under the top bar, the bottom caption
@@ -101,7 +111,7 @@ def api(method: str, path: str, body: bytes | dict | None = None, content_type: 
         raise RuntimeError(f"API {method} {path}: HTTP {e.code} {e.read()[:300]!r}") from e
 
 
-def claude(prompt: str, cwd: Path, heygen_key: str | None = None) -> dict:
+def claude(prompt: str, cwd: Path, voice: dict | None = None) -> dict:
     cmd = [
         "claude", "-p",
         "--output-format", "json",
@@ -113,11 +123,16 @@ def claude(prompt: str, cwd: Path, heygen_key: str | None = None) -> dict:
         "--no-session-persistence",
         "--append-system-prompt", SYSTEM,
     ]
-    # The workspace's own HeyGen key (set in Naya) wins over the host's `heygen auth login`.
-    env = {**os.environ, **({"HEYGEN_API_KEY": heygen_key} if heygen_key else {})}
+    env = dict(os.environ)
+    key = (voice or {}).get("apiKey")
+    if voice and voice["provider"] == "heygen":
+        if key:  # the workspace's own HeyGen key (set in Naya) wins over the host's `heygen auth login`
+            env["HEYGEN_API_KEY"] = key
+    elif voice:
+        env.update({"NAYA_TTS_PROVIDER": voice["provider"], "NAYA_TTS_VOICE": voice.get("gender") or "female", "NAYA_TTS_KEY": key or ""})
     p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=cwd, env=env)
     transcript = f"exit {p.returncode}\n--- stdout\n{p.stdout}\n--- stderr\n{p.stderr}"
-    (cwd / "claude.log").write_text(transcript.replace(heygen_key, "[HEYGEN_API_KEY]") if heygen_key else transcript)
+    (cwd / "claude.log").write_text(transcript.replace(key, "[API_KEY]") if key else transcript)
     if p.returncode != 0:
         raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-600:]}")
     out = json.loads(p.stdout)
@@ -152,15 +167,20 @@ def make(job: dict) -> None:
     folder = WORK / jid
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
+    voice = job.get("voice") if job.get("voiceover", True) else None
+    if job.get("voiceover", True) and not voice:
+        api("POST", f"/{jid}/finish", {"status": "failed", "error": "Penyedia suara belum punya API key. Isi di Naya › Video Reels."})
+        log(f"{jid}: FAILED no voice provider key")
+        return
     prompt = (
         f"Length: {job['durationSec']} seconds.\n"
-        f"Voiceover: {'yes' if job.get('voiceover', True) else 'no'}\n"
-        f"Topic:\n<topic>\n{job['topic']}\n</topic>\n"
+        + (f"Voiceover: yes\nVoice: {'heygen' if voice['provider'] == 'heygen' else 'tts.py'}, {voice.get('gender') or 'female'}\n" if voice else "Voiceover: no\n")
+        + f"Topic:\n<topic>\n{job['topic']}\n</topic>\n"
         + (f"Notes on style or audience:\n<notes>\n{job['notes']}\n</notes>\n" if job.get("notes") else "")
     )
-    log(f"{jid}: start ({job['durationSec']}s, {'voiceover' if job.get('voiceover', True) else 'silent'}) {job['topic'][:80]!r}")
+    log(f"{jid}: start ({job['durationSec']}s, {voice['provider'] if voice else 'silent'}) {job['topic'][:80]!r}")
     try:
-        ans = claude(prompt, folder, job.get("heygenApiKey"))
+        ans = claude(prompt, folder, voice)
         video = folder / "final.mp4"
         if not ans.get("ok"):
             raise RuntimeError(ans.get("reason") or "Claude could not finish the video.")

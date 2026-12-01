@@ -58,6 +58,14 @@ describe("video reels", () => {
     expect(nayaVideoSettingsSchema.safeParse({ heygenApiKey: "two words here" }).success).toBe(false);
   });
 
+  test("voice settings are saved a part at a time, from the known providers only", () => {
+    expect(nayaVideoSettingsSchema.parse({ voiceProvider: "edge", voiceGender: "male" })).toEqual({ voiceProvider: "edge", voiceGender: "male" });
+    expect(nayaVideoSettingsSchema.parse({ elevenlabsApiKey: " sk_abcdef1234567890 " })).toEqual({ elevenlabsApiKey: "sk_abcdef1234567890" });
+    expect(nayaVideoSettingsSchema.safeParse({ voiceProvider: "openai" }).success).toBe(false);
+    expect(nayaVideoSettingsSchema.safeParse({ voiceGender: "robot" }).success).toBe(false);
+    expect(nayaVideoSettingsSchema.safeParse({}).success).toBe(false);
+  });
+
   test("the worker reports done with a caption, or failed with an error", () => {
     expect(nayaVideoFinishSchema.parse({ status: "done", title: "Hemat", caption: "#hemat" })).toMatchObject({ status: "done" });
     expect(nayaVideoFinishSchema.safeParse({ status: "failed" }).success).toBe(false);

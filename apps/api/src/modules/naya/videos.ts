@@ -1,7 +1,7 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
-import { nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
+import { NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaVoiceProvider } from "@repo/shared";
 import { createDbClient, nayaVideos, nayaVideoSettings, users } from "@repo/database";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
@@ -52,26 +52,59 @@ async function findVideo(workspaceId: string, id: string) {
   return row;
 }
 
-/** The workspace's HeyGen key, decrypted; null when none is set or it can no longer be read. */
-async function heygenKey(workspaceId: string): Promise<string | null> {
-  const [row] = await db.select({ key: nayaVideoSettings.heygenApiKey }).from(nayaVideoSettings).where(eq(nayaVideoSettings.workspaceId, workspaceId)).limit(1);
-  if (!row?.key) return null;
+type KeyedProvider = keyof typeof NAYA_VOICE_KEYS;
+/** Each keyed provider's encrypted key and hint columns. */
+const KEY_COLUMNS = {
+  heygen: { key: "heygenApiKey", hint: "heygenApiKeyHint" },
+  google: { key: "googleApiKey", hint: "googleApiKeyHint" },
+  elevenlabs: { key: "elevenlabsApiKey", hint: "elevenlabsApiKeyHint" },
+} as const satisfies Record<KeyedProvider, { key: keyof typeof nayaVideoSettings.$inferSelect; hint: keyof typeof nayaVideoSettings.$inferSelect }>;
+const KEYED = Object.keys(KEY_COLUMNS) as KeyedProvider[];
+const isKeyed = (provider: string): provider is KeyedProvider => provider in KEY_COLUMNS;
+
+async function settingsRow(workspaceId: string) {
+  const [row] = await db.select().from(nayaVideoSettings).where(eq(nayaVideoSettings.workspaceId, workspaceId)).limit(1);
+  return row;
+}
+
+/**
+ * The voice the worker should use: the chosen provider, the voice and that provider's key, decrypted.
+ * null when the provider needs a key that is not set or can no longer be read. Edge TTS needs none.
+ */
+async function voiceOf(workspaceId: string): Promise<{ provider: NayaVoiceProvider; gender: string; apiKey: string | null } | null> {
+  const row = await settingsRow(workspaceId);
+  const provider = (NAYA_VOICE_PROVIDERS as readonly string[]).includes(row?.voiceProvider ?? "") ? (row!.voiceProvider as NayaVoiceProvider) : "edge";
+  const gender = row?.voiceGender ?? "female";
+  if (!isKeyed(provider)) return { provider, gender, apiKey: null };
+  const encrypted = row?.[KEY_COLUMNS[provider].key];
+  if (!encrypted) return null;
   try {
-    return await decryptSecret(row.key);
+    return { provider, gender, apiKey: await decryptSecret(encrypted) };
   } catch {
-    console.warn(`naya videos: HeyGen key of workspace ${workspaceId} cannot be decrypted (ENCRYPTION_KEY changed?)`);
+    console.warn(`naya videos: ${provider} key of workspace ${workspaceId} cannot be decrypted (ENCRYPTION_KEY changed?)`);
     return null;
   }
 }
 
 async function settingsOf(workspaceId: string) {
   const [row] = await db
-    .select({ hint: nayaVideoSettings.heygenApiKeyHint, updatedAt: nayaVideoSettings.updatedAt, updatedBy: users.name })
+    .select({ settings: nayaVideoSettings, updatedBy: users.name })
     .from(nayaVideoSettings)
     .leftJoin(users, eq(users.id, nayaVideoSettings.updatedBy))
     .where(eq(nayaVideoSettings.workspaceId, workspaceId))
     .limit(1);
-  return { heygen: { configured: Boolean(row?.hint), hint: row?.hint ?? null, updatedAt: row?.updatedAt ?? null, updatedBy: row?.updatedBy ?? null } };
+  const settings = row?.settings;
+  const keys = Object.fromEntries(KEYED.map((provider) => {
+    const hint = settings?.[KEY_COLUMNS[provider].hint] ?? null;
+    return [provider, { configured: Boolean(hint), hint }];
+  })) as Record<KeyedProvider, { configured: boolean; hint: string | null }>;
+  return {
+    voiceProvider: (settings?.voiceProvider ?? "edge") as NayaVoiceProvider,
+    voiceGender: settings?.voiceGender ?? "female",
+    keys,
+    updatedAt: settings?.updatedAt ?? null,
+    updatedBy: row?.updatedBy ?? null,
+  };
 }
 
 /* ---------- Owner/Admin ---------- */
@@ -79,25 +112,37 @@ async function settingsOf(workspaceId: string) {
 // Settings come before "/:id" so "settings" is never read as a video id.
 videosApi.get("/settings", requireRole(), canMake, async (c) => c.json(await settingsOf(getWorkspaceId(c))));
 
-/** Bring your own key: the workspace's HeyGen API key for the voiceover. Never sent back, only its last 4 characters. */
+/** Provider, voice and bring-your-own keys, any of them at a time. Keys are never sent back, only their last 4 characters. */
 videosApi.put("/settings", requireRole(), canMake, async (c) => {
-  const { heygenApiKey } = parseWith(nayaVideoSettingsSchema, await c.req.json());
+  const input = parseWith(nayaVideoSettingsSchema, await c.req.json());
   const workspaceId = getWorkspaceId(c);
   const actorId = getActorId(c);
-  const values = { heygenApiKey: await encryptSecret(heygenApiKey), heygenApiKeyHint: heygenApiKey.slice(-4), updatedBy: actorId, updatedAt: new Date() };
+  const values: Partial<typeof nayaVideoSettings.$inferInsert> = { updatedBy: actorId, updatedAt: new Date() };
+  if (input.voiceProvider) values.voiceProvider = input.voiceProvider;
+  if (input.voiceGender) values.voiceGender = input.voiceGender;
+  const keysSet: KeyedProvider[] = [];
+  for (const provider of KEYED) {
+    const key = input[NAYA_VOICE_KEYS[provider]];
+    if (!key) continue;
+    values[KEY_COLUMNS[provider].key] = await encryptSecret(key);
+    values[KEY_COLUMNS[provider].hint] = key.slice(-4);
+    keysSet.push(provider);
+  }
   await db.insert(nayaVideoSettings).values({ workspaceId, ...values }).onConflictDoUpdate({ target: nayaVideoSettings.workspaceId, set: values });
-  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { heygen: true });
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { voiceProvider: input.voiceProvider, voiceGender: input.voiceGender, keysSet });
   return c.json(await settingsOf(workspaceId));
 });
 
-videosApi.delete("/settings", requireRole(), canMake, async (c) => {
+videosApi.delete("/settings/keys/:provider", requireRole(), canMake, async (c) => {
+  const provider = c.req.param("provider");
+  if (!isKeyed(provider)) throw new HttpError(404, "Penyedia suara tidak dikenal.");
   const workspaceId = getWorkspaceId(c);
   const actorId = getActorId(c);
   await db
     .update(nayaVideoSettings)
-    .set({ heygenApiKey: null, heygenApiKeyHint: null, updatedBy: actorId, updatedAt: new Date() })
+    .set({ [KEY_COLUMNS[provider].key]: null, [KEY_COLUMNS[provider].hint]: null, updatedBy: actorId, updatedAt: new Date() })
     .where(eq(nayaVideoSettings.workspaceId, workspaceId));
-  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { heygen: false });
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { keyRemoved: provider });
   return c.json(await settingsOf(workspaceId));
 });
 
@@ -125,8 +170,8 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
     .select({ count: sql<number>`count(*)::int` })
     .from(nayaVideos)
     .where(and(eq(nayaVideos.workspaceId, workspaceId), inArray(nayaVideos.status, ["queued", "running"])));
-  // Without a key the voiceover would only fail after minutes of Claude; the form offers "Tanpa suara" instead.
-  if (input.voiceover && !(await heygenKey(workspaceId))) throw new HttpError(409, "Isi API key HeyGen dulu, atau pilih video tanpa suara.");
+  // Without the provider's key the voiceover would only fail after minutes of Claude; the form offers "Tanpa suara" instead.
+  if (input.voiceover && !(await voiceOf(workspaceId))) throw new HttpError(409, "Isi API key penyedia suara yang dipilih dulu, pilih Edge TTS (gratis), atau buat video tanpa suara.");
   if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} video dalam antrean. Tunggu sampai ada yang selesai.`);
   const [row] = await db
     .insert(nayaVideos)
@@ -161,7 +206,7 @@ videosApi.delete("/:id", requireRole(), canMake, async (c) => {
 
 /**
  * The oldest queued job, now running; null when there is none. Also fails runs left by a dead worker.
- * Carries the workspace's own HeyGen key (if set), which the worker passes to Claude's tools as HEYGEN_API_KEY.
+ * Carries the workspace's voice (provider, voice and its key) for a voiceover; the worker passes it to Claude's tools.
  */
 videosApi.post("/claim", ...worker, async (c) => {
   const workspaceId = getWorkspaceId(c);
@@ -185,7 +230,7 @@ videosApi.post("/claim", ...worker, async (c) => {
       .returning({ id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover });
     return claimed ?? null;
   });
-  return c.json({ job: job && { ...job, heygenApiKey: job.voiceover ? await heygenKey(workspaceId) : null } });
+  return c.json({ job: job && { ...job, voice: job.voiceover ? await voiceOf(workspaceId) : null } });
 });
 
 /** The rendered MP4 as the raw request body. */

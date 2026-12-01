@@ -5,8 +5,11 @@ Owner/Admin menulis topik di halaman *Video Reels*; topik masuk antrean (`naya_v
 (cron tiap menit, dengan lock) mengambil satu job dari API daily, lalu Claude Code:
 
 1. menulis naskah berbahasa Indonesia dengan hook, satu ide per adegan, dan CTA,
-2. membuat voiceover TTS bahasa Indonesia (skill `media-use`, lewat CLI `heygen`) dan caption tersinkron,
-   atau, untuk video tanpa suara, teks kinetik saja,
+2. membuat voiceover TTS bahasa Indonesia dan caption tersinkron, atau teks kinetik saja untuk
+   video tanpa suara. Penyedia suara dipilih per workspace di Naya:
+   - **Edge TTS**: default, gratis, tanpa key.
+   - **Google Cloud TTS** atau **ElevenLabs**: lewat `tts.py`.
+   - **HeyGen**: lewat skill `media-use` dan CLI `heygen`.
 3. menganimasikan komposisi HyperFrames 1080×1920 (9:16), lalu merender `final.mp4`,
 4. menulis judul dan caption Reels beserta hashtag.
 
@@ -41,19 +44,32 @@ Prasyarat di host (bukan di container):
    ```sh
    npx hyperframes skills      # memasang skill hyperframes, media-use, dst. ke ~/.claude/skills
    ```
-4. **TTS (HeyGen)**: pasang CLI `heygen` (v0.3.0+, lihat https://developers.heygen.com/cli):
-   ```sh
-   curl -fsSL https://static.heygen.ai/cli/install.sh | bash   # ke ~/.local/bin
-   ```
-   API key-nya dibawa sendiri oleh tiap workspace (*bring your own key*): Owner/Admin mengisinya di
-   Naya › Video Reels › Pengaturan HeyGen. Key disimpan terenkripsi (`naya_video_settings`), dikirim
-   ke worker saat klaim, lalu diberikan ke Claude sebagai `HEYGEN_API_KEY`, yang didahulukan CLI
-   `heygen` di atas login yang tersimpan. Tanpa key di Naya, worker memakai login host
-   (`heygen auth login`) bila ada.
+4. **TTS.** Penyedia suara dipilih Owner/Admin di Naya › Video Reels › Suara, beserta suara
+   perempuan atau laki-laki.
+   - **Edge TTS** (default, gratis, tanpa key) butuh paket Python `edge-tts`. Ubuntu tidak
+     mengizinkan `pip` global, jadi pasang di venv di folder ini. `tts.py` otomatis memakainya:
+     ```sh
+     apt install -y python3-venv
+     python3 -m venv .venv && .venv/bin/pip install edge-tts
+     ```
+   - **Google Cloud TTS** dan **ElevenLabs** hanya butuh API key, yang diisi di Naya. Untuk Google,
+     aktifkan *Cloud Text-to-Speech API* di project-nya.
+   - **HeyGen** butuh CLI `heygen` (v0.3.0+, lihat https://developers.heygen.com/cli):
+     ```sh
+     curl -fsSL https://static.heygen.ai/cli/install.sh | bash   # ke ~/.local/bin
+     ```
 
-   Tanpa key di Naya, form hanya bisa membuat video **tanpa suara** (teks kinetik), dan API menolak
-   permintaan video bersuara. Sebelum menandai selesai, worker sendiri memeriksa `final.mp4` dengan
-   `ffprobe`: harus 1080×1920, durasinya sesuai, dan ada audio bila diminta voiceover.
+   Key Google, ElevenLabs, dan HeyGen dibawa sendiri oleh tiap workspace (*bring your own key*). Key
+   disimpan terenkripsi (`naya_video_settings`) dan dikirim ke worker saat klaim:
+   - Untuk Edge, Google, dan ElevenLabs, Claude menjalankan `python3 tts.py narration.txt`
+     (`NAYA_TTS_PROVIDER`, `NAYA_TTS_VOICE`, `NAYA_TTS_KEY`). Hasilnya `voice.mp3` dan `words.json`
+     (waktu tiap kata untuk caption).
+   - Untuk HeyGen, key diberikan sebagai `HEYGEN_API_KEY`.
+
+   Bila penyedia yang dipilih belum punya key, form hanya bisa membuat video **tanpa suara**, dan
+   API menolak permintaan video bersuara. Sebelum menandai selesai, worker sendiri memeriksa
+   `final.mp4` dengan `ffprobe`: harus 1080×1920, durasinya sesuai, dan ada audio bila diminta
+   voiceover.
 5. Salin folder ini ke server, mis. `/root/team-assistant/video-worker/`.
 
 Crontab:
@@ -68,7 +84,7 @@ Crontab:
 
 Saat antrean kosong, satu run hanya memanggil `POST /naya/videos/claim` sekali.
 
-File yang dibuat saat berjalan (tidak masuk git): `worker.log`, `.lock`, dan `work/`. Folder job
+File yang dibuat saat berjalan (tidak masuk git): `worker.log`, `.lock`, `.venv/`, dan `work/`. Folder job
 yang berhasil langsung dihapus. Folder job yang gagal disimpan 3 hari (berisi komposisi dan
 `claude.log`) untuk dicek. Job yang masih `running` lebih dari 90 menit (worker mati saat deploy
 atau crash) ditandai gagal oleh API pada klaim berikutnya.
