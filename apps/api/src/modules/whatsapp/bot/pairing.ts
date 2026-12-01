@@ -1,6 +1,6 @@
 import type { ConnectionState } from "@whiskeysockets/baileys";
 import { startBot, stopWhatsApp } from "./lifecycle.js";
-import { bots, logger, type Socket } from "./state.js";
+import { bots, isRegistered, logger, type Socket } from "./state.js";
 
 export function normalizePhoneNumber(input: string): string {
   const digits = (input ?? "").replace(/\D/g, "");
@@ -36,7 +36,7 @@ function waitForRegistrationChannel(socket: Socket): Promise<void> {
 export async function pairWithPhoneNumber(workspaceId: string, phoneNumber: string): Promise<string> {
   const normalized = normalizePhoneNumber(phoneNumber);
 
-  if (bots.get(workspaceId)?.sock?.authState.creds.registered) {
+  if (isRegistered(workspaceId)) {
     throw new Error("WhatsApp is already paired. Stop and reset the session before pairing again.");
   }
 

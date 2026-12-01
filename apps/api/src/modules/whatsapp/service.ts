@@ -4,7 +4,7 @@ import { whatsappSessions, workspaces } from "@repo/database";
 import { and, eq } from "drizzle-orm";
 import { migrateLegacySession } from "./bot/legacy.js";
 import { endBot, startWhatsApp } from "./bot/lifecycle.js";
-import { botPhoneFromJid, bots, db, logger, sessionDir, starting } from "./bot/state.js";
+import { botPhoneFromJid, bots, db, isRegistered, logger, sessionDir, starting } from "./bot/state.js";
 
 export { startWhatsApp, stopWhatsApp } from "./bot/lifecycle.js";
 export { normalizePhoneNumber, pairWithPhoneNumber } from "./bot/pairing.js";
@@ -18,7 +18,7 @@ export function getWhatsAppStatus(workspaceId: string) {
   const connected = !!socket?.user;
   return {
     connected,
-    registered: !!socket?.authState?.creds?.registered,
+    registered: isRegistered(workspaceId),
     pairingCode: state?.pairingCode ?? null,
     phone: connected ? botPhoneFromJid(socket?.user?.id) : null,
   };

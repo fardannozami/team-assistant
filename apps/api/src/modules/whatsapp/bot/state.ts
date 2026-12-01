@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fetchLatestBaileysVersion, fetchLatestWaWebVersion, type WAVersion } from "@whiskeysockets/baileys";
 import type makeWASocket from "@whiskeysockets/baileys";
@@ -98,6 +99,22 @@ export async function setSessionActive(workspaceId: string, isActive: boolean) {
       target: whatsappSessions.workspaceId,
       set: { sessionKey: workspaceId, isActive, updatedAt: new Date() },
     });
+}
+
+/**
+ * Whether the workspace has a paired WhatsApp account. Falls back to the
+ * stored creds because `sock` is null while the bot is reconnecting, and that
+ * must not read as "not paired".
+ */
+export function isRegistered(workspaceId: string): boolean {
+  const creds = bots.get(workspaceId)?.sock?.authState?.creds;
+  if (creds) return !!creds.registered;
+  try {
+    const stored = JSON.parse(readFileSync(path.join(sessionDir(workspaceId), "creds.json"), "utf8"));
+    return stored?.registered === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function removeSessionDir(workspaceId: string) {
