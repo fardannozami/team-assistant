@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiFetch } from '../api.ts'
+import { recentTurns, type Message } from '../chat-history.ts'
 
 // Chat with a Hermes agent through Naya's server (POST /api/agents/:id/chat, an SSE stream of
 // delta, tool, done and error events). The conversation lives in this tab only (sessionStorage).
 
-interface Message { role: 'user' | 'assistant'; content: string }
 const MAX_KEPT = 40
 
 const storageKey = (agent: string) => `naya.chat.${agent}`
@@ -68,7 +68,7 @@ export function AgentChat({ agent, intro }: { agent: string; intro?: string }) {
       const response = await apiFetch(`/api/agents/${encodeURIComponent(agent)}/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({ messages: recentTurns(history) }),
         signal: controller.signal,
       })
       if (!response.ok || !response.body) {

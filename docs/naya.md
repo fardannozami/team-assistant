@@ -117,6 +117,7 @@ Clicking the avatar shows today's work as a small kanban: *Dikerjakan* (each lin
 - The agents read daily over MCP, with a token per agent: Pengaturan › AI › *Token MCP agent*.
   - `mcp:read`: projects, team, standups, reports, idle members and leads. No fees, no phone numbers.
   - `ops:read` and `ops:restart` (Owner only, for the `ops` agent): status and redacted logs of `OPS_SERVICES`, and restarting one of them. Every restart is audited and sent to Owners and Admins on WhatsApp.
+- Hermes is one team for the whole server, so only the workspace in `OPERATOR_WORKSPACE_ID` reaches it (the Kanban, chat and checklist routes) and may hold ops tokens. Other workspaces, such as Google sign-ups, get a 403. In production an empty `OPERATOR_WORKSPACE_ID` lets no workspace in.
 - The Docker proxy (`docker-socket-proxy`) allows only container reads and restarts, and only the `api` container can reach it (network `ops`).
 
 ## First deploy
@@ -126,6 +127,7 @@ Clicking the avatar shows today's work as a small kanban: *Dikerjakan* (each lin
    NAYA_WEB_URL=https://naya.digdaya.co
    BRIDGE_TOKEN=<openssl rand -hex 32>
    OPS_SERVICES=api,web,worker,naya
+   OPERATOR_WORKSPACE_ID=<the id of the workspace that runs this server>
    OPS_COMPOSE_PROJECT=<the compose project name, usually the folder name: team-assistant>
    NAYA_PORT=3001
    # HERMES_UID/HERMES_GID: only if you mount hermes-data from a host folder

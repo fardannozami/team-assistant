@@ -10,6 +10,7 @@ import { OPS_TOOLS } from "./modules/mcp/ops-tools.js";
 import { demuxLogs, opsServices, opsStatus, redactSecrets } from "./modules/ops/service.js";
 import { nayaPermissions, type NayaAgent } from "./modules/naya/agents.js";
 import { chatEndpoint, relayStream } from "./modules/naya/chat.js";
+import { isOperatorWorkspace } from "./lib/operator.js";
 import { isNayaKeyword } from "./modules/naya/login.js";
 import { offNightShift, splitTasks, teamPresence, teamTasks, withOwnTasks } from "./modules/naya/team.js";
 
@@ -373,5 +374,20 @@ describe("team avatars from today's standup", () => {
       { title: "Invoice export", status: "doing" },
       { title: "Fix login", status: "done" },
     ]);
+  });
+});
+
+describe("operator workspace", () => {
+  const operator = "9864c638-5d06-4768-9f6d-4a18880ee152";
+  test("only the configured workspace reaches Hermes and ops", () => {
+    const env = { NODE_ENV: "production", OPERATOR_WORKSPACE_ID: operator };
+    expect(isOperatorWorkspace(operator, env)).toBe(true);
+    expect(isOperatorWorkspace("0cbaa5f1-d8ec-4490-a3e6-3aa655880a11", env)).toBe(false);
+  });
+
+  test("unset, production lets nobody in and development everybody", () => {
+    expect(isOperatorWorkspace(operator, { NODE_ENV: "production" })).toBe(false);
+    expect(isOperatorWorkspace(operator, { NODE_ENV: "production", OPERATOR_WORKSPACE_ID: " " })).toBe(false);
+    expect(isOperatorWorkspace(operator, { NODE_ENV: "development" })).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireToken } from "../auth/tokens.js";
 import { getWorkspaceId } from "../../lib/tenant.js";
+import { isOperatorWorkspace } from "../../lib/operator.js";
 import { handleRpc } from "./protocol.js";
 import { READ_TOOLS, type McpContext } from "./tools.js";
 import { OPS_TOOLS } from "./ops-tools.js";
@@ -20,8 +21,10 @@ mcpApi.post("/", requireToken(), async (c) => {
   if (body === undefined) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   const caller = c.get("user" as never) as { tokenId: string; scopes: string[] };
   const ctx: McpContext = { workspaceId: getWorkspaceId(c), tokenId: caller.tokenId, scopes: caller.scopes };
-  // A token sees (and can call) only the tools of its scopes.
-  const tools = MCP_TOOLS.filter((tool) => ctx.scopes.includes(tool.scope));
+  // A token sees (and can call) only the tools of its scopes; ops tools only in the operator
+  // workspace, also for ops tokens made before that rule.
+  const ops = isOperatorWorkspace(ctx.workspaceId);
+  const tools = MCP_TOOLS.filter((tool) => ctx.scopes.includes(tool.scope) && (ops || !tool.scope.startsWith("ops:")));
   if (Array.isArray(body)) {
     const replies = await Promise.all(body.slice(0, MAX_BATCH).map((m) => handleRpc(m, tools, ctx, INSTRUCTIONS)));
     const out = replies.filter(Boolean);

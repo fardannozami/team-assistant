@@ -93,6 +93,14 @@ SCHEMA = {
 }
 
 
+def redact(text: str, *secrets: str | None) -> str:
+    """The internal token (and a voice key) never go into logs or error messages."""
+    for secret in (INTERNAL_TOKEN, *secrets):
+        if secret:
+            text = text.replace(secret, "[REDACTED]")
+    return text
+
+
 def log(msg: str) -> None:
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", flush=True)
 
@@ -123,7 +131,9 @@ def claude(prompt: str, cwd: Path, voice: dict | None = None) -> dict:
         "--no-session-persistence",
         "--append-system-prompt", SYSTEM,
     ]
-    env = dict(os.environ)
+    # Claude can run node and python3, so it must not inherit the internal token: that token is
+    # accepted for any workspace named in x-workspace-id.
+    env = {name: value for name, value in os.environ.items() if name != "INTERNAL_API_TOKEN"}
     key = (voice or {}).get("apiKey")
     if voice and voice["provider"] == "heygen":
         if key:  # the workspace's own HeyGen key (set in Naya) wins over the host's `heygen auth login`
@@ -132,12 +142,12 @@ def claude(prompt: str, cwd: Path, voice: dict | None = None) -> dict:
         env.update({"NAYA_TTS_PROVIDER": voice["provider"], "NAYA_TTS_VOICE": voice.get("gender") or "female", "NAYA_TTS_KEY": key or ""})
     p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=cwd, env=env)
     transcript = f"exit {p.returncode}\n--- stdout\n{p.stdout}\n--- stderr\n{p.stderr}"
-    (cwd / "claude.log").write_text(transcript.replace(key, "[API_KEY]") if key else transcript)
+    (cwd / "claude.log").write_text(redact(transcript, key))
     if p.returncode != 0:
-        raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-600:]}")
+        raise RuntimeError(redact(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-600:]}", key))
     out = json.loads(p.stdout)
     if out.get("is_error"):
-        raise RuntimeError(f"claude error: {str(out.get('result'))[:600]}")
+        raise RuntimeError(redact(f"claude error: {str(out.get('result'))[:600]}", key))
     data = out.get("structured_output")
     return data if data is not None else json.loads(out["result"])
 
@@ -193,7 +203,7 @@ def make(job: dict) -> None:
         shutil.rmtree(folder, ignore_errors=True)
         log(f"{jid}: done ({size} bytes)")
     except Exception as e:  # noqa: BLE001 - every failure ends the job with its reason
-        reason = "Waktu habis: render lebih dari 45 menit." if isinstance(e, subprocess.TimeoutExpired) else str(e)
+        reason = "Waktu habis: render lebih dari 45 menit." if isinstance(e, subprocess.TimeoutExpired) else redact(str(e), (voice or {}).get("apiKey"))
         log(f"{jid}: FAILED {reason}")
         try:
             api("POST", f"/{jid}/finish", {"status": "failed", "error": reason[:2000]})

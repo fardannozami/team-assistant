@@ -23,6 +23,7 @@ import { createApiToken, listApiTokens, revokeApiToken } from "../auth/tokens.js
 import { parseWith } from "../../lib/validate.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
+import { isOperatorWorkspace } from "../../lib/operator.js";
 import { bridge, hermesConfigured, type Actor } from "./bridge.js";
 import { chatKey, deleteNayaAgent, listNayaAgents, nayaPermissions, saveNayaAgent } from "./agents.js";
 import { proxyChat } from "./chat.js";
@@ -59,6 +60,16 @@ function allow(c: Context, action: NayaAction) {
 
 const fresh = (c: Context) => c.req.query("fresh") === "1";
 
+/**
+ * Hermes (its Kanban, agents and chat) is one team for the whole server, so only the operator
+ * workspace reaches it; another workspace would otherwise see and act on the operator's cards.
+ */
+const hermesOnly = async (c: Context, next: () => Promise<void>) => {
+  if (!isOperatorWorkspace(getWorkspaceId(c))) throw new HttpError(403, "Tim AI di server ini hanya untuk workspace pengelolanya.");
+  await next();
+};
+const team = [anyone, hermesOnly] as const;
+
 /** A page only some roles see (Agents, Kalender, Pemakaian): the API refuses it to the others too. */
 const sees = (view: NayaView) => async (c: Context, next: () => Promise<void>) => {
   if (!nayaSees(getActorRole(c), view)) throw new HttpError(403, "Halaman ini tidak tersedia untuk peran Anda.");
@@ -82,7 +93,7 @@ async function assertSeesCard(c: Context, id: string, board: string | undefined)
   if (own && !own.has(`${boardOf(board)}:${id}`)) throw new HttpError(404, "Task tidak dikenal.");
 }
 
-const ownCard = [anyone, async (c: Context, next: () => Promise<void>) => {
+const ownCard = [anyone, hermesOnly, async (c: Context, next: () => Promise<void>) => {
   await assertSeesCard(c, c.req.param("id")!, c.req.query("board") || undefined);
   await next();
 }] as const;
@@ -96,14 +107,14 @@ nayaApi.get("/me", anyone, async (c) => {
   const employeeId = await employeeOf(getWorkspaceId(c), actor.id);
   // A lead (design or development) decides who on their team continues the cards headed their way.
   const lead = await leadOf(getWorkspaceId(c), employeeId);
-  return c.json({ user: { ...actor, employeeId, lead }, can: nayaPermissions(actor.role, agents), agents, hermes: hermesConfigured() });
+  return c.json({ user: { ...actor, employeeId, lead }, can: nayaPermissions(actor.role, agents), agents, hermes: hermesConfigured() && isOperatorWorkspace(getWorkspaceId(c)) });
 });
 
 /* ---------- Reads from Hermes ---------- */
 
-nayaApi.get("/runtime", anyone, sees("agents"), async (c) => c.json(await bridge.runtime(fresh(c))));
-nayaApi.get("/office", anyone, async (c) => c.json(await bridge.office(fresh(c))));
-nayaApi.get("/tasks", anyone, async (c) => {
+nayaApi.get("/runtime", ...team, sees("agents"), async (c) => c.json(await bridge.runtime(fresh(c))));
+nayaApi.get("/office", ...team, async (c) => c.json(await bridge.office(fresh(c))));
+nayaApi.get("/tasks", ...team, async (c) => {
   const board = (await bridge.tasks(fresh(c))) as { tasks?: { availability: string; data: { id?: string; board?: string }[] } };
   const own = await ownCards(c);
   if (!own || !board.tasks || board.tasks.availability !== "available") return c.json(board);
@@ -122,11 +133,11 @@ nayaApi.get("/tasks/:id/attachments/:attachment", ...ownCard, async (c) => {
     },
   });
 });
-nayaApi.get("/usage", anyone, sees("usage"), async (c) => c.json(await bridge.usage(Number(c.req.query("days")) || 7)));
-nayaApi.get("/calendar", anyone, sees("calendar"), async (c) => c.json(await bridge.calendar()));
-nayaApi.get("/dashboard", anyone, async (c) => c.json(await bridge.dashboard(fresh(c))));
-nayaApi.get("/activity", anyone, async (c) => c.json(await bridge.activity(fresh(c))));
-nayaApi.get("/channels", anyone, async (c) => c.json(await bridge.channels(fresh(c))));
+nayaApi.get("/usage", ...team, sees("usage"), async (c) => c.json(await bridge.usage(Number(c.req.query("days")) || 7)));
+nayaApi.get("/calendar", ...team, sees("calendar"), async (c) => c.json(await bridge.calendar()));
+nayaApi.get("/dashboard", ...team, async (c) => c.json(await bridge.dashboard(fresh(c))));
+nayaApi.get("/activity", ...team, async (c) => c.json(await bridge.activity(fresh(c))));
+nayaApi.get("/channels", ...team, async (c) => c.json(await bridge.channels(fresh(c))));
 
 /* ---------- The human team: avatars follow today's standup ---------- */
 
@@ -138,7 +149,7 @@ nayaApi.get("/team", anyone, async (c) => {
 
 /* ---------- Instructions and reviews on the Hermes Kanban ---------- */
 
-nayaApi.post("/tasks", anyone, async (c) => {
+nayaApi.post("/tasks", ...team, async (c) => {
   allow(c, "instruct");
   const input = parseWith(nayaInstructionSchema, await c.req.json());
   const actor = await actorOf(c);
@@ -162,7 +173,7 @@ nayaApi.post("/tasks", anyone, async (c) => {
 // Approving and asking for changes go through the checklist (below), so a card only completes
 // once every item is Selesai. Rejecting the whole card, retrying and commenting stay card-wide.
 for (const action of ["reject", "comment", "retry"] as const) {
-  nayaApi.post(`/tasks/:id/${action}`, anyone, async (c) => {
+  nayaApi.post(`/tasks/:id/${action}`, ...team, async (c) => {
     allow(c, action === "comment" ? "comment" : "review");
     const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
     const actor = await actorOf(c);
@@ -187,12 +198,12 @@ nayaApi.get("/people", anyone, async (c) => {
   if (nayaSees(getActorRole(c), "allTasks") || (await leadOf(getWorkspaceId(c), await employeeOf(getWorkspaceId(c), getActorId(c)!)))) return c.json(members);
   return c.json(members.map((member) => ({ ...member, team: null, lead: null, presence: "absent", userId: null, load: 0 })));
 });
-nayaApi.get("/cards", anyone, async (c) => {
+nayaApi.get("/cards", ...team, async (c) => {
   const cards = await cardSummaries(getWorkspaceId(c));
   const own = await ownCards(c);
   return c.json(own ? cards.filter((card) => own.has(`${card.board}:${card.taskId}`)) : cards);
 });
-nayaApi.get("/inbox", anyone, async (c) => {
+nayaApi.get("/inbox", ...team, async (c) => {
   const actor = await actorOf(c);
   const employeeId = await employeeOf(getWorkspaceId(c), actor.id);
   return c.json(await inbox(getWorkspaceId(c), employeeId, nayaCan(actor.role, "review"), await poolOf(getWorkspaceId(c), employeeId)));
@@ -202,7 +213,7 @@ nayaApi.get("/tasks/:id/checklist", ...ownCard, async (c) =>
   c.json(await getChecklist(getWorkspaceId(c), c.req.query("board") || undefined, c.req.param("id"))),
 );
 
-nayaApi.post("/tasks/:id/checklist/:item", anyone, async (c) => {
+nayaApi.post("/tasks/:id/checklist/:item", ...team, async (c) => {
   const input = parseWith(nayaChecklistDecisionSchema, await c.req.json());
   const actor = await actorOf(c);
   const id = c.req.param("id");
@@ -225,7 +236,7 @@ const canAssign = (c: Context) => {
   if (!nayaCan(role, "review") && !nayaCan(role, "instruct")) throw new HttpError(403, "Peran Anda tidak diizinkan mengganti PIC.");
 };
 
-nayaApi.post("/tasks/:id/pic", anyone, async (c) => {
+nayaApi.post("/tasks/:id/pic", ...team, async (c) => {
   canAssign(c);
   const input = parseWith(nayaPicSchema, await c.req.json());
   const id = c.req.param("id");
@@ -235,7 +246,7 @@ nayaApi.post("/tasks/:id/pic", anyone, async (c) => {
   return c.json({ ok: true });
 });
 
-nayaApi.post("/tasks/:id/checklist/:item/pic", anyone, async (c) => {
+nayaApi.post("/tasks/:id/checklist/:item/pic", ...team, async (c) => {
   canAssign(c);
   const input = parseWith(nayaPicSchema, await c.req.json());
   const id = c.req.param("id");
@@ -247,7 +258,7 @@ nayaApi.post("/tasks/:id/checklist/:item/pic", anyone, async (c) => {
 });
 
 /** Who continues a card after review: PM/Admin choose the team and member, a lead the member of their team. */
-nayaApi.post("/tasks/:id/next", anyone, async (c) => {
+nayaApi.post("/tasks/:id/next", ...team, async (c) => {
   const input = parseWith(nayaNextSchema, await c.req.json());
   const id = c.req.param("id");
   await assertSeesCard(c, id, input.board);
@@ -258,7 +269,7 @@ nayaApi.post("/tasks/:id/next", anyone, async (c) => {
 });
 
 /** A reviewed card goes on to design or development: an AI agent drafts the requirement, then the most available designer or developer gets it. */
-nayaApi.post("/tasks/:id/continue", anyone, async (c) => {
+nayaApi.post("/tasks/:id/continue", ...team, async (c) => {
   canAssign(c);
   const input = parseWith(nayaContinueSchema, await c.req.json());
   const actor = await actorOf(c);
@@ -269,7 +280,10 @@ nayaApi.post("/tasks/:id/continue", anyone, async (c) => {
 });
 
 /** The worker, every 10 minutes: hand reviewed cards to their PIC over WhatsApp, nudge overdue ones. */
-nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) => c.json(await notifyHandoffs(getWorkspaceId(c))));
+nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) =>
+  // Other workspaces have no Hermes cards to hand over; skipping keeps the worker's job green.
+  isOperatorWorkspace(getWorkspaceId(c)) ? c.json(await notifyHandoffs(getWorkspaceId(c))) : c.json({ skipped: true, reason: "not the operator workspace" }),
+);
 
 /* ---------- Video Reels (Owner/Admin; rendered by video-worker) ---------- */
 
@@ -277,7 +291,7 @@ nayaApi.route("/videos", videosApi);
 
 /* ---------- Chat with an agent (SSE) ---------- */
 
-nayaApi.post("/agents/:profile/chat", anyone, async (c) => {
+nayaApi.post("/agents/:profile/chat", ...team, async (c) => {
   const profile = c.req.param("profile");
   const { messages } = parseWith(nayaChatSchema, await c.req.json());
   const last = messages[messages.length - 1];
@@ -319,10 +333,12 @@ nayaApi.get("/tokens", canManage, async (c) => c.json(await listApiTokens(getWor
 
 nayaApi.post("/tokens", canManage, async (c) => {
   const { name, scopes } = parseWith(createApiTokenSchema, await c.req.json());
-  if (scopes.some((scope) => (OWNER_ONLY_SCOPES as readonly string[]).includes(scope)) && getActorRole(c) !== "Owner") {
-    throw new HttpError(403, "Hanya Owner yang bisa memberi akses ops ke agent.");
-  }
   const workspaceId = getWorkspaceId(c);
+  if (scopes.some((scope) => (OWNER_ONLY_SCOPES as readonly string[]).includes(scope))) {
+    if (getActorRole(c) !== "Owner") throw new HttpError(403, "Hanya Owner yang bisa memberi akses ops ke agent.");
+    // Ops reaches the server's own containers, which serve every workspace.
+    if (!isOperatorWorkspace(workspaceId)) throw new HttpError(403, "Akses ops hanya untuk workspace pengelola server.");
+  }
   const actorId = getActorId(c);
   const { id, token } = await createApiToken(workspaceId, name, scopes, actorId);
   await audit(workspaceId, actorId, "naya.token.create", "api_token", id, { name, scopes });

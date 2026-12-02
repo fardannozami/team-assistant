@@ -378,6 +378,10 @@ async function callApi(
 
 type SchedulerJobResult = { skipped: true; reason: string } | unknown;
 
+function isWhatsAppDown(result: unknown): boolean {
+  return typeof result === "object" && result !== null && (result as { whatsappConnected?: unknown }).whatsappConnected === false;
+}
+
 /**
  * Resolves the owning workspace at run time: repeatables registered before
  * multi-tenancy only carry a scheduleId, so the job data is not trusted.
@@ -502,6 +506,12 @@ async function processSchedulerJob(job: Job): Promise<SchedulerJobResult> {
       },
       workspaceId,
     );
+    // The API answers 200 with whatsappConnected:false when the bot is down (e.g. reconnecting
+    // after a deploy): nothing was sent, so fail this attempt and let BullMQ retry instead of
+    // marking the day done.
+    if (isWhatsAppDown(result)) {
+      throw new Error("WhatsApp is not connected for this workspace; nothing was sent");
+    }
     if (execution) {
       await db
         .update(jobExecutions)
