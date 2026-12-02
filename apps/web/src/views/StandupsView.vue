@@ -40,7 +40,7 @@
   <div v-if="standups.length" class="space-y-3 md:hidden">
     <article v-for="s in standups" :key="s.sessionId" class="rounded-2xl border border-border bg-panel p-4 shadow-soft">
       <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0"><h3 class="font-bold text-text">{{ s.employeeName }}</h3><p class="mt-0.5 break-all font-mono text-xs text-text-dim">{{ s.employeePhone }}</p><p class="mt-1 text-xs text-text-muted">{{ s.teamName || 'Tanpa tim' }}</p></div>
+        <div class="min-w-0"><h3 class="font-bold text-text">{{ s.employeeName }}</h3><p class="mt-0.5 break-all font-mono text-xs text-text-dim">{{ s.employeePhone }}</p><p v-if="s.teamName" class="mt-1 text-xs text-text-muted">{{ s.teamName }}</p></div>
         <div class="flex shrink-0 flex-col items-end gap-1">
           <span class="badge" :class="statusBadgeUtils(s.status)">Pagi: {{ statusLabel(s.status) }}</span>
           <span class="badge" :class="statusBadgeUtils(s.checkoutStatus)">Checkout: {{ statusLabel(s.checkoutStatus) }}</span>
