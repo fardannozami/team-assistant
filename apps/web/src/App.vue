@@ -61,7 +61,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { apiHealth, authApi, consumeOAuthRedirect, getToken, type Me, onUnauthorized, showToast, addToastListener, type Toast } from "./api";
+import { ApiError, apiHealth, authApi, consumeOAuthRedirect, getToken, type Me, onUnauthorized, showToast, addToastListener, type Toast } from "./api";
 import { currentRole, isAdmin } from "./session";
 import AuthView from "./views/AuthView.vue";
 import HomeView from "./views/HomeView.vue";
@@ -154,13 +154,42 @@ onUnauthorized(() => {
   currentTab.value = "home";
   showToast("Sesi berakhir. Silakan masuk kembali.", "error");
 });
-async function loadMe() {
-  me.value = token.value ? await authApi.me().catch(() => null) : null;
+// A 401 signs out (via onUnauthorized); other failures keep the previous state
+// and retry with backoff, then again whenever the window regains focus.
+let meBusy = false;
+async function loadMe(attempt = 0) {
+  if (!token.value) {
+    me.value = null;
+    currentRole.value = null;
+    meLoaded.value = true;
+    return;
+  }
+  meBusy = true;
+  try {
+    me.value = await authApi.me();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      me.value = null;
+      currentRole.value = null;
+      meLoaded.value = true;
+      meBusy = false;
+    } else if (attempt < 3) {
+      setTimeout(() => void loadMe(attempt + 1), 1000 * 2 ** attempt);
+    } else {
+      meLoaded.value = true;
+      meBusy = false;
+    }
+    return;
+  }
+  meBusy = false;
   currentRole.value = me.value?.user.role ?? null;
   // PMs only have the Projects page, whatever the link asked for.
   if (isPm.value && !PM_TABS.includes(currentTab.value)) currentTab.value = "projects";
   meLoaded.value = true;
 }
+window.addEventListener("focus", () => {
+  if (token.value && !me.value && !meBusy) void loadMe();
+});
 onMounted(async () => {
   loadMe();
   authApi.providers().then((p) => (nayaUrl.value = p.nayaUrl));

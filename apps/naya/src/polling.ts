@@ -10,20 +10,28 @@ export function usePolling<T>(path: string, intervalMs = 15_000): Polled<T> {
   const [state, setState] = useState<RequestState<T>>({ status: 'pending' })
   const [refreshing, setRefreshing] = useState(false)
   const tick = useContext(RefreshContext)
-  const mounted = useRef(true)
+  // Bumped when the path changes or on unmount, so a response for an older path never lands.
+  const generation = useRef(0)
+  const [statePath, setStatePath] = useState(path)
+  if (statePath !== path) {
+    setStatePath(path)
+    setState({ status: 'pending' })
+    setRefreshing(false)
+  }
 
   const load = useCallback(async (fresh = false) => {
+    const started = generation.current
     setRefreshing(true)
     const next = await loadSnapshot<T>(fresh ? `${path}${path.includes('?') ? '&' : '?'}fresh=1` : path)
-    if (!mounted.current) return
+    if (started !== generation.current) return
     setState((previous) => mergeRefresh(previous, next))
     setRefreshing(false)
   }, [path])
 
+  useEffect(() => () => { generation.current++ }, [path])
+
   useEffect(() => {
-    mounted.current = true
     void load(tick > 0)
-    return () => { mounted.current = false }
   }, [load, tick])
 
   useEffect(() => {

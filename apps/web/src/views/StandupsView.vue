@@ -135,7 +135,11 @@ async function load() {
 }
 
 onMounted(load);
-watch(date, load);
+// A new date must not show the previous date's standups, while loading or on error.
+watch(date, () => {
+  standups.value = [];
+  void load();
+});
 
 function statusLabel(status: string | null) {
   if (!status) return "Belum dikirim";

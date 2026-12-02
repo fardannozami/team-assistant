@@ -57,6 +57,15 @@ function triggerUnauthorized(): void {
   for (const handler of unauthHandlers) handler();
 }
 
+// Only the first 401 for the current token ends the session: concurrent
+// requests that fail after it (or a stale one from an older token) stay quiet.
+function handleUnauthorized(res: Response, token: string | null): void {
+  if (res.status === 401 && token && getToken() === token) {
+    setToken(null);
+    triggerUnauthorized();
+  }
+}
+
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -91,12 +100,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     body = await res.text();
   }
 
-  // Only the first 401 for the current token ends the session: concurrent
-  // requests that fail after it (or a stale one from an older token) stay quiet.
-  if (res.status === 401 && token && getToken() === token) {
-    setToken(null);
-    triggerUnauthorized();
-  }
+  handleUnauthorized(res, token);
 
   if (!res.ok) {
     let message =
@@ -123,6 +127,7 @@ export async function requestBlob(path: string, payload: unknown): Promise<Blob>
   } catch (err) {
     throw new ApiError(0, `Couldn't reach the API at ${API_BASE}. Make sure the backend is running.`, err);
   }
+  handleUnauthorized(res, token);
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new ApiError(res.status, body?.error ?? `The request failed (${res.status}). Please try again.`, body);

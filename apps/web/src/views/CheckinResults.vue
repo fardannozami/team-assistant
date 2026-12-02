@@ -76,16 +76,22 @@ function emoji(score: number) {
   return MOODS[score - 1] ?? "";
 }
 
+// Switching periods quickly can leave several requests in flight; only the
+// latest one may update the view (and the selected period).
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   error.value = "";
   try {
-    data.value = await checkinsApi.responses(props.kind, date.value);
-    date.value = data.value.date ?? undefined;
+    const res = await checkinsApi.responses(props.kind, date.value);
+    if (seq !== loadSeq) return;
+    data.value = res;
+    date.value = res.date ?? undefined;
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : "Gagal memuat hasil.";
+    if (seq === loadSeq) error.value = err instanceof ApiError ? err.message : "Gagal memuat hasil.";
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 onMounted(load);
