@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBridge } from './app.js'
-import { attachmentType, parseAttachments } from './attachments.js'
+import { attachmentType, isAttachmentPath, parseAttachments } from './attachments.js'
 import type { Run, TaskBoardSnapshot } from './mission-control.js'
 
 const TOKEN = 'bridge-token-for-tests'
@@ -21,6 +21,12 @@ describe('task attachments', () => {
     await mkdir(join(home, 'kanban', 'attachments', 't_3a25786b'), { recursive: true })
     await writeFile(join(home, 'kanban', 'attachments', 't_3a25786b', 'daftar_fmcg_jakarta.txt'), '1. Indofood\n')
     await writeFile(join(outside, 'secret.env'), 'GOOGLE_API_KEY=x')
+    await mkdir(join(home, 'profiles', 'ceo'), { recursive: true })
+    await writeFile(join(home, '.env'), 'GEMINI_API_KEY=x')
+    await writeFile(join(home, 'auth.json'), '{"token":"x"}')
+    await writeFile(join(home, 'profiles', 'ceo', '.env'), 'GEMINI_API_KEY=x')
+    await mkdir(join(home, 'kanban', 'attachments', 't_other'), { recursive: true })
+    await writeFile(join(home, 'kanban', 'attachments', 't_other', 'lain.txt'), 'lain')
   })
   afterEach(async () => { await rm(home, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }) })
 
@@ -29,6 +35,11 @@ describe('task attachments', () => {
     const rows = [
       { id: 1, filename: 'daftar_fmcg_jakarta.txt', content_type: null, size: 12, uploaded_by: 'kanban_complete', stored_path: join(home, 'kanban', 'attachments', 't_3a25786b', 'daftar_fmcg_jakarta.txt'), created_at: 1795518240 },
       { id: 2, filename: 'secret.env', content_type: null, size: 16, uploaded_by: 'x', stored_path: join(outside, 'secret.env'), created_at: 1795518240 },
+      { id: 3, filename: 'x.txt', content_type: null, size: 16, uploaded_by: 'x', stored_path: join(home, '.env'), created_at: 1795518240 },
+      { id: 4, filename: 'x.txt', content_type: null, size: 13, uploaded_by: 'x', stored_path: join(home, 'auth.json'), created_at: 1795518240 },
+      { id: 5, filename: 'x.txt', content_type: null, size: 16, uploaded_by: 'x', stored_path: join(home, 'profiles', 'ceo', '.env'), created_at: 1795518240 },
+      { id: 6, filename: 'x.txt', content_type: null, size: 16, uploaded_by: 'x', stored_path: join(home, 'kanban', 'attachments', 't_3a25786b', '..', '..', '..', '.env'), created_at: 1795518240 },
+      { id: 7, filename: 'lain.txt', content_type: null, size: 4, uploaded_by: 'x', stored_path: join(home, 'kanban', 'attachments', 't_other', 'lain.txt'), created_at: 1795518240 },
     ]
     const run: Run = async (_file, args) => { calls.push(args); return JSON.stringify(rows) }
     const app = createBridge({ token: TOKEN, run, board: async () => board, hermesHome: home })
@@ -54,6 +65,22 @@ describe('task attachments', () => {
     expect((await get('/tasks/t_3a25786b/attachments/9')).status).toBe(404)
     expect((await get('/tasks/t_3a25786b/attachments/abc')).status).toBe(400)
     expect((await get('/tasks/t_other/attachments/1')).status).toBe(404)
+  })
+
+  it("refuses Hermes' secrets and other tasks' files inside its home", async () => {
+    const { get } = bridge()
+    for (const id of [3, 4, 5, 6, 7]) expect((await get(`/tasks/t_3a25786b/attachments/${id}`)).status).toBe(403)
+  })
+
+  it('accepts only files in the task\'s attachments folder, never hidden ones', () => {
+    expect(isAttachmentPath(join('kanban', 'attachments', 't_1', 'a.pdf'), 't_1')).toBe(true)
+    expect(isAttachmentPath(join('kanban', 'boards', 'sales', 'attachments', 't_1', 'sub', 'a.pdf'), 't_1')).toBe(true)
+    expect(isAttachmentPath(join('kanban', 'attachments', 't_1', '.env'), 't_1')).toBe(false)
+    expect(isAttachmentPath(join('kanban', 'attachments', 't_1', '.git', 'config'), 't_1')).toBe(false)
+    expect(isAttachmentPath(join('kanban', 'attachments', 't_2', 'a.pdf'), 't_1')).toBe(false)
+    expect(isAttachmentPath(join('kanban', 'attachments', 't_1'), 't_1')).toBe(false)
+    expect(isAttachmentPath(join('profiles', 'ceo', 'auth.json'), 't_1')).toBe(false)
+    expect(isAttachmentPath('auth.json', 't_1')).toBe(false)
   })
 
   it('keeps only the file name and never renders HTML', () => {

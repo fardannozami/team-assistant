@@ -1,12 +1,13 @@
 import { open, realpath } from 'node:fs/promises'
-import { basename, extname, join, sep } from 'node:path'
+import { basename, extname, relative, sep } from 'node:path'
 import { hermesHome } from './hermes-files.js'
 import { WriteError } from './kanban-write.js'
 import { jsonPayload, systemRun, type Run } from './mission-control.js'
 
 // Files agents attach to Kanban tasks (`kanban_complete` keeps the deliverables of a task's
 // scratch workspace this way). Listing goes through the CLI; the file itself is read only when
-// its stored path resolves inside Hermes' home, so a crafted row cannot read anything else.
+// its stored path resolves inside the task's own attachments folder under Hermes' home, so a
+// crafted row cannot read anything else there (`.env`, `auth.json`, profiles' keys).
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
@@ -56,6 +57,20 @@ async function stored(id: string, board: string | undefined, run: Run): Promise<
   }
 }
 
+/**
+ * Whether a path relative to Hermes' home is one of the task's attachments: Hermes keeps them in
+ * `kanban/attachments/<task>/` (default board) or `kanban/boards/<slug>/attachments/<task>/`.
+ * Nothing hidden (a dotfile or dot-directory) is ever served, wherever it is.
+ */
+export function isAttachmentPath(rel: string, taskId: string): boolean {
+  const parts = rel.split(sep)
+  if (parts.some((part) => !part || part.startsWith('.'))) return false
+  const inner = parts[0] === 'kanban' && parts[1] === 'attachments' ? parts.slice(2)
+    : parts[0] === 'kanban' && parts[1] === 'boards' && parts[3] === 'attachments' ? parts.slice(4)
+      : undefined
+  return !!inner && inner[0] === taskId && inner.length >= 2
+}
+
 /** The task's attachments, without where they are stored. */
 export async function listAttachments(id: string, board: string | undefined, run: Run = systemRun): Promise<Attachment[]> {
   return (await stored(id, board, run)).map(({ storedPath: _, ...item }) => item)
@@ -63,7 +78,7 @@ export async function listAttachments(id: string, board: string | undefined, run
 
 export { hermesHome }
 
-/** One attachment's bytes, when it lives under Hermes' home and is not too large. */
+/** One attachment's bytes, when it lives in the task's attachments folder and is not too large. */
 export async function readAttachment(id: string, attachmentId: number, board: string | undefined, options: { run?: Run; home?: string } = {}): Promise<{ attachment: Attachment; data: Uint8Array }> {
   const match = (await stored(id, board, options.run ?? systemRun)).find((item) => item.id === attachmentId)
   if (!match) throw new WriteError('Lampiran tidak ditemukan.', 404)
@@ -75,7 +90,7 @@ export async function readAttachment(id: string, attachmentId: number, board: st
   } catch {
     throw new WriteError('File lampiran sudah tidak ada.', 404)
   }
-  if (!path.startsWith(root + sep)) throw new WriteError('Lampiran di luar folder Hermes.', 403)
+  if (!path.startsWith(root + sep) || !isAttachmentPath(relative(root, path), id)) throw new WriteError('Lampiran di luar folder lampiran Hermes.', 403)
   const file = await open(path, 'r')
   try {
     const { size } = await file.stat()

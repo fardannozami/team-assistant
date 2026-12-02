@@ -82,10 +82,23 @@ def log(msg: str) -> None:
     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
 
 
+MAX_ARG_BYTES = 100_000             # Linux refuses any one argument over 128 KiB (E2BIG)
+CUT_NOTE = "\n\n… (dipotong; hasil lengkap terlalu panjang)"
+
+
+def fit_arg(text: str) -> str:
+    """One command-line argument, cut on a character boundary so it always fits."""
+    data = text.encode()
+    if len(data) <= MAX_ARG_BYTES:
+        return text
+    return data[:MAX_ARG_BYTES - len(CUT_NOTE.encode())].decode(errors="ignore") + CUT_NOTE
+
+
 def hk(*args: str, check: bool = True, tries: int = 4) -> str:
     """Run `hermes kanban ...` in the container. Retries cover a deploy restarting the container
-    (exec killed with 143, or 'not running'); worst case a comment is posted twice."""
-    cmd = ["docker", "compose", "-f", COMPOSE, "exec", "-T", "hermes", "hermes", "kanban", *args]
+    (exec killed with 143, or 'not running'); worst case a comment is posted twice. The kanban CLI
+    takes comments and results only as arguments (no stdin or file), so long ones are cut."""
+    cmd = ["docker", "compose", "-f", COMPOSE, "exec", "-T", "hermes", "hermes", "kanban", *map(fit_arg, args)]
     for attempt in range(tries):
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
         if p.returncode == 0:

@@ -19,6 +19,7 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -34,6 +35,8 @@ API_URL = os.environ.get("NAYA_API_URL", "http://localhost:4000").rstrip("/")
 INTERNAL_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "")
 WORKSPACE_ID = os.environ.get("NAYA_WORKSPACE_ID", "")
 CLAUDE_TIMEOUT = int(os.environ.get("VIDEO_WORKER_TIMEOUT", str(45 * 60)))  # the API fails a job after 90 min
+API_RUNNING_LIMIT = 90 * 60
+KILL_GRACE = 10                       # seconds between SIGTERM and SIGKILL for a timed-out render
 MAX_JOBS = 3                          # per run; rendering is heavy, the rest waits for the next run
 KEEP_FAILED_DAYS = 3                  # failed work folders are kept this long for debugging
 ALLOWED_TOOLS = os.environ.get("VIDEO_WORKER_ALLOWED_TOOLS", " ".join([
@@ -105,6 +108,12 @@ def log(msg: str) -> None:
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", flush=True)
 
 
+def utf16_cut(text: str, limit: int) -> str:
+    """At most `limit` UTF-16 code units, as the API's zod .max() counts them (an emoji is 2)."""
+    units = text.encode("utf-16-le", errors="surrogatepass")
+    return text if len(units) <= limit * 2 else units[:limit * 2].decode("utf-16-le", errors="ignore")
+
+
 def api(method: str, path: str, body: bytes | dict | None = None, content_type: str = "application/json") -> dict:
     data = json.dumps(body).encode() if isinstance(body, dict) else body
     req = urllib.request.Request(f"{API_URL}/naya/videos{path}", data=data, method=method, headers={
@@ -140,16 +149,60 @@ def claude(prompt: str, cwd: Path, voice: dict | None = None) -> dict:
             env["HEYGEN_API_KEY"] = key
     elif voice:
         env.update({"NAYA_TTS_PROVIDER": voice["provider"], "NAYA_TTS_VOICE": voice.get("gender") or "female", "NAYA_TTS_KEY": key or ""})
-    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=cwd, env=env)
-    transcript = f"exit {p.returncode}\n--- stdout\n{p.stdout}\n--- stderr\n{p.stderr}"
+    # Its own session, so a timeout kills the whole tree (Chromium, ffmpeg, npx), not only claude.
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         cwd=cwd, env=env, start_new_session=True)
+    try:
+        stdout, stderr = p.communicate(prompt, timeout=CLAUDE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        stdout, stderr = kill_tree(p)
+        transcript = f"timeout after {CLAUDE_TIMEOUT} s\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
+        (cwd / "claude.log").write_text(redact(transcript, key))
+        raise
+    transcript = f"exit {p.returncode}\n--- stdout\n{stdout}\n--- stderr\n{stderr}"
     (cwd / "claude.log").write_text(redact(transcript, key))
     if p.returncode != 0:
-        raise RuntimeError(redact(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-600:]}", key))
-    out = json.loads(p.stdout)
+        raise RuntimeError(redact(f"claude exited {p.returncode}: {(stderr or stdout).strip()[-600:]}", key))
+    out = json.loads(stdout)
     if out.get("is_error"):
         raise RuntimeError(redact(f"claude error: {str(out.get('result'))[:600]}", key))
     data = out.get("structured_output")
     return data if data is not None else json.loads(out["result"])
+
+
+def kill_tree(p: subprocess.Popen) -> tuple[str, str]:
+    """SIGTERM to claude's whole process group, SIGKILL after a grace; returns the output so far."""
+    out = err = None
+    for sig in (signal.SIGTERM, signal.SIGKILL):  # SIGKILL also for children that ignore SIGTERM
+        try:
+            os.killpg(p.pid, sig)
+        except ProcessLookupError:
+            pass
+        if out is None:
+            try:
+                out, err = p.communicate(timeout=KILL_GRACE)
+            except subprocess.TimeoutExpired:
+                pass
+    if out is None:
+        try:
+            out, err = p.communicate(timeout=KILL_GRACE)
+        except subprocess.TimeoutExpired:  # a process outside the group still holds the pipes
+            p.kill()
+            out, err = "", ""
+    return out or "", err or ""
+
+
+def finish_done(jid: str, title: str, caption: str) -> None:
+    """Report done; a caption the API still refuses (400) is shortened once rather than failing a
+    job whose MP4 is already uploaded."""
+    body = {"status": "done", "title": utf16_cut(title, 200), "caption": utf16_cut(caption, 2200)}
+    try:
+        api("POST", f"/{jid}/finish", body)
+    except RuntimeError as e:
+        if "HTTP 400" not in str(e):
+            raise
+        log(f"{jid}: finish refused ({e}); retrying with a shorter caption")
+        api("POST", f"/{jid}/finish", {**body, "title": utf16_cut(title, 100), "caption": utf16_cut(caption, 1000)})
 
 
 def check(video: Path, seconds: int, voiceover: bool) -> None:
@@ -179,8 +232,11 @@ def make(job: dict) -> None:
     folder.mkdir(parents=True)
     voice = job.get("voice") if job.get("voiceover", True) else None
     if job.get("voiceover", True) and not voice:
-        api("POST", f"/{jid}/finish", {"status": "failed", "error": "Penyedia suara belum punya API key. Isi di Naya › Video Reels."})
         log(f"{jid}: FAILED no voice provider key")
+        try:
+            api("POST", f"/{jid}/finish", {"status": "failed", "error": "Penyedia suara belum punya API key. Isi di Naya › Video Reels."})
+        except Exception as report:  # noqa: BLE001 - the API fails it after 90 minutes anyway
+            log(f"{jid}: could not report failure: {report}")
         return
     prompt = (
         f"Length: {job['durationSec']} seconds.\n"
@@ -199,14 +255,15 @@ def make(job: dict) -> None:
         check(video, job["durationSec"], job.get("voiceover", True))
         size = video.stat().st_size
         api("PUT", f"/{jid}/file", video.read_bytes(), "video/mp4")
-        api("POST", f"/{jid}/finish", {"status": "done", "title": (ans.get("title") or "")[:200], "caption": (ans.get("caption") or "")[:2200]})
+        finish_done(jid, ans.get("title") or "", ans.get("caption") or "")
         shutil.rmtree(folder, ignore_errors=True)
         log(f"{jid}: done ({size} bytes)")
     except Exception as e:  # noqa: BLE001 - every failure ends the job with its reason
-        reason = "Waktu habis: render lebih dari 45 menit." if isinstance(e, subprocess.TimeoutExpired) else redact(str(e), (voice or {}).get("apiKey"))
+        reason = (f"Waktu habis: render lebih dari {CLAUDE_TIMEOUT // 60} menit." if isinstance(e, subprocess.TimeoutExpired)
+                  else redact(str(e), (voice or {}).get("apiKey")))
         log(f"{jid}: FAILED {reason}")
         try:
-            api("POST", f"/{jid}/finish", {"status": "failed", "error": reason[:2000]})
+            api("POST", f"/{jid}/finish", {"status": "failed", "error": utf16_cut(reason, 2000)})
         except Exception as report:  # noqa: BLE001 - the API fails it after 90 minutes anyway
             log(f"{jid}: could not report failure: {report}")
 
@@ -224,6 +281,8 @@ def main() -> int:
     if not INTERNAL_TOKEN or not WORKSPACE_ID:
         log("set INTERNAL_API_TOKEN and NAYA_WORKSPACE_ID")
         return 1
+    if CLAUDE_TIMEOUT >= API_RUNNING_LIMIT:
+        log(f"warning: VIDEO_WORKER_TIMEOUT {CLAUDE_TIMEOUT} s is not under 90 min; the API fails such jobs first")
     os.chdir(HERE)
     lock = open(LOCK, "w")
     try:

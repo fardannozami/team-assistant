@@ -41,6 +41,7 @@ GEMINI_MODEL = os.environ.get("NAYA_GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 # Read as direction, not spoken.
 GEMINI_STYLE = "Bacakan dengan santai, hangat, dan bersemangat, seperti kreator konten Instagram Reels:"
 VENV_PYTHON = Path(__file__).resolve().parent / ".venv" / "bin" / "python"
+MIN_SECONDS = 0.3                     # shorter than this is no voiceover, whatever the provider said
 
 Word = dict  # {"text": str, "start": float, "end": float}
 
@@ -65,7 +66,10 @@ def post_json(url: str, body: dict, headers: dict) -> dict:
 def duration(audio: Path) -> float:
     p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(audio)],
                        capture_output=True, text=True, timeout=60)
-    return float(p.stdout.strip() or 0)
+    try:  # ffprobe prints "N/A" (or nothing) for a file it cannot time
+        return max(0.0, float(p.stdout.strip().splitlines()[0]))
+    except (ValueError, IndexError):
+        return 0.0
 
 
 def edge(text: str, gender: str, out: Path) -> list[Word]:
@@ -134,7 +138,8 @@ def to_mp3(raw: bytes, mime: str, out: Path) -> None:
 
 
 def speech_span(audio: Path) -> tuple[float, float]:
-    """Where the voice starts and stops, without the silence around it."""
+    """Where the voice starts and stops, without the silence around it; the whole audio when no
+    speech is found (all silence, or too quiet to tell)."""
     total = duration(audio)
     p = subprocess.run(["ffmpeg", "-v", "info", "-i", str(audio), "-af", "silencedetect=noise=-40dB:d=0.15", "-f", "null", "-"],
                        capture_output=True, text=True, timeout=60)
@@ -142,12 +147,17 @@ def speech_span(audio: Path) -> tuple[float, float]:
     ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", p.stderr)]
     begin = ends[0] if starts and starts[0] < 0.05 and ends else 0.0
     finish = starts[-1] if starts and (len(starts) > len(ends) or ends[-1] >= total - 0.05) else total
-    return begin, max(finish, begin + 0.1)
+    begin, finish = min(max(begin, 0.0), total), min(max(finish, 0.0), total)
+    if finish - begin < 0.1:
+        return 0.0, total
+    return begin, finish
 
 
 def estimated_words(tokens: list[str], begin: float, end: float) -> list[Word]:
     """Gemini gives no word timings: spread the words over the speech by length, with room for the pause
     after a comma or a sentence. Close enough for captions shown a phrase at a time."""
+    if not tokens or end <= begin:
+        return []
     weights = [len(t) + 2 + (6 if t[-1] in ".!?" else 3 if t[-1] in ",;:" else 0) for t in tokens]
     scale = (end - begin) / sum(weights)
     words: list[Word] = []
@@ -171,7 +181,9 @@ def gemini(text: str, gender: str, key: str, out: Path) -> list[Word]:
         audio = data["candidates"][0]["content"]["parts"][0]["inlineData"]
     except (KeyError, IndexError):
         fail(f"Gemini returned no audio: {json.dumps(data)[:400]}")
-    to_mp3(base64.b64decode(audio["data"]), audio.get("mimeType", ""), out)
+    to_mp3(base64.b64decode(audio.get("data") or ""), audio.get("mimeType", ""), out)
+    if duration(out) < MIN_SECONDS:
+        fail("Gemini returned no usable audio (empty or too short).")
     return estimated_words(text.split(), *speech_span(out))
 
 
@@ -213,8 +225,12 @@ def main() -> None:
     out = Path("voice.mp3")
     words = (edge(text, gender, out) if provider == "edge" else gemini(text, gender, key, out) if provider == "gemini"
              else google(text, gender, key, out) if provider == "google" else elevenlabs(text, gender, key, out))
+    seconds = duration(out)
+    if seconds < MIN_SECONDS:
+        out.unlink(missing_ok=True)
+        fail(f"{provider} returned no usable audio ({seconds:.2f} s).")
     Path("words.json").write_text(json.dumps(words, ensure_ascii=False, indent=1))
-    print(f"voice.mp3: {duration(out):.2f} s, {len(words)} words in words.json ({provider}, {gender})")
+    print(f"voice.mp3: {seconds:.2f} s, {len(words)} words in words.json ({provider}, {gender})")
 
 
 if __name__ == "__main__":

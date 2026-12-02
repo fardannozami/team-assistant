@@ -153,9 +153,13 @@ for p in "${PROFILES[@]}"; do
     f="$1"
     mkdir -p "$(dirname "$f")"
     if [ -f "$f" ]; then
-      grep -viE "^[[:space:]]*(export[[:space:]]+)?GEMINI_API_KEY=" "$f" > "$f.tmp" || true
-      mv "$f.tmp" "$f"
+      # Tulis balik ke file yang sama (bukan mv) agar mode/pemilik .env (mis. 0600) tetap.
+      (umask 077; grep -viE "^[[:space:]]*(export[[:space:]]+)?GEMINI_API_KEY=" "$f" > "$f.tmp" || true)
+      cat "$f.tmp" > "$f"
+      rm -f "$f.tmp"
       if [ -n "$(tail -c 1 "$f")" ]; then printf "\n" >> "$f"; fi
+    else
+      (umask 077; : > "$f")
     fi
     cat >> "$f"
   ' "$(profile_home "$p")/.env"
