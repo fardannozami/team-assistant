@@ -51,3 +51,7 @@ video-worker/work/
 video-worker/.lock
 video-worker/worker.log
 video-worker/.venv/
+
+# Python bytecode
+__pycache__/
+*.pyc
