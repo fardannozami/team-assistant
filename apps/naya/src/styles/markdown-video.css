@@ -1,0 +1,76 @@
+/* Markdown from agents (task instructions, results, discussion), rendered as a document. */
+.md { color: var(--text); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 14px; letter-spacing: normal; line-height: 1.6; min-width: 0; overflow-wrap: break-word; white-space: normal; }
+.md p, .md li, .md blockquote { max-width: 78ch; }
+.md.task-prose { font-size: 15px; white-space: normal; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4 { color: var(--text); font-family: inherit; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; margin: 1.3em 0 0.5em; }
+.md h1 { font-size: 1.35em; }
+.md h2 { border-bottom: 1px solid var(--border); font-size: 1.2em; padding-bottom: 4px; }
+.md h3 { font-size: 1.08em; }
+.md h4 { color: var(--text-muted); font-size: 1em; }
+.md p { margin: 0.6em 0; white-space: normal; }
+.md ul, .md ol { margin: 0.6em 0; padding-left: 1.5em; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md ul ul { list-style: circle; }
+.md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.3em; }
+.md li { border: 0; display: list-item; margin: 0.3em 0; padding: 0; }
+.md li::marker { color: var(--text-dim); }
+.md li > p { margin: 0.25em 0; }
+.md input[type="checkbox"] { margin-right: 6px; vertical-align: middle; }
+.md strong, .md b { color: var(--text); font: inherit; font-weight: 650; letter-spacing: inherit; }
+.md em { font-style: italic; }
+.md small { font: inherit; font-size: 0.9em; letter-spacing: inherit; }
+.md a { color: var(--accent); }
+.md blockquote { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 4px 4px 0; color: var(--text-muted); margin: 0.8em 0; padding: 8px 12px; }
+.md blockquote > :first-child { margin-top: 0; }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 3px; font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 1px 5px; }
+.md pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; margin: 0.8em 0; overflow-x: auto; padding: 10px 12px; }
+.md pre code { background: none; border: 0; padding: 0; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
+.md-table { margin: 0.8em 0; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 0.9em; min-width: 100%; width: max-content; }
+.md th, .md td { border: 1px solid var(--border); max-width: 36ch; min-width: 6ch; overflow-wrap: normal; padding: 6px 10px; text-align: left; vertical-align: top; word-break: normal; }
+.md tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.md th { background: var(--surface-2); font-weight: 600; }
+.md-compact { font-size: 14px; }
+.md-compact h1 { font-size: 1.2em; }
+.md-compact h2 { font-size: 1.1em; }
+.md-compact h3, .md-compact h4 { font-size: 1em; }
+.task-timeline .md { margin: 2px 0 0; }
+.roster-table td, .roster-table th { font-size: 13px; }
+.roster-off td { color: var(--text-dim); }
+/* A big crew: only names and states stay on screen; a bubble shows on hover or keyboard focus. */
+.office-3d.crowded .agent-tag-3d .speech-3d { display: none; }
+.office-3d.crowded .agent-tag-3d:hover .speech-3d, .office-3d.crowded .agent-tag-3d:focus-visible .speech-3d { display: block; }
+.office-3d.crowded .agent-tag-3d:hover, .office-3d.crowded .agent-tag-3d:focus-visible { z-index: 5; }
+
+/* Copy buttons on code, and the follow-up email template the AI writes for the PM. */
+.md-code { position: relative; }
+.md-code .md-copy { position: absolute; right: 6px; top: 6px; }
+.md-email { background: var(--surface-2); border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: 4px; margin: 0.8em 0; padding: 10px 12px; }
+.md-email-head { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.md-email-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.md-email-subject { border-bottom: 1px solid var(--border); font-weight: 600; margin: 8px 0 0; padding-bottom: 6px; }
+.md-email-subject span { color: var(--text-muted); font-size: 12px; font-weight: 400; margin-right: 8px; }
+.md .md-email-body { background: none; border: 0; font: inherit; margin: 8px 0 0; padding: 0; white-space: pre-wrap; }
+.continue-box { border-top: 1px dashed var(--border-strong); margin-top: 14px; padding-top: 12px; }
+
+/* Video Reels */
+.video-form-card { display: grid; gap: 10px; max-width: 760px; }
+.video-form-card + .video-form-card { margin-top: 14px; }
+.video-form-card > p, .video-form-card h2 { margin: 0; }
+.video-form-card h2, .video-item h2 { font-size: 21px; font-weight: 500; letter-spacing: -.03em; margin-bottom: 14px; }
+.video-list { display: grid; gap: 14px; margin-top: 24px; }
+.video-item { display: grid; gap: 12px; }
+.video-item p { margin: 0; }
+.video-item-head { align-items: flex-start; display: flex; gap: 16px; justify-content: space-between; }
+.video-item-head h2 { margin: 6px 0; }
+.video-player { align-items: flex-start; display: grid; gap: 10px; justify-items: start; }
+.video-player video { aspect-ratio: 9 / 16; background: #000; border: 1px solid var(--border); max-height: 70vh; max-width: 100%; width: 360px; }
+.video-player a { text-decoration: none; }
+.video-caption { display: grid; gap: 8px; justify-items: start; }
+.video-caption textarea { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; min-height: 110px; padding: 10px; resize: vertical; width: 100%; }
+@media (max-width: 700px) { .video-item-head { flex-direction: column; } }

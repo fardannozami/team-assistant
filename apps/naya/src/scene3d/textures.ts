@@ -1,39 +1,9 @@
-import * as THREE from 'three'
-import digdayaLogo from '../assets/digdaya-logo.svg?raw'
+import { canvasTexture, random } from './textures/canvas.ts'
+
+export { DIGDAYA_BLUE, digdayaSign, textPlate } from './textures/signs.ts'
 
 // Procedural canvas textures, so the 3D office ships without image or model files.
 // Each texture is created once and cached.
-
-const cache = new Map<string, THREE.Texture>()
-
-function canvasTexture(key: string, width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.Texture {
-  const cached = cache.get(key)
-  if (cached) return cached
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (ctx) draw(ctx)
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = 4
-  if (repeat) {
-    texture.wrapS = THREE.RepeatWrapping
-    texture.wrapT = THREE.RepeatWrapping
-    texture.repeat.set(...repeat)
-  }
-  cache.set(key, texture)
-  return texture
-}
-
-/** Deterministic pseudo-random numbers so textures look the same on every load. */
-function random(seed: number) {
-  let value = seed
-  return () => {
-    value = (value * 16807) % 2147483647
-    return (value - 1) / 2147483646
-  }
-}
 
 /** Warm parquet planks (like the reference office floor). */
 export function woodFloor(repeat: [number, number]) {
@@ -152,64 +122,5 @@ export function arcadeScreen() {
     const colors = ['#e63946', '#f4a261', '#f4d35e', '#2a9d8f', '#3a86ff']
     colors.forEach((color, row) => { ctx.fillStyle = color; for (let col = 0; col < 8; col += 1) ctx.fillRect(6 + col * 15, 10 + row * 7, 13, 5) })
     ctx.fillStyle = '#ffffff'; ctx.fillRect(52, 88, 26, 4); ctx.fillRect(70, 64, 4, 4)
-  })
-}
-
-
-/** The logo's viewBox. */
-const LOGO_WIDTH = 163
-const LOGO_HEIGHT = 44
-
-/** Digdaya's blue, as in the blueprint. */
-export const DIGDAYA_BLUE = '#1f4fd8'
-
-/**
- * A sign face with Digdaya's logo (src/assets/digdaya-logo.svg, drawn in `currentColor`) and an
- * optional line below. `dark` is white on blue, for signs that light up at night. The logo is an
- * image, so it is drawn when it has loaded and the texture refreshes then.
- */
-export function digdayaSign(subtitle = '', dark = false) {
-  const key = `digdaya-${subtitle}-${dark}`
-  const fresh = !cache.has(key)
-  const fg = dark ? '#ffffff' : DIGDAYA_BLUE
-  const texture = canvasTexture(key, 1024, 256, (ctx) => {
-    ctx.fillStyle = dark ? DIGDAYA_BLUE : '#f7f5ef'
-    ctx.fillRect(0, 0, 1024, 256)
-    if (subtitle) {
-      ctx.fillStyle = fg
-      ctx.globalAlpha = 0.85
-      ctx.font = '600 40px system-ui, "Segoe UI", sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(subtitle, 512, 214, 960)
-      ctx.globalAlpha = 1
-    }
-  })
-  if (fresh && typeof Image !== 'undefined') {
-    const image = new Image()
-    image.onload = () => {
-      const ctx = (texture.image as HTMLCanvasElement).getContext('2d')
-      if (!ctx) return
-      // The logo is 163×44: as large as fits above the subtitle, centred.
-      const height = subtitle ? 140 : 190
-      const width = (height * LOGO_WIDTH) / LOGO_HEIGHT
-      ctx.drawImage(image, (1024 - width) / 2, subtitle ? 28 : (256 - height) / 2, width, height)
-      texture.needsUpdate = true
-    }
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(digdayaLogo.replaceAll('currentColor', fg))}`
-  }
-  return texture
-}
-
-/** A plain text plate, e.g. "POS SATPAM" or the doormat's "SELAMAT DATANG". */
-export function textPlate(text: string, background: string, color: string, width = 512, height = 128) {
-  return canvasTexture(`plate-${text}-${background}-${color}-${width}x${height}`, width, height, (ctx) => {
-    ctx.fillStyle = background
-    ctx.fillRect(0, 0, width, height)
-    ctx.fillStyle = color
-    ctx.font = `800 ${Math.round(height * 0.5)}px system-ui, "Segoe UI", sans-serif`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(text, width / 2, height / 2 + 2, width - 24)
   })
 }
