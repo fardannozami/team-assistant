@@ -6,9 +6,9 @@
 words.json is a list of {"text", "start", "end"} in seconds, one entry per spoken word.
 
 The provider comes from the worker (the workspace's choice in Naya), through the environment:
-  NAYA_TTS_PROVIDER  edge (Microsoft Edge's online voices: free, no key) | google | elevenlabs
+  NAYA_TTS_PROVIDER  edge (Microsoft Edge's online voices: free, no key) | gemini | google | elevenlabs
   NAYA_TTS_VOICE     female | male
-  NAYA_TTS_KEY       the workspace's API key for google or elevenlabs
+  NAYA_TTS_KEY       the workspace's API key for gemini (its AI settings' key), google or elevenlabs
 Only the standard library is used, except edge-tts for Edge: installed in the system Python or in
 .venv next to this file (python3 -m venv .venv && .venv/bin/pip install edge-tts), which this
 script then switches to.
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import tempfile
 import json
 import os
 import re
@@ -29,11 +30,16 @@ from xml.sax.saxutils import escape
 
 VOICES = {
     "edge": {"female": "id-ID-GadisNeural", "male": "id-ID-ArdiNeural"},
+    # Gemini's prebuilt voices speak any language the text is in.
+    "gemini": {"female": "Kore", "male": "Puck"},
     "google": {"female": "id-ID-Wavenet-A", "male": "id-ID-Wavenet-B"},
     # ElevenLabs premade voices (available on every plan); eleven_multilingual_v2 speaks Indonesian.
     "elevenlabs": {"female": "EXAVITQu4vr4xnSDxMaL", "male": "JBFqnCBsd6RMkjVDRZzb"},
 }
 ELEVENLABS_MODEL = "eleven_multilingual_v2"
+GEMINI_MODEL = os.environ.get("NAYA_GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
+# Read as direction, not spoken.
+GEMINI_STYLE = "Bacakan dengan santai, hangat, dan bersemangat, seperti kreator konten Instagram Reels:"
 VENV_PYTHON = Path(__file__).resolve().parent / ".venv" / "bin" / "python"
 
 Word = dict  # {"text": str, "start": float, "end": float}
@@ -113,6 +119,62 @@ def google(text: str, gender: str, key: str, out: Path) -> list[Word]:
     return words
 
 
+def to_mp3(raw: bytes, mime: str, out: Path) -> None:
+    """Gemini's audio (a WAV, or bare 16-bit PCM) to MP3. A WAV goes through ffmpeg as a file so the
+    chunks after its audio (C2PA provenance data) are never read as sound."""
+    rate = re.search(r"rate=(\d+)", mime)
+    raw_pcm = not raw.startswith(b"RIFF")
+    with tempfile.NamedTemporaryFile(suffix=".pcm" if raw_pcm else ".wav") as src:
+        src.write(raw)
+        src.flush()
+        source = ["-f", "s16le", "-ar", rate.group(1) if rate else "24000", "-ac", "1"] if raw_pcm else []
+        p = subprocess.run(["ffmpeg", "-v", "error", "-y", *source, "-i", src.name, "-b:a", "128k", str(out)], capture_output=True, text=True, timeout=120)
+    if p.returncode != 0:
+        fail(f"ffmpeg could not convert Gemini's audio: {p.stderr.strip()[-300:]}")
+
+
+def speech_span(audio: Path) -> tuple[float, float]:
+    """Where the voice starts and stops, without the silence around it."""
+    total = duration(audio)
+    p = subprocess.run(["ffmpeg", "-v", "info", "-i", str(audio), "-af", "silencedetect=noise=-40dB:d=0.15", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=60)
+    starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", p.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", p.stderr)]
+    begin = ends[0] if starts and starts[0] < 0.05 and ends else 0.0
+    finish = starts[-1] if starts and (len(starts) > len(ends) or ends[-1] >= total - 0.05) else total
+    return begin, max(finish, begin + 0.1)
+
+
+def estimated_words(tokens: list[str], begin: float, end: float) -> list[Word]:
+    """Gemini gives no word timings: spread the words over the speech by length, with room for the pause
+    after a comma or a sentence. Close enough for captions shown a phrase at a time."""
+    weights = [len(t) + 2 + (6 if t[-1] in ".!?" else 3 if t[-1] in ",;:" else 0) for t in tokens]
+    scale = (end - begin) / sum(weights)
+    words: list[Word] = []
+    at = begin
+    for token, weight in zip(tokens, weights):
+        pause = (6 if token[-1] in ".!?" else 3 if token[-1] in ",;:" else 0) * scale
+        words.append({"text": token, "start": round(at, 3), "end": round(at + weight * scale - pause, 3)})
+        at += weight * scale
+    return words
+
+
+def gemini(text: str, gender: str, key: str, out: Path) -> list[Word]:
+    data = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent", {
+        "contents": [{"parts": [{"text": f"{GEMINI_STYLE} {text}"}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": VOICES["gemini"][gender]}}},
+        },
+    }, {"x-goog-api-key": key})
+    try:
+        audio = data["candidates"][0]["content"]["parts"][0]["inlineData"]
+    except (KeyError, IndexError):
+        fail(f"Gemini returned no audio: {json.dumps(data)[:400]}")
+    to_mp3(base64.b64decode(audio["data"]), audio.get("mimeType", ""), out)
+    return estimated_words(text.split(), *speech_span(out))
+
+
 def elevenlabs(text: str, gender: str, key: str, out: Path) -> list[Word]:
     data = post_json(f"https://api.elevenlabs.io/v1/text-to-speech/{VOICES['elevenlabs'][gender]}/with-timestamps?output_format=mp3_44100_128",
                      {"text": text, "model_id": ELEVENLABS_MODEL}, {"xi-api-key": key})
@@ -149,7 +211,8 @@ def main() -> None:
     if provider != "edge" and not key:
         fail(f"no API key for {provider}; set it in Naya › Video Reels.")
     out = Path("voice.mp3")
-    words = edge(text, gender, out) if provider == "edge" else google(text, gender, key, out) if provider == "google" else elevenlabs(text, gender, key, out)
+    words = (edge(text, gender, out) if provider == "edge" else gemini(text, gender, key, out) if provider == "gemini"
+             else google(text, gender, key, out) if provider == "google" else elevenlabs(text, gender, key, out))
     Path("words.json").write_text(json.dumps(words, ensure_ascii=False, indent=1))
     print(f"voice.mp3: {duration(out):.2f} s, {len(words)} words in words.json ({provider}, {gender})")
 

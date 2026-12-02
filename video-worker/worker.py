@@ -6,8 +6,8 @@ the oldest queued job from daily's API, gives Claude Code its own empty folder a
 skills, and lets it write the script, voice it over in Indonesian, animate and render a 9:16 MP4.
 The MP4 is uploaded back to the API; the job ends as done (with a caption) or failed (with why).
 
-The voice comes from the workspace's choice in Naya: Edge TTS (free), Google Cloud TTS or ElevenLabs
-through tts.py next to this file, or HeyGen through the media-use skill and the heygen CLI.
+The voice comes from the workspace's choice in Naya: Edge TTS (free), Gemini, Google Cloud TTS or
+ElevenLabs through tts.py next to this file, or HeyGen through the media-use skill and the heygen CLI.
 
 Unlike claude-worker, Claude needs tools here (files, npx hyperframes, ffmpeg, heygen): it runs in
 dontAsk mode with an allowlist, without web tools or MCP servers, in work/<job id>. Only Owner and

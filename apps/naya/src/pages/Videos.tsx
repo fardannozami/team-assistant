@@ -133,7 +133,7 @@ function VideoItem({ video, onChanged }: { video: Video; onChanged: () => void }
   </article>
 }
 
-type VoiceProvider = 'edge' | 'google' | 'elevenlabs' | 'heygen'
+type VoiceProvider = 'edge' | 'gemini' | 'google' | 'elevenlabs' | 'heygen'
 type KeyedProvider = Exclude<VoiceProvider, 'edge'>
 interface VideoSettings {
   voiceProvider: VoiceProvider
@@ -145,6 +145,7 @@ interface VideoSettings {
 
 const PROVIDERS: Record<VoiceProvider, { name: string; about: string; keyField?: string; keyUrl?: string }> = {
   edge: { name: 'Edge TTS (gratis)', about: 'Suara neural Microsoft Edge (Gadis / Ardi). Gratis dan tanpa key, tetapi layanan tidak resmi: bisa berubah sewaktu-waktu.' },
+  gemini: { name: 'Gemini TTS', about: 'Suara Gemini (Kore / Puck), lebih natural dari Edge. Memakai API key Gemini di Pengaturan › AI dashboard, jadi tidak perlu key baru; kuota gratisnya dipakai bersama fitur AI lain, dan di free tier datanya dipakai Google.' },
   google: { name: 'Google Cloud TTS', about: 'Suara WaveNet bahasa Indonesia. Ada kuota gratis tiap bulan, cukup untuk ratusan reel; akun Google Cloud perlu billing aktif. Aktifkan Cloud Text-to-Speech API, lalu buat API key.', keyField: 'googleApiKey', keyUrl: 'https://console.cloud.google.com/apis/credentials' },
   elevenlabs: { name: 'ElevenLabs', about: 'Kualitas suara terbaik (model multilingual). Paket gratis tidak boleh untuk konten komersial; pakai paket Starter ke atas untuk konten bisnis.', keyField: 'elevenlabsApiKey', keyUrl: 'https://elevenlabs.io/app/settings/api-keys' },
   heygen: { name: 'HeyGen', about: 'TTS HeyGen lewat skill media-use. Biaya masuk ke kredit API akun HeyGen Anda.', keyField: 'heygenApiKey', keyUrl: 'https://platform.heygen.com/api-keys' },
@@ -177,7 +178,8 @@ function VoiceSettings({ current, failure, onSaved }: { current?: VideoSettings;
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const provider = current?.voiceProvider ?? 'edge'
   const info = PROVIDERS[provider]
-  const keyState = provider === 'edge' ? undefined : current?.keys[provider]
+  // Gemini's key belongs to the AI settings: shown here, changed there.
+  const keyState = provider === 'edge' || provider === 'gemini' ? undefined : current?.keys[provider]
 
   const save = async (body: Record<string, unknown>, done: string) => {
     setBusy(true)
@@ -198,7 +200,7 @@ function VoiceSettings({ current, failure, onSaved }: { current?: VideoSettings;
     }
   }
   const removeKey = async () => {
-    if (provider === 'edge' || !window.confirm(`Hapus API key ${info.name}? Video bersuara tidak bisa dibuat dengan ${info.name} sampai key diisi lagi.`)) return
+    if (!keyState || !window.confirm(`Hapus API key ${info.name}? Video bersuara tidak bisa dibuat dengan ${info.name} sampai key diisi lagi.`)) return
     setBusy(true)
     const result = await send<VideoSettings>('DELETE', `/api/videos/settings/keys/${provider}`)
     setBusy(false)
@@ -224,6 +226,7 @@ function VoiceSettings({ current, failure, onSaved }: { current?: VideoSettings;
         </select></label>
       </div>
       <p className="muted">{info.about}{info.keyUrl && <> Buat key di <a href={info.keyUrl} target="_blank" rel="noopener">{new URL(info.keyUrl).host}</a>. Key disimpan terenkripsi dan tidak pernah ditampilkan lagi.</>}</p>
+      {provider === 'gemini' && <p className="muted">{current.keys.gemini.configured ? `Key Gemini dari Pengaturan › AI terpasang ····${current.keys.gemini.hint}.` : 'Pengaturan › AI di dashboard belum memakai Gemini. Pilih Gemini di sana dan isi key-nya dulu.'}</p>}
       {keyState && (editing || !keyState.configured
         ? <form className="instruction-form" onSubmit={saveKey}>
           <label className="field-label" htmlFor="voice-key">API key {info.name}</label>

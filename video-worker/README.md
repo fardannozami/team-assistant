@@ -8,6 +8,7 @@ Owner/Admin menulis topik di halaman *Video Reels*; topik masuk antrean (`naya_v
 2. membuat voiceover TTS bahasa Indonesia dan caption tersinkron, atau teks kinetik saja untuk
    video tanpa suara. Penyedia suara dipilih per workspace di Naya:
    - **Edge TTS**: default, gratis, tanpa key.
+   - **Gemini TTS**: lebih natural, memakai key Gemini dari Pengaturan › AI dashboard, lewat `tts.py`.
    - **Google Cloud TTS** atau **ElevenLabs**: lewat `tts.py`.
    - **HeyGen**: lewat skill `media-use` dan CLI `heygen`.
 3. menganimasikan komposisi HyperFrames 1080×1920 (9:16), lalu merender `final.mp4`,
@@ -52,6 +53,10 @@ Prasyarat di host (bukan di container):
      apt install -y python3-venv
      python3 -m venv .venv && .venv/bin/pip install edge-tts
      ```
+   - **Gemini TTS** memakai API key Gemini workspace dari Pengaturan › AI di dashboard (penyedia AI harus
+     Gemini). Tidak ada key baru, tetapi kuota gratisnya dipakai bersama fitur AI lain. Gemini tidak
+     memberi waktu tiap kata, jadi `tts.py` memperkirakannya dari panjang kata untuk caption. Modelnya
+     bisa diganti dengan `NAYA_GEMINI_TTS_MODEL` (default `gemini-3.8-flash-tts`).
    - **Google Cloud TTS** dan **ElevenLabs** hanya butuh API key, yang diisi di Naya. Untuk Google,
      aktifkan *Cloud Text-to-Speech API* di project-nya.
    - **HeyGen** butuh CLI `heygen` (v0.3.0+, lihat https://developers.heygen.com/cli):
@@ -61,7 +66,7 @@ Prasyarat di host (bukan di container):
 
    Key Google, ElevenLabs, dan HeyGen dibawa sendiri oleh tiap workspace (*bring your own key*). Key
    disimpan terenkripsi (`naya_video_settings`) dan dikirim ke worker saat klaim:
-   - Untuk Edge, Google, dan ElevenLabs, Claude menjalankan `python3 tts.py narration.txt`
+   - Untuk Edge, Gemini, Google, dan ElevenLabs, Claude menjalankan `python3 tts.py narration.txt`
      (`NAYA_TTS_PROVIDER`, `NAYA_TTS_VOICE`, `NAYA_TTS_KEY`). Hasilnya `voice.mp3` dan `words.json`
      (waktu tiap kata untuk caption).
    - Untuk HeyGen, key diberikan sebagai `HEYGEN_API_KEY`.

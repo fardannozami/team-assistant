@@ -60,6 +60,7 @@ describe("video reels", () => {
 
   test("voice settings are saved a part at a time, from the known providers only", () => {
     expect(nayaVideoSettingsSchema.parse({ voiceProvider: "edge", voiceGender: "male" })).toEqual({ voiceProvider: "edge", voiceGender: "male" });
+    expect(nayaVideoSettingsSchema.parse({ voiceProvider: "gemini" })).toEqual({ voiceProvider: "gemini" });
     expect(nayaVideoSettingsSchema.parse({ elevenlabsApiKey: " sk_abcdef1234567890 " })).toEqual({ elevenlabsApiKey: "sk_abcdef1234567890" });
     expect(nayaVideoSettingsSchema.safeParse({ voiceProvider: "openai" }).success).toBe(false);
     expect(nayaVideoSettingsSchema.safeParse({ voiceGender: "robot" }).success).toBe(false);

@@ -2,7 +2,7 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaVoiceProvider } from "@repo/shared";
-import { createDbClient, nayaVideos, nayaVideoSettings, users } from "@repo/database";
+import { createDbClient, nayaVideos, nayaVideoSettings, users, workspaceAiSettings } from "@repo/database";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { decryptSecret, encryptSecret } from "../../lib/secrets.js";
@@ -67,16 +67,27 @@ async function settingsRow(workspaceId: string) {
   return row;
 }
 
+/** Gemini TTS has no key of its own here: it uses the workspace's AI key while that is a Gemini key. */
+async function geminiKey(workspaceId: string) {
+  const [row] = await db
+    .select({ apiKey: workspaceAiSettings.apiKey, hint: workspaceAiSettings.apiKeyHint })
+    .from(workspaceAiSettings)
+    .where(and(eq(workspaceAiSettings.workspaceId, workspaceId), eq(workspaceAiSettings.provider, "gemini")))
+    .limit(1);
+  return row;
+}
+
 /**
  * The voice the worker should use: the chosen provider, the voice and that provider's key, decrypted.
- * null when the provider needs a key that is not set or can no longer be read. Edge TTS needs none.
+ * null when the provider needs a key that is not set or can no longer be read. Edge TTS needs none;
+ * Gemini's comes from the AI settings.
  */
 async function voiceOf(workspaceId: string): Promise<{ provider: NayaVoiceProvider; gender: string; apiKey: string | null } | null> {
   const row = await settingsRow(workspaceId);
   const provider = (NAYA_VOICE_PROVIDERS as readonly string[]).includes(row?.voiceProvider ?? "") ? (row!.voiceProvider as NayaVoiceProvider) : "edge";
   const gender = row?.voiceGender ?? "female";
-  if (!isKeyed(provider)) return { provider, gender, apiKey: null };
-  const encrypted = row?.[KEY_COLUMNS[provider].key];
+  if (provider === "edge") return { provider, gender, apiKey: null };
+  const encrypted = provider === "gemini" ? (await geminiKey(workspaceId))?.apiKey : row?.[KEY_COLUMNS[provider].key];
   if (!encrypted) return null;
   try {
     return { provider, gender, apiKey: await decryptSecret(encrypted) };
@@ -94,10 +105,15 @@ async function settingsOf(workspaceId: string) {
     .where(eq(nayaVideoSettings.workspaceId, workspaceId))
     .limit(1);
   const settings = row?.settings;
-  const keys = Object.fromEntries(KEYED.map((provider) => {
-    const hint = settings?.[KEY_COLUMNS[provider].hint] ?? null;
-    return [provider, { configured: Boolean(hint), hint }];
-  })) as Record<KeyedProvider, { configured: boolean; hint: string | null }>;
+  const gemini = await geminiKey(workspaceId);
+  const keys = {
+    ...Object.fromEntries(KEYED.map((provider) => {
+      const hint = settings?.[KEY_COLUMNS[provider].hint] ?? null;
+      return [provider, { configured: Boolean(hint), hint }];
+    })) as Record<KeyedProvider, { configured: boolean; hint: string | null }>,
+    // Read-only here: it is set (and removed) in the AI settings.
+    gemini: { configured: Boolean(gemini), hint: gemini?.hint ?? null },
+  };
   return {
     voiceProvider: (settings?.voiceProvider ?? "edge") as NayaVoiceProvider,
     voiceGender: settings?.voiceGender ?? "female",

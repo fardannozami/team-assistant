@@ -458,8 +458,11 @@ export const nayaVideoSchema = z.object({
   voiceover: z.boolean().default(true),
 });
 
-/** Who voices a reel: Edge TTS is free and needs no key; the others use the workspace's own key. */
-export const NAYA_VOICE_PROVIDERS = ["edge", "google", "elevenlabs", "heygen"] as const;
+/**
+ * Who voices a reel: Edge TTS is free and needs no key; Gemini uses the workspace's Gemini key from the
+ * AI settings; the others use their own key, set on the Video Reels page.
+ */
+export const NAYA_VOICE_PROVIDERS = ["edge", "gemini", "google", "elevenlabs", "heygen"] as const;
 export type NayaVoiceProvider = (typeof NAYA_VOICE_PROVIDERS)[number];
 /** The providers that need a key, with the field that carries it in the settings. */
 export const NAYA_VOICE_KEYS = { google: "googleApiKey", elevenlabs: "elevenlabsApiKey", heygen: "heygenApiKey" } as const;
