@@ -1,6 +1,7 @@
 import { Worker, Queue, type Job } from "bullmq";
 import pino from "pino";
 import {
+  calendarExceptions,
   calendarSettings,
   checkinConfigs,
   createDbClient,
@@ -12,7 +13,7 @@ import {
   whatsappSessions,
   workspaces,
 } from "@repo/database";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { dateInTimezone, DEFAULT_TIMEZONE, SHIFT_TIMES, shiftDate } from "@repo/shared";
 import { reminderTimes, standupReminderTimes } from "./reminder-times.js";
 
@@ -65,6 +66,19 @@ const OWNED_PREFIXES = [
 ];
 
 const NIGHT_JOBS = new Set(["standup-prompts-night", "standup-checkout-night"]);
+
+// Standup jobs: registered on every day, run on the schedule's weekdays plus
+// any date a calendar exception marks as a workday (e.g. a make-up Saturday).
+const STANDUP_JOBS = new Set([
+  "standup-prompts",
+  "standup-reminders",
+  "standup-summary",
+  "standup-close",
+  "standup-checkout",
+  "standup-prompts-night",
+  "standup-checkout-night",
+]);
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 // Check-in jobs carry a checkin_configs id as their suffix.
 const CHECKIN_PREFIXES = new Set(["checkin-prompts", "checkin-reminders", "checkin-close"]);
@@ -136,17 +150,19 @@ async function desiredRepeatables(): Promise<DesiredRepeatable[]> {
       ? (schedule.weekdays as number[])
       : null;
 
+    // Every day: the weekday check is at run time (runsOnDate), so a workday
+    // exception on an off day still gets its standup.
     if (schedule.timeOfDay && weekdays && weekdays.length > 0) {
       desired.push({
         name: `standup-prompts:${schedule.id}`,
-        pattern: cronFor(schedule.timeOfDay, weekdays),
+        pattern: cronFor(schedule.timeOfDay, EVERY_DAY),
         tz,
         ...owner,
       });
       for (const time of standupReminderTimes({ ...schedule, timeOfDay: schedule.timeOfDay })) {
         desired.push({
           name: `standup-reminders:${schedule.id}@${time.replace(":", "")}`,
-          pattern: cronFor(time, weekdays),
+          pattern: cronFor(time, EVERY_DAY),
           tz,
           ...owner,
         });
@@ -154,7 +170,7 @@ async function desiredRepeatables(): Promise<DesiredRepeatable[]> {
       if (schedule.summaryTime) {
         desired.push({
           name: `standup-summary:${schedule.id}`,
-          pattern: cronFor(schedule.summaryTime, weekdays),
+          pattern: cronFor(schedule.summaryTime, EVERY_DAY),
           tz,
           ...owner,
         });
@@ -162,28 +178,28 @@ async function desiredRepeatables(): Promise<DesiredRepeatable[]> {
       if (schedule.closeTime) {
         desired.push({
           name: `standup-close:${schedule.id}`,
-          pattern: cronFor(schedule.closeTime, weekdays),
+          pattern: cronFor(schedule.closeTime, EVERY_DAY),
           tz,
           ...owner,
         });
       }
       desired.push({
         name: `standup-checkout:${schedule.id}`,
-        pattern: cronFor(SHIFT_TIMES.day.checkout, weekdays),
+        pattern: cronFor(SHIFT_TIMES.day.checkout, EVERY_DAY),
         tz,
         ...owner,
       });
-      // Night shift: its evening standup on the schedule's days, its
-      // checkout the morning after.
+      // Night shift: its evening standup, its checkout the morning after
+      // (that job's date is the shift's, so it is checked as the evening's).
       desired.push({
         name: `standup-prompts-night:${schedule.id}`,
-        pattern: cronFor(SHIFT_TIMES.night.standup, weekdays),
+        pattern: cronFor(SHIFT_TIMES.night.standup, EVERY_DAY),
         tz,
         ...owner,
       });
       desired.push({
         name: `standup-checkout-night:${schedule.id}`,
-        pattern: cronFor(SHIFT_TIMES.night.checkout, weekdays.map((d) => (d + 1) % 7)),
+        pattern: cronFor(SHIFT_TIMES.night.checkout, EVERY_DAY),
         tz,
         ...owner,
       });
@@ -391,7 +407,13 @@ async function resolveJobOwner(
   baseName: string,
   suffix: string | null,
   data: { scheduleId?: unknown } | undefined,
-): Promise<{ workspaceId: string; scheduleId: string | null; configId?: string; timezone: string } | null> {
+): Promise<{
+  workspaceId: string;
+  scheduleId: string | null;
+  configId?: string;
+  timezone: string;
+  weekdays?: unknown;
+} | null> {
   if (baseName === "daily-report" || baseName === "figma-sync" || baseName === "naya-notify") {
     if (!suffix) return null;
     const [ws] = await db
@@ -422,12 +444,31 @@ async function resolveJobOwner(
     suffix ?? (typeof data?.scheduleId === "string" ? data.scheduleId : null);
   if (!scheduleId) return null;
   const [row] = await db
-    .select({ workspaceId: schedules.workspaceId, timezone: schedules.timezone })
+    .select({ workspaceId: schedules.workspaceId, timezone: schedules.timezone, weekdays: schedules.weekdays })
     .from(schedules)
     .innerJoin(workspaces, eq(schedules.workspaceId, workspaces.id))
     .where(and(eq(schedules.id, scheduleId), eq(workspaces.isActive, true)))
     .limit(1);
-  return row ? { workspaceId: row.workspaceId, scheduleId, timezone: row.timezone || DEFAULT_TIMEZONE } : null;
+  return row
+    ? { workspaceId: row.workspaceId, scheduleId, timezone: row.timezone || DEFAULT_TIMEZONE, weekdays: row.weekdays }
+    : null;
+}
+
+/**
+ * Whether a standup job runs for the date: on the schedule's weekdays, or on
+ * a date whose newest calendar exception makes it a workday. A skip exception
+ * on a weekday is left to the API, which answers excluded.
+ */
+async function runsOnDate(workspaceId: string, date: string, weekdays: unknown): Promise<boolean> {
+  if (!Array.isArray(weekdays) || weekdays.length === 0) return true; // cron-expression schedule
+  if (weekdays.includes(new Date(`${date}T00:00:00Z`).getUTCDay())) return true;
+  const [exception] = await db
+    .select({ skip: calendarExceptions.skip })
+    .from(calendarExceptions)
+    .where(and(eq(calendarExceptions.workspaceId, workspaceId), eq(calendarExceptions.date, date)))
+    .orderBy(desc(calendarExceptions.createdAt))
+    .limit(1);
+  return exception?.skip === false;
 }
 
 /**
@@ -444,7 +485,7 @@ async function processSchedulerJob(job: Job): Promise<SchedulerJobResult> {
   if (!owner) {
     return { skipped: true, reason: "workspace missing or inactive" };
   }
-  const { workspaceId, scheduleId, configId, timezone } = owner;
+  const { workspaceId, scheduleId, configId, timezone, weekdays } = owner;
 
   const manual = job.data?.manual === true;
   // The day in the zone the cron fired in, not the server's: a 17:00 New York
@@ -452,6 +493,9 @@ async function processSchedulerJob(job: Job): Promise<SchedulerJobResult> {
   // the 07:00 checkout is for the shift that started the evening before.
   const night = NIGHT_JOBS.has(baseName);
   const date = night ? shiftDate("night", timezone) : dateInTimezone(timezone);
+  if (!manual && STANDUP_JOBS.has(baseName) && !(await runsOnDate(workspaceId, date, weekdays))) {
+    return { skipped: true, reason: "not a scheduled day" };
+  }
   const idempotencyKey = manual
     ? `${job.name}:manual:${job.id}`
     : HOURLY_JOBS.has(baseName)

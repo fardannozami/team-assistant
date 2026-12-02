@@ -201,10 +201,19 @@ export async function updateProject(workspaceId: string, id: string, input: Proj
 }
 
 export async function deleteProject(workspaceId: string, id: string) {
+  // Payout items cascade with the project: refuse in the same statement so a paid-out project
+  // never takes its payout history with it.
+  const paidOut = db.select({ id: feePayoutItems.id }).from(feePayoutItems).where(eq(feePayoutItems.projectId, id));
   const [row] = await db
     .delete(projects)
-    .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId)))
+    .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId), sql`not exists (${paidOut})`))
     .returning({ id: projects.id, name: projects.name });
-  if (!row) throw new HttpError(404, "Project tidak ditemukan");
-  return row;
+  if (row) return row;
+  const [found] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId)))
+    .limit(1);
+  if (!found) throw new HttpError(404, "Project tidak ditemukan");
+  throw new HttpError(409, "Project ini sudah pernah dibayarkan fee-nya; tidak bisa dihapus agar riwayat pembayaran tetap utuh.");
 }

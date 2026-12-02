@@ -1,8 +1,9 @@
 import { standupSessions } from "@repo/database";
+import { shiftDate } from "@repo/shared";
 import { and, eq } from "drizzle-orm";
 import { getEmployee } from "../../employees/service.js";
 import { HttpError } from "../../../lib/http-error.js";
-import { closeStaleCheckouts, getStandupSession, openingText, standupTimezone, standupToday } from "../engine.js";
+import { closeStaleCheckouts, getStandupSession, openingText, standupTimezone } from "../engine.js";
 import { morningOpenings } from "../draft.js";
 import { db, excludedDay, jidFor, NOT_CONNECTED, notConnected, senderFor, type SendFn } from "./delivery.js";
 import { standupTargets } from "./progress.js";
@@ -40,7 +41,12 @@ async function sessionStatuses(workspaceId: string, date: string) {
  */
 export async function sendStandupPrompts(workspaceId: string, options: PromptOptions = {}) {
   const send = senderFor(workspaceId, options.send);
-  const date = options.date ?? (await standupToday(workspaceId));
+  const tz = await standupTimezone(workspaceId);
+  const targets = await promptTargets(workspaceId, options.employeeId, options.shift);
+  const shift = options.employeeId ? targets[0]?.shift : (options.shift ?? "day");
+  // A night shift started after midnight still belongs to the evening before,
+  // as with checkouts.
+  const date = options.date ?? shiftDate(shift, tz);
 
   if (notConnected(workspaceId, options.send)) {
     return { date, ...NOT_CONNECTED, skipped: 0 };
@@ -60,8 +66,6 @@ export async function sendStandupPrompts(workspaceId: string, options: PromptOpt
     }
   }
 
-  const targets = await promptTargets(workspaceId, options.employeeId, options.shift);
-  const shift = options.employeeId ? targets[0]?.shift : (options.shift ?? "day");
   // A new shift: the previous one's unfinished checkouts stop taking replies.
   await closeStaleCheckouts(workspaceId, date, shift);
 
@@ -74,7 +78,6 @@ export async function sendStandupPrompts(workspaceId: string, options: PromptOpt
     const status = open.get(t.id);
     return !status || (options.resend && (status === "pending" || status === "in_progress"));
   });
-  const tz = await standupTimezone(workspaceId);
   const openings = await morningOpenings(workspaceId, date, toPrompt.map((t) => t.id), tz, shift);
   const prompt = (employeeId: string, sessionId: string) =>
     openingText({ id: employeeId, workspaceId, shift }, sessionId, date, openings.get(employeeId));

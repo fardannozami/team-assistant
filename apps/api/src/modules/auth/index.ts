@@ -6,7 +6,7 @@ import { users, roles, employees, auditLogs, workspaces } from "@repo/database";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { acceptPendingInvite } from "../users/service.js";
 import { secretEnv } from "../../lib/env.js";
-import { appUrl, createLoginLink, isLoginApp, redeemLoginLink, type LoginApp } from "./login-links.js";
+import { appUrl, createLoginLink, isLoginApp, redeemLoginLink, safeEqual, type LoginApp } from "./login-links.js";
 
 const db = createDbClient(process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant");
 const JWT_SECRET = secretEnv("JWT_SECRET", "dev-secret-change-me");
@@ -117,7 +117,14 @@ auth.get("/google/callback", async (c) => {
   if (!user) {
     // Invited emails join the inviting workspace, even with signup closed.
     const name = profile.name || email.split("@")[0]!;
-    const invited = await acceptPendingInvite(email, name).catch(() => null);
+    let invited: Awaited<ReturnType<typeof acceptPendingInvite>>;
+    try {
+      invited = await acceptPendingInvite(email, name);
+    } catch (err) {
+      // Failing here, not falling through: signup would give the invitee a workspace of their own.
+      console.error("Failed to accept invite for", email, err);
+      return fail("google_error");
+    }
     if (invited) {
       await audit(invited.workspaceId, invited.id, "auth.invite_accepted", "users", invited.id, { provider: "google" });
       user = invited;
@@ -215,7 +222,7 @@ const INTERNAL_API_TOKEN = secretEnv("INTERNAL_API_TOKEN", "dev-internal-token")
  */
 async function internalWorkspace(c: any): Promise<string | null | undefined> {
   const internalToken = c.req.header("x-internal-token");
-  if (!internalToken || internalToken !== INTERNAL_API_TOKEN) return undefined;
+  if (!internalToken || !safeEqual(internalToken, INTERNAL_API_TOKEN)) return undefined;
   const workspaceId = c.req.header("x-workspace-id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(workspaceId)) return null;
   const [ws] = await db

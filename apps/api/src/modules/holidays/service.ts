@@ -264,6 +264,8 @@ export async function isExcludedDate(
         eq(calendarExceptions.date, date),
       ),
     )
+    // Several for one date: the newest is what the admin meant last.
+    .orderBy(desc(calendarExceptions.createdAt))
     .limit(1);
   if (exception) {
     if (exception.skip) return { excluded: true, reason: exception.reason ?? "manual exception" };

@@ -202,6 +202,20 @@ describe.skipIf(!url)("projects api", () => {
     expect((await (await req(ws.a.pm, "/projects")).json()).projects).toEqual([]);
   });
 
+  test("a paid-out project cannot be deleted", async () => {
+    const created = await (await req(ws.a.pm, "/projects", { method: "POST", body: JSON.stringify(body()) })).json();
+    const [payout] = await db
+      .insert(schema.feePayouts)
+      .values({ workspaceId: ws.a.id, employeeId: people.Nanda, group: "pm", periodFrom: "2025-12-01", periodTo: "2025-12-31", base: "33.75", percent: "10", bonus: "3.38" })
+      .returning();
+    await db.insert(schema.feePayoutItems).values({ payoutId: payout.id, employeeId: people.Nanda, group: "pm", projectId: created.id, amount: "33.75" });
+    expect((await req(ws.a.pm, `/projects/${created.id}`, { method: "DELETE" })).status).toBe(409);
+
+    const { eq } = await import("drizzle-orm");
+    await db.delete(schema.feePayouts).where(eq(schema.feePayouts.id, payout.id));
+    expect((await req(ws.a.pm, `/projects/${created.id}`, { method: "DELETE" })).status).toBe(200);
+  });
+
   test("PM can be invited", async () => {
     const res = await req(ws.a.owner, "/users/invites", { method: "POST", body: JSON.stringify({ email: `pm-${suffix}@project.test`, role: "PM" }) });
     expect(res.status).toBe(201);

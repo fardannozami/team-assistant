@@ -182,17 +182,22 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
   const input = parseWith(nayaVideoSchema, await c.req.json());
   const workspaceId = getWorkspaceId(c);
   const actorId = getActorId(c);
-  const [pending] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(nayaVideos)
-    .where(and(eq(nayaVideos.workspaceId, workspaceId), inArray(nayaVideos.status, ["queued", "running"])));
   // Without the provider's key the voiceover would only fail after minutes of Claude; the form offers "Tanpa suara" instead.
   if (input.voiceover && !(await voiceOf(workspaceId))) throw new HttpError(409, "Isi API key penyedia suara yang dipilih dulu, pilih Edge TTS (gratis), atau buat video tanpa suara.");
-  if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} video dalam antrean. Tunggu sampai ada yang selesai.`);
-  const [row] = await db
-    .insert(nayaVideos)
-    .values({ workspaceId, topic: input.topic, durationSec: input.durationSec, notes: input.notes || null, voiceover: input.voiceover, createdBy: actorId })
-    .returning({ id: nayaVideos.id });
+  const row = await db.transaction(async (tx) => {
+    // Serializes count + insert per workspace, so concurrent requests cannot pass the cap together.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`naya-video:${workspaceId}`}))`);
+    const [pending] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(nayaVideos)
+      .where(and(eq(nayaVideos.workspaceId, workspaceId), inArray(nayaVideos.status, ["queued", "running"])));
+    if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} video dalam antrean. Tunggu sampai ada yang selesai.`);
+    const [created] = await tx
+      .insert(nayaVideos)
+      .values({ workspaceId, topic: input.topic, durationSec: input.durationSec, notes: input.notes || null, voiceover: input.voiceover, createdBy: actorId })
+      .returning({ id: nayaVideos.id });
+    return created;
+  });
   await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { topic: input.topic, durationSec: input.durationSec, voiceover: input.voiceover });
   return c.json({ id: row!.id }, 201);
 });

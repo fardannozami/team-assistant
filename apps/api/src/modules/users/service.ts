@@ -48,7 +48,8 @@ export async function createInvite(
       409,
       existing.workspaceId === workspaceId
         ? "Email ini sudah menjadi pengguna workspace ini."
-        : "Email ini sudah terdaftar di workspace lain. Satu akun Google hanya bisa memakai satu workspace.",
+        // Same answer as any unusable email: naming another workspace would let an Owner probe who uses the app.
+        : "Email ini tidak bisa diundang. Gunakan email lain.",
     );
   }
 

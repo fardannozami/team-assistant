@@ -60,8 +60,14 @@ export async function setScheduleCommand(workspaceId: string, rest: string): Pro
     weekdays = parsed;
   }
 
-  const schedule = await upsertStandupSchedule(workspaceId, { timeOfDay, weekdays });
-  return savedScheduleReply(schedule);
+  try {
+    const schedule = await upsertStandupSchedule(workspaceId, { timeOfDay, weekdays });
+    return savedScheduleReply(schedule);
+  } catch (error) {
+    // e.g. the new time lands after a reminder: tell the admin, not the logs.
+    if (error instanceof HttpError) return error.message;
+    throw error;
+  }
 }
 
 const REMINDER_FORMAT =

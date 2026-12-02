@@ -51,10 +51,19 @@ export function normalizePhoneNumber(input: string): string {
   return withoutDevice.replace(/\D/g, "");
 }
 
+/**
+ * Stored form: digits with the country code. A local "08xx" is Indonesian, so
+ * it becomes "628xx"; sends build the JID straight from the stored number.
+ */
+export function toStoredPhoneNumber(input: string): string {
+  const digits = normalizePhoneNumber(input);
+  return digits.startsWith("0") ? `62${digits.slice(1)}` : digits;
+}
+
 export const phoneNumberSchema = z
   .string()
   .trim()
-  .transform(normalizePhoneNumber)
+  .transform(toStoredPhoneNumber)
   .pipe(
     z
       .string()

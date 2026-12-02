@@ -270,15 +270,16 @@ export async function upsertStandupSchedule(
   },
   actorId?: string | null,
 ) {
-  // The default "standup" row, else the workspace's active schedule (made on
-  // the web under another name): only one can be active, so update that one.
+  // The active schedule first (it may be made on the web under another name):
+  // only one can be active and it is the one firing, so editing a paused
+  // "standup" row instead would change nothing. Else the default row.
   const [existing] = await db
     .select()
     .from(schedules)
     .where(eq(schedules.workspaceId, workspaceId))
     .orderBy(
-      desc(eq(schedules.name, STANDUP_SCHEDULE_NAME)),
       desc(schedules.isActive),
+      desc(eq(schedules.name, STANDUP_SCHEDULE_NAME)),
       asc(schedules.createdAt),
     )
     .limit(1)

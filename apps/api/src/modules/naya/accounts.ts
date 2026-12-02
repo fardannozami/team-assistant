@@ -1,5 +1,5 @@
 import { createDbClient, employees, roles, users } from "@repo/database";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { audit } from "../auth/index.js";
 import { normalizePhoneNumber } from "../whatsapp/service.js";
 
@@ -41,6 +41,12 @@ export async function ensureEmployeeAccount(employee: EmployeeRef): Promise<stri
   // Two messages at once: the other one made the account.
   const userId = created?.id ?? (await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), eq(users.workspaceId, employee.workspaceId), eq(users.isActive, true))).limit(1))[0]?.id;
   if (!userId) return null;
+  // A reassigned number: the placeholder may belong to a former holder's account (maybe promoted
+  // since). Never hand it over; the email is taken, so no account rather than someone else's.
+  if (!created) {
+    const [other] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.userId, userId), ne(employees.id, employee.id))).limit(1);
+    if (other) return null;
+  }
   const [linked] = await db
     .update(employees)
     .set({ userId, updatedAt: new Date() })

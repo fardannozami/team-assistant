@@ -9,7 +9,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { normalizeEvent } from "./modules/github/events.js";
 import { verifyWebhookSignature } from "./modules/github/app.js";
-import { activityHint, describeCounts, previousWorkday, recentCommits, reportWindow, standupWindow } from "./modules/github/digest.js";
+import { activityHint, describeCounts, previousCalendarWorkday, previousWorkday, recentCommits, reportWindow, standupWindow } from "./modules/github/digest.js";
 
 const SECRET = "test-webhook-secret";
 const sign = (body: string) => `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
@@ -73,6 +73,18 @@ describe("github normalization", () => {
       since: new Date("2026-11-12T17:00:00Z"),
       until: new Date("2026-11-15T17:00:00Z"),
     });
+  });
+
+  test("kemarin skips the workspace's holidays and honours workday exceptions", async () => {
+    const off = new Set(["2026-11-14", "2026-11-15", "2026-11-13"]); // weekend + Friday holiday
+    const isExcluded = async (d: string) => ({ excluded: off.has(d) });
+    expect(await previousCalendarWorkday("2026-11-16", isExcluded)).toBe("2026-11-12"); // Mon -> Thu
+    // A make-up Saturday is the last day worked.
+    off.delete("2026-11-14");
+    expect(await previousCalendarWorkday("2026-11-16", isExcluded)).toBe("2026-11-14");
+    expect(standupWindow("2026-11-16", undefined, "2026-11-12").since).toEqual(new Date("2026-11-11T17:00:00Z"));
+    // Everything off: falls back to weekdays.
+    expect(await previousCalendarWorkday("2026-11-16", async () => ({ excluded: true }))).toBe("2026-11-13");
   });
 
   test("the daily report also covers the report day itself, up to now", () => {

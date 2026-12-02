@@ -1,4 +1,5 @@
 import { isAdminRole } from "@repo/shared";
+import { HttpError } from "../../lib/http-error.js";
 import { upsertStandupSchedule } from "../schedules/service.js";
 import { generateDailyReport, generateWeeklyReport } from "../reports/service.js";
 import { continueAddFlow, startAddFlow } from "./admin/add-flow.js";
@@ -88,8 +89,13 @@ export async function handleAdminMessage(args: {
   if (pending?.kind === "schedule") {
     clearFlow(flowKey);
     if (isYes(text)) {
-      const schedule = await upsertStandupSchedule(ws, pending.schedule, args.employee.userId);
-      return savedScheduleReply(schedule);
+      try {
+        const schedule = await upsertStandupSchedule(ws, pending.schedule, args.employee.userId);
+        return savedScheduleReply(schedule);
+      } catch (error) {
+        if (error instanceof HttpError) return error.message;
+        throw error;
+      }
     }
     if (isNo(text)) return "Dibatalkan, jadwal tidak diubah.";
     // Anything else is a new message: the schedule stays as it was.

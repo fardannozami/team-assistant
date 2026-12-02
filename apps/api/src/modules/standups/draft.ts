@@ -10,7 +10,7 @@ import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { chatWithTools, type AiConfig } from "../ai/client.js";
 import { resolveAiConfig } from "../ai/settings.js";
 import { NIGHT_SHIFT_OFFSET_HOURS } from "@repo/shared";
-import { notableItems, standupWindow, startOfDay, type StandupActivity } from "../github/digest.js";
+import { notableItems, previousCalendarWorkday, previousWorkday, standupWindow, startOfDay, type StandupActivity } from "../github/digest.js";
 import { activityBetween } from "../github/service.js";
 import { db } from "./engine/store.js";
 
@@ -181,10 +181,17 @@ export async function morningOpenings(
   timezone?: string,
   shift?: string | null,
 ) {
-  const window = standupWindow(date, timezone);
-  const offset = shiftOffsetMs(shift);
   const openings = new Map<string, MorningOpening>();
   if (employeeIds.length === 0) return openings;
+  // The day after a holiday covers the last day worked, not the holiday.
+  // Lazy like delivery.ts: holidays' service pulls in auth.
+  const { isExcludedDate } = await import("../holidays/service.js");
+  const from = await previousCalendarWorkday(date, (d) => isExcludedDate(workspaceId, d)).catch((error) => {
+    logger.warn({ err: error }, "Calendar lookup failed; kemarin falls back to weekdays");
+    return previousWorkday(date);
+  });
+  const window = standupWindow(date, timezone, from);
+  const offset = shiftOffsetMs(shift);
 
   const checkouts = await lastCheckouts(employeeIds, window.from, date).catch((error) => {
     logger.warn({ err: error }, "Previous checkout lookup failed");

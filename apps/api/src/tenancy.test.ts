@@ -312,3 +312,17 @@ describe.skipIf(!url)("tenant isolation", () => {
     expect(status.connected).toBe(false);
   });
 });
+
+describe("stored phone numbers", () => {
+  test("a local 08xx number is stored with Indonesia's country code", async () => {
+    const { normalizePhoneNumber, phoneNumberSchema } = await import("@repo/shared");
+    const { toValidPhone } = await import("./modules/whatsapp/admin/flows.js");
+    expect(phoneNumberSchema.parse("0812-3456-789")).toBe("628123456789");
+    expect(phoneNumberSchema.parse("+62 812 3456 789")).toBe("628123456789");
+    expect(phoneNumberSchema.parse("14155550123")).toBe("14155550123");
+    // WhatsApp admin flows (ADD, CHANGE PHONE) store the same form.
+    expect(toValidPhone("08123456789")).toBe("628123456789");
+    // Incoming JIDs keep their digits as they are.
+    expect(normalizePhoneNumber("628123456789:12@s.whatsapp.net")).toBe("628123456789");
+  });
+});

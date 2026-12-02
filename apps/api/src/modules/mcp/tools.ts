@@ -47,11 +47,13 @@ export async function projectSummaries(workspaceId: string, status?: string) {
 export async function teamLoad(workspaceId: string, date: string) {
   const [people, projects, sessions] = await Promise.all([
     listEmployees(workspaceId, { active: true }),
-    projectSummaries(workspaceId, "ongoing"),
+    listProjects(workspaceId),
     listStandupsByDate(workspaceId, date),
   ]);
+  const ongoingProjects = projects.filter((p) => p.status === "ongoing");
   return people.map((person) => {
-    const ongoing = projects.filter((p) => p.members.some((m) => m.name === person.name)).map((p) => p.name);
+    // By id: two people may share a name.
+    const ongoing = ongoingProjects.filter((p) => p.members.some((m) => m.employeeId === person.id)).map((p) => p.name);
     const session = sessions.find((s) => s.employeeId === person.id);
     return {
       name: person.name,

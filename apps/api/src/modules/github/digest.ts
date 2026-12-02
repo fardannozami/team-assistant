@@ -75,12 +75,31 @@ export function previousWorkday(date: string) {
 }
 
 /**
- * What a standup on `date` reports as "kemarin": from the start of the
- * previous workday up to the start of `date`, so Monday covers Friday and
- * the weekend.
+ * The workday before `date` by the workspace's calendar: weekends (when
+ * skipped), holidays and exceptions, so the day after Lebaran covers the
+ * last day worked. `isExcluded` is holidays' isExcludedDate.
  */
-export function standupWindow(date: string, tz: string = DEFAULT_TIMEZONE) {
-  const from = previousWorkday(date);
+export async function previousCalendarWorkday(
+  date: string,
+  isExcluded: (date: string) => Promise<{ excluded: boolean }>,
+) {
+  const [y, m, d] = date.split("-").map(Number);
+  let t = Date.UTC(y!, m! - 1, d!);
+  // Bounded: a month off (or a misconfigured calendar) falls back to weekdays.
+  for (let i = 0; i < 31; i++) {
+    t -= DAY_MS;
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (!(await isExcluded(day)).excluded) return day;
+  }
+  return previousWorkday(date);
+}
+
+/**
+ * What a standup on `date` reports as "kemarin": from the start of the
+ * previous workday (`from`, weekdays only when left out) up to the start of
+ * `date`, so Monday covers Friday and the weekend.
+ */
+export function standupWindow(date: string, tz: string = DEFAULT_TIMEZONE, from: string = previousWorkday(date)) {
   return { from, since: startOfDay(from, tz), until: startOfDay(date, tz) };
 }
 
