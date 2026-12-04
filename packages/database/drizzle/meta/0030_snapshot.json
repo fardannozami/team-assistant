@@ -1,5 +1,5 @@
 {
-  "id": "b2e0ec21-4570-4b25-bff8-1f229578371e",
+  "id": "9bea59a4-77d9-4d57-bec9-a71df8967754",
   "prevId": "3d500099-69bc-41ec-87cb-e5b9a64166d4",
   "version": "7",
   "dialect": "postgresql",
@@ -3243,37 +3243,6 @@
           "notNull": true,
           "default": false
         },
-        "facebook_page_token": {
-          "name": "facebook_page_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_page_token_hint": {
-          "name": "facebook_page_token_hint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_page_id": {
-          "name": "facebook_page_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_page_name": {
-          "name": "facebook_page_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_auto_post": {
-          "name": "facebook_auto_post",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "updated_by": {
           "name": "updated_by",
           "type": "uuid",
@@ -3436,42 +3405,6 @@
         },
         "instagram_posted_at": {
           "name": "instagram_posted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_status": {
-          "name": "facebook_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_media_id": {
-          "name": "facebook_media_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_permalink": {
-          "name": "facebook_permalink",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_error": {
-          "name": "facebook_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_started_at": {
-          "name": "facebook_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facebook_posted_at": {
-          "name": "facebook_posted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
