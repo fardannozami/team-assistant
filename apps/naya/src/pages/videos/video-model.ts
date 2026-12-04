@@ -2,6 +2,7 @@ import { apiFetch } from '../../api.ts'
 import { describeFailure } from '../../request-state.ts'
 
 type VideoStatus = 'queued' | 'running' | 'done' | 'failed'
+type InstagramStatus = 'publishing' | 'published' | 'failed'
 export interface Video {
   id: string
   topic: string
@@ -17,6 +18,10 @@ export interface Video {
   startedAt: string | null
   finishedAt: string | null
   createdBy: string | null
+  instagramStatus: InstagramStatus | null
+  instagramPermalink: string | null
+  instagramError: string | null
+  instagramPostedAt: string | null
 }
 
 export const DURATIONS = [15, 30, 60] as const
@@ -26,6 +31,11 @@ export const STATUS: Record<VideoStatus, { label: string; tone: string }> = {
   done: { label: 'Selesai', tone: 'good' },
   failed: { label: 'Gagal', tone: 'bad' },
 }
+export const INSTAGRAM_STATUS: Record<InstagramStatus, { label: string; tone: string }> = {
+  publishing: { label: 'Memposting ke Instagram', tone: 'info' },
+  published: { label: 'Di Instagram', tone: 'good' },
+  failed: { label: 'Gagal ke Instagram', tone: 'bad' },
+}
 
 export type VoiceProvider = 'edge' | 'gemini' | 'google' | 'elevenlabs' | 'heygen'
 type KeyedProvider = Exclude<VoiceProvider, 'edge'>
@@ -33,6 +43,8 @@ export interface VideoSettings {
   voiceProvider: VoiceProvider
   voiceGender: 'female' | 'male'
   keys: Record<KeyedProvider, { configured: boolean; hint: string | null }>
+  /** `available`: the server can serve the MP4 to Meta (API_PUBLIC_URL is set). */
+  instagram: { connected: boolean; username: string | null; hint: string | null; autoPost: boolean; available: boolean }
   updatedAt: string | null
   updatedBy: string | null
 }

@@ -3,12 +3,13 @@ import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaVoiceProvider } from "@repo/shared";
 import { createDbClient, nayaVideos, nayaVideoSettings, users, workspaceAiSettings } from "@repo/database";
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { decryptSecret, encryptSecret } from "../../lib/secrets.js";
 import { parseWith } from "../../lib/validate.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
+import { apiPublicUrl, instagramAccount, InstagramError, publishReel, refreshInstagramToken, signedVideoUrl, validVideoSignature } from "./instagram.js";
 
 // Video Reels: Owner/Admin queue a topic; video-worker (Claude Code + HyperFrames on the host, see
 // video-worker/README.md) claims jobs with the internal token, renders, and uploads the MP4 here.
@@ -24,6 +25,10 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_PENDING = 5;
 /** A job running longer than this was left by a worker that died (the worker gives up at 45 min). */
 const STALE_RUN_MS = 90 * 60_000;
+/** Posting to Instagram longer than this was cut off by an API restart (Meta gets 15 min to process). */
+const STALE_POST_MS = 30 * 60_000;
+/** Meta refreshes a long-lived token only once it is a day old; posting refreshes it after that. */
+const TOKEN_REFRESH_MS = 24 * 60 * 60_000;
 const UUID = /^[0-9a-f-]{36}$/i;
 
 export const videosApi = new Hono();
@@ -118,6 +123,14 @@ async function settingsOf(workspaceId: string) {
     voiceProvider: (settings?.voiceProvider ?? "edge") as NayaVoiceProvider,
     voiceGender: settings?.voiceGender ?? "female",
     keys,
+    instagram: {
+      connected: Boolean(settings?.instagramAccessToken),
+      username: settings?.instagramUsername ?? null,
+      hint: settings?.instagramAccessTokenHint ?? null,
+      autoPost: settings?.instagramAutoPost ?? false,
+      // Meta fetches the MP4 from the API's public address; without it nothing can be posted.
+      available: apiPublicUrl() !== null,
+    },
     updatedAt: settings?.updatedAt ?? null,
     updatedBy: row?.updatedBy ?? null,
   };
@@ -144,8 +157,38 @@ videosApi.put("/settings", requireRole(), canMake, async (c) => {
     values[KEY_COLUMNS[provider].hint] = key.slice(-4);
     keysSet.push(provider);
   }
+  let instagram: string | undefined;
+  if (input.instagramAccessToken) {
+    const account = await instagramAccount(input.instagramAccessToken).catch((error) => {
+      throw error instanceof InstagramError ? new HttpError(400, error.message) : error;
+    });
+    values.instagramAccessToken = await encryptSecret(input.instagramAccessToken);
+    values.instagramAccessTokenHint = input.instagramAccessToken.slice(-4);
+    values.instagramUserId = account.userId;
+    values.instagramUsername = account.username;
+    values.instagramTokenRefreshedAt = new Date();
+    instagram = account.username;
+  }
+  if (input.instagramAutoPost !== undefined) {
+    if (input.instagramAutoPost && !input.instagramAccessToken && !(await settingsRow(workspaceId))?.instagramAccessToken) {
+      throw new HttpError(409, "Hubungkan akun Instagram dulu.");
+    }
+    values.instagramAutoPost = input.instagramAutoPost;
+  }
   await db.insert(nayaVideoSettings).values({ workspaceId, ...values }).onConflictDoUpdate({ target: nayaVideoSettings.workspaceId, set: values });
-  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { voiceProvider: input.voiceProvider, voiceGender: input.voiceGender, keysSet });
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { voiceProvider: input.voiceProvider, voiceGender: input.voiceGender, keysSet, instagram, instagramAutoPost: input.instagramAutoPost });
+  return c.json(await settingsOf(workspaceId));
+});
+
+/** Disconnects Instagram: the token is forgotten and nothing is posted automatically any more. */
+videosApi.delete("/settings/instagram", requireRole(), canMake, async (c) => {
+  const workspaceId = getWorkspaceId(c);
+  const actorId = getActorId(c);
+  await db
+    .update(nayaVideoSettings)
+    .set({ instagramAccessToken: null, instagramAccessTokenHint: null, instagramUserId: null, instagramUsername: null, instagramTokenRefreshedAt: null, instagramAutoPost: false, updatedBy: actorId, updatedAt: new Date() })
+    .where(eq(nayaVideoSettings.workspaceId, workspaceId));
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { instagramDisconnected: true });
   return c.json(await settingsOf(workspaceId));
 });
 
@@ -169,6 +212,8 @@ videosApi.get("/", requireRole(), canMake, async (c) => {
       status: nayaVideos.status, title: nayaVideos.title, caption: nayaVideos.caption, error: nayaVideos.error,
       fileBytes: nayaVideos.fileBytes, createdAt: nayaVideos.createdAt, startedAt: nayaVideos.startedAt,
       finishedAt: nayaVideos.finishedAt, createdBy: users.name,
+      instagramStatus: nayaVideos.instagramStatus, instagramPermalink: nayaVideos.instagramPermalink,
+      instagramError: nayaVideos.instagramError, instagramPostedAt: nayaVideos.instagramPostedAt,
     })
     .from(nayaVideos)
     .leftJoin(users, eq(users.id, nayaVideos.createdBy))
@@ -217,11 +262,94 @@ videosApi.delete("/:id", requireRole(), canMake, async (c) => {
   const workspaceId = getWorkspaceId(c);
   const row = await findVideo(workspaceId, id);
   if (row.status === "running") throw new HttpError(409, "Video sedang dibuat; hapus setelah selesai.");
+  // Meta may still be fetching the file.
+  if (row.instagramStatus === "publishing") throw new HttpError(409, "Video sedang diposting ke Instagram; hapus setelah selesai.");
   await db.delete(nayaVideos).where(eq(nayaVideos.id, id));
   await rm(filePath(id), { force: true });
   await audit(workspaceId, getActorId(c), "naya.video.delete", "naya_video", id);
   return c.json({ ok: true });
 });
+
+/** Posts a finished reel to Instagram now, or again after a failure. Runs in the background; the list shows how it went. */
+videosApi.post("/:id/instagram", requireRole(), canMake, async (c) => {
+  const id = videoId(c);
+  const workspaceId = getWorkspaceId(c);
+  const row = await findVideo(workspaceId, id);
+  if (row.status !== "done") throw new HttpError(409, "Video belum selesai dibuat.");
+  if (row.instagramStatus === "published") throw new HttpError(409, "Video ini sudah diposting ke Instagram.");
+  if (!(await startInstagramPost(workspaceId, id, getActorId(c)))) throw new HttpError(409, "Video ini sedang diposting ke Instagram.");
+  return c.json({ ok: true }, 202);
+});
+
+/**
+ * The MP4 for Meta to fetch while posting: no sign-in, only a signed link that expires
+ * (`signedVideoUrl`). The id in the path and the signature must match.
+ */
+videosApi.get("/:id/public", async (c) => {
+  const id = videoId(c);
+  if (!(await validVideoSignature(id, c.req.query("exp"), c.req.query("sig")))) throw new HttpError(404, "Video tidak ditemukan.");
+  const file = Bun.file(filePath(id));
+  if (!(await file.exists())) throw new HttpError(404, "Video tidak ditemukan.");
+  return new Response(file, { headers: { "content-type": "video/mp4", "content-length": String(file.size), "cache-control": "private, no-store" } });
+});
+
+/* ---------- Instagram ---------- */
+
+/**
+ * Marks a finished reel as being posted and posts it in the background. false when it is already
+ * being posted or was posted (the update is conditional, so two clicks cannot post it twice).
+ */
+async function startInstagramPost(workspaceId: string, id: string, actorId: string | null): Promise<boolean> {
+  const base = apiPublicUrl();
+  if (!base) throw new HttpError(409, "API_PUBLIC_URL belum diatur di server, jadi Instagram tidak bisa mengambil videonya.");
+  const settings = await settingsRow(workspaceId);
+  if (!settings?.instagramAccessToken || !settings.instagramUserId) throw new HttpError(409, "Hubungkan akun Instagram dulu.");
+  const [claimed] = await db
+    .update(nayaVideos)
+    .set({ instagramStatus: "publishing", instagramError: null, instagramStartedAt: new Date() })
+    .where(and(eq(nayaVideos.id, id), eq(nayaVideos.status, "done"), or(isNull(nayaVideos.instagramStatus), eq(nayaVideos.instagramStatus, "failed"))))
+    .returning({ caption: nayaVideos.caption, title: nayaVideos.title });
+  if (!claimed) return false;
+  await audit(workspaceId, actorId, "naya.video.instagram.start", "naya_video", id);
+  void postToInstagram(workspaceId, id, base, claimed.caption ?? claimed.title ?? "");
+  return true;
+}
+
+async function postToInstagram(workspaceId: string, id: string, base: string, caption: string) {
+  try {
+    const settings = await settingsRow(workspaceId);
+    if (!settings?.instagramAccessToken || !settings.instagramUserId) throw new InstagramError("Akun Instagram sudah diputus.");
+    let token: string;
+    try {
+      token = await decryptSecret(settings.instagramAccessToken);
+    } catch {
+      throw new InstagramError("Access token Instagram tidak bisa dibaca lagi (ENCRYPTION_KEY berubah?). Hubungkan ulang akunnya.");
+    }
+    if (!settings.instagramTokenRefreshedAt || Date.now() - settings.instagramTokenRefreshedAt.getTime() > TOKEN_REFRESH_MS) {
+      // A token left alone for 60 days dies; posting keeps it alive. A failed refresh still leaves the old one to try.
+      try {
+        token = await refreshInstagramToken(token);
+        await db
+          .update(nayaVideoSettings)
+          .set({ instagramAccessToken: await encryptSecret(token), instagramAccessTokenHint: token.slice(-4), instagramTokenRefreshedAt: new Date() })
+          .where(eq(nayaVideoSettings.workspaceId, workspaceId));
+      } catch (error) {
+        console.warn(`naya videos: Instagram token of workspace ${workspaceId} not refreshed: ${(error as Error).message}`);
+      }
+    }
+    const posted = await publishReel({ userId: settings.instagramUserId, token, videoUrl: await signedVideoUrl(base, id), caption });
+    await db
+      .update(nayaVideos)
+      .set({ instagramStatus: "published", instagramMediaId: posted.mediaId, instagramPermalink: posted.permalink, instagramError: null, instagramPostedAt: new Date() })
+      .where(eq(nayaVideos.id, id));
+    await audit(workspaceId, null, "naya.video.instagram.published", "naya_video", id, { mediaId: posted.mediaId });
+  } catch (error) {
+    const message = error instanceof InstagramError ? error.message : "Posting ke Instagram gagal karena kesalahan server.";
+    if (!(error instanceof InstagramError)) console.error(`naya videos: posting ${id} to Instagram failed`, error);
+    await db.update(nayaVideos).set({ instagramStatus: "failed", instagramError: message }).where(eq(nayaVideos.id, id));
+    await audit(workspaceId, null, "naya.video.instagram.failed", "naya_video", id, { error: message });
+  }
+}
 
 /* ---------- video-worker (x-internal-token + x-workspace-id) ---------- */
 
@@ -235,6 +363,10 @@ videosApi.post("/claim", ...worker, async (c) => {
     .update(nayaVideos)
     .set({ status: "failed", error: "Worker berhenti sebelum video selesai.", finishedAt: new Date() })
     .where(and(eq(nayaVideos.workspaceId, workspaceId), eq(nayaVideos.status, "running"), lt(nayaVideos.startedAt, new Date(Date.now() - STALE_RUN_MS))));
+  await db
+    .update(nayaVideos)
+    .set({ instagramStatus: "failed", instagramError: "Posting terputus (server dimulai ulang). Cek Instagram dulu sebelum mencoba lagi." })
+    .where(and(eq(nayaVideos.workspaceId, workspaceId), eq(nayaVideos.instagramStatus, "publishing"), lt(nayaVideos.instagramStartedAt, new Date(Date.now() - STALE_POST_MS))));
   const job = await db.transaction(async (tx) => {
     const [next] = await tx
       .select({ id: nayaVideos.id })
@@ -284,5 +416,14 @@ videosApi.post("/:id/finish", ...worker, async (c) => {
       : { status: "failed", error: result.error, finishedAt: new Date() })
     .where(eq(nayaVideos.id, id));
   await audit(workspaceId, null, `naya.video.${result.status}`, "naya_video", id);
-  return c.json({ ok: true });
+  /** "started", "skipped" (not on, or already posted), or why it could not start. */
+  let instagram = "skipped";
+  if (result.status === "done" && (await settingsRow(workspaceId))?.instagramAutoPost) {
+    // The reel is done either way; a posting problem shows on the reel, not as a failed finish.
+    instagram = await startInstagramPost(workspaceId, id, null).then((started) => (started ? "started" : "skipped"), (error: Error) => error.message);
+    if (instagram !== "started" && instagram !== "skipped") {
+      await db.update(nayaVideos).set({ instagramStatus: "failed", instagramError: instagram }).where(eq(nayaVideos.id, id));
+    }
+  }
+  return c.json({ ok: true, instagram });
 });

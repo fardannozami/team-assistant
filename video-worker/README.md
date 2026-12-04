@@ -15,7 +15,9 @@ Owner/Admin menulis topik di halaman *Video Reels*; topik masuk antrean (`naya_v
 4. menulis judul dan caption Reels beserta hashtag.
 
 MP4 diunggah ke API (`PUT /naya/videos/:id/file`, disimpan di volume data API) dan job ditandai
-selesai, atau gagal beserta alasannya. Satu video biasanya 5–20 menit. Batas waktunya 45 menit
+selesai, atau gagal beserta alasannya. Bila workspace menyalakan *Posting otomatis* Instagram, API
+langsung memposting video yang selesai ke Instagram Reels; worker tidak ikut campur (lihat
+`docs/naya.md`, *Posting to Instagram*). Satu video biasanya 5–20 menit. Batas waktunya 45 menit
 (`VIDEO_WORKER_TIMEOUT`, dalam detik; harus di bawah 90 menit, worker memberi peringatan di log bila
 tidak). Saat waktu habis, seluruh proses render (Claude, Chromium, ffmpeg, npx) dihentikan dan
 `claude.log` tetap ditulis. Maksimal 5 video antre per workspace.

@@ -4,6 +4,7 @@ import { usePolling } from '../polling.ts'
 import { EmptyState, LoadingState, PageTitle } from '../ui.tsx'
 import { VideoItem } from './videos/VideoItem.tsx'
 import { VoiceSettings } from './videos/VoiceSettings.tsx'
+import { InstagramSettings } from './videos/InstagramSettings.tsx'
 import { DURATIONS, PROVIDERS, voiceReady, type Video, type VideoSettings } from './videos/video-model.ts'
 
 // Video Reels (Owner/Admin): a topic goes into a queue; video-worker on the server has Claude Code
@@ -40,8 +41,9 @@ export function Videos() {
     list.refresh()
   }
 
-  return <><PageTitle eyebrow="CLAUDE CODE × HYPERFRAMES" title="Video Reels">Tulis topiknya, Claude Code membuat naskah, voiceover bahasa Indonesia (atau teks kinetik tanpa suara), caption, dan animasi 9:16 siap upload ke Instagram Reels atau TikTok.</PageTitle>
+  return <><PageTitle eyebrow="CLAUDE CODE × HYPERFRAMES" title="Video Reels">Tulis topiknya, Claude Code membuat naskah, voiceover bahasa Indonesia (atau teks kinetik tanpa suara), caption, dan animasi 9:16 siap upload ke Instagram Reels atau TikTok, atau langsung diposting ke Instagram.</PageTitle>
     <VoiceSettings current={settings} failure={settingsRequest.status === 'failed' && !savedSettings ? settingsRequest.message : undefined} onSaved={setSavedSettings}/>
+    <InstagramSettings current={settings} onSaved={setSavedSettings}/>
     <section className="card video-form-card" aria-labelledby="video-form-title">
       <h2 id="video-form-title">Buat video baru</h2>
       <form className="instruction-form" onSubmit={submit}>
@@ -61,6 +63,6 @@ export function Videos() {
     {list.status === 'failed' && <p className="form-error" role="alert">{list.message}</p>}
     {list.status === 'ready' && (list.data.videos.length === 0
       ? <EmptyState title="Belum ada video">Video yang Anda buat akan muncul di sini.</EmptyState>
-      : <div className="video-list">{list.data.videos.map((video) => <VideoItem key={video.id} video={video} onChanged={list.refresh}/>)}</div>)}
+      : <div className="video-list">{list.data.videos.map((video) => <VideoItem key={video.id} video={video} canPost={Boolean(settings?.instagram.connected && settings.instagram.available)} onChanged={list.refresh}/>)}</div>)}
   </>
 }

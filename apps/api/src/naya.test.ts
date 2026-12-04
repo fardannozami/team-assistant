@@ -3,6 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
+import { apiPublicUrl, InstagramError, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
 import { handleRpc, type McpTool } from "./modules/mcp/protocol.js";
 import { READ_TOOLS } from "./modules/mcp/tools.js";
@@ -66,6 +67,73 @@ describe("video reels", () => {
     expect(nayaVideoSettingsSchema.safeParse({ voiceProvider: "openai" }).success).toBe(false);
     expect(nayaVideoSettingsSchema.safeParse({ voiceGender: "robot" }).success).toBe(false);
     expect(nayaVideoSettingsSchema.safeParse({}).success).toBe(false);
+  });
+
+  test("an Instagram token is one trimmed token; auto-post is a switch", () => {
+    expect(nayaVideoSettingsSchema.parse({ instagramAccessToken: "  IGAAabcdefghijklmnopqrstuvwxyz  " })).toEqual({ instagramAccessToken: "IGAAabcdefghijklmnopqrstuvwxyz" });
+    expect(nayaVideoSettingsSchema.parse({ instagramAutoPost: false })).toEqual({ instagramAutoPost: false });
+    expect(nayaVideoSettingsSchema.safeParse({ instagramAccessToken: "IGAAshort" }).success).toBe(false);
+    expect(nayaVideoSettingsSchema.safeParse({ instagramAccessToken: "IGAA abcdefghijklmnopqrstuvwxyz" }).success).toBe(false);
+  });
+
+  test("Meta gets the MP4 only through a signed link for that video, until it expires", async () => {
+    const id = "6f1c2c3e-1111-4222-8333-944455566677";
+    const now = 1_800_000_000_000;
+    const url = new URL(await signedVideoUrl("https://api.example.com", id, now));
+    expect(url.pathname).toBe(`/naya/videos/${id}/public`);
+    const exp = url.searchParams.get("exp") ?? undefined;
+    const sig = url.searchParams.get("sig") ?? undefined;
+    expect(await validVideoSignature(id, exp, sig, now)).toBe(true);
+    expect(await validVideoSignature(id, exp, sig, now + 3 * 60 * 60_000)).toBe(false);
+    expect(await validVideoSignature("6f1c2c3e-1111-4222-8333-000000000000", exp, sig, now)).toBe(false);
+    expect(await validVideoSignature(id, String(Number(exp) + 1), sig, now)).toBe(false);
+    expect(await validVideoSignature(id, exp, undefined, now)).toBe(false);
+  });
+
+  test("a reel is posted as a container, published once Meta has processed it, with the token never in a POST's URL", async () => {
+    const calls: { method: string; url: string; body: string }[] = [];
+    const statuses = ["IN_PROGRESS", "FINISHED"];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ method: init?.method ?? "GET", url, body: init?.body ? String(init.body) : "" });
+      const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+      if (url.includes("/17841/media_publish")) return json({ id: "media-9" });
+      if (url.includes("/17841/media")) return json({ id: "container-1" });
+      if (url.includes("/container-1")) return json({ status_code: statuses.shift() });
+      if (url.includes("/media-9")) return json({ permalink: "https://www.instagram.com/reel/abc/" });
+      return json({ error: { message: "unexpected" } });
+    }) as typeof fetch;
+    try {
+      const posted = await publishReel({ userId: "17841", token: "IGAAsecret", videoUrl: "https://api.example.com/v.mp4", caption: "Halo #umkm" }, async () => {});
+      expect(posted).toEqual({ mediaId: "media-9", permalink: "https://www.instagram.com/reel/abc/" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "GET", "POST", "GET"]);
+      const create = new URLSearchParams(calls[0]!.body);
+      expect([create.get("media_type"), create.get("video_url"), create.get("caption")]).toEqual(["REELS", "https://api.example.com/v.mp4", "Halo #umkm"]);
+      expect(new URLSearchParams(calls[3]!.body).get("creation_id")).toBe("container-1");
+      expect(calls.filter((call) => call.method === "POST").every((call) => !call.url.includes("IGAAsecret"))).toBe(true);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("Instagram's processing error and an expired token become readable messages", async () => {
+    const original = globalThis.fetch;
+    const answer = (data: unknown, status = 200) => async () => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    try {
+      globalThis.fetch = (async (input: string | URL) => String(input).includes("/media") ? answer({ id: "c" })() : answer({ status_code: "ERROR", status: "Video too short" })()) as typeof fetch;
+      await expect(publishReel({ userId: "1", token: "t", videoUrl: "https://x/v.mp4", caption: "" }, async () => {})).rejects.toThrow("Video too short");
+      globalThis.fetch = answer({ error: { code: 190, message: "Session expired" } }, 400) as unknown as typeof fetch;
+      await expect(publishReel({ userId: "1", token: "t", videoUrl: "https://x/v.mp4", caption: "" }, async () => {})).rejects.toBeInstanceOf(InstagramError);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("posting needs the API's public https address", () => {
+    expect(apiPublicUrl({ API_PUBLIC_URL: "https://api.digdaya.co/" })).toBe("https://api.digdaya.co");
+    expect(apiPublicUrl({ API_PUBLIC_URL: "http://localhost:4000" })).toBeNull();
+    expect(apiPublicUrl({})).toBeNull();
   });
 
   test("the worker reports done with a caption, or failed with an error", () => {

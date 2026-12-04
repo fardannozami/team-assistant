@@ -455,6 +455,8 @@ export type NayaNext = (typeof NAYA_NEXT_STEPS)[number];
 /** Lengths a reel can be, in seconds. */
 export const NAYA_VIDEO_DURATIONS = [15, 30, 60] as const;
 export const NAYA_VIDEO_STATUSES = ["queued", "running", "done", "failed"] as const;
+/** Where a finished reel is on Instagram: not posted (null), being posted, posted, or failed. */
+export const NAYA_INSTAGRAM_STATUSES = ["publishing", "published", "failed"] as const;
 
 /**
  * A reel for Claude Code to make: topic, length, optional notes on style or audience, and whether it
@@ -487,6 +489,9 @@ export const nayaVideoSettingsSchema = z
     heygenApiKey: voiceKey("HeyGen").optional(),
     googleApiKey: voiceKey("Google").optional(),
     elevenlabsApiKey: voiceKey("ElevenLabs").optional(),
+    /** A long-lived Instagram User access token (Instagram API with Instagram Login, instagram_business_content_publish). */
+    instagramAccessToken: z.string().trim().min(20, "Access token Instagram terlalu pendek").max(1000).regex(/^\S+$/, "Access token tidak boleh berisi spasi").optional(),
+    instagramAutoPost: z.boolean().optional(),
   })
   .refine((settings) => Object.values(settings).some((value) => value !== undefined), "Tidak ada yang diubah.");
 
