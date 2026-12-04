@@ -36,3 +36,12 @@ export async function decryptSecret(stored: string): Promise<string> {
   );
   return new TextDecoder().decode(plain);
 }
+
+let hmacPromise: Promise<CryptoKey> | null = null;
+
+/** HMAC-SHA256 (hex) under the same secret, for links that must work without signing in. */
+export async function signValue(value: string): Promise<string> {
+  hmacPromise ??= crypto.subtle.importKey("raw", new TextEncoder().encode(`hmac:${SECRET}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", await hmacPromise, new TextEncoder().encode(value));
+  return Buffer.from(signature).toString("hex");
+}

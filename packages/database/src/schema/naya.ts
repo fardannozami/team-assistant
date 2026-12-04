@@ -153,6 +153,13 @@ export const nayaVideos = pgTable(
     caption: text("caption"), // ready to paste into Instagram/TikTok, hashtags included
     error: text("error"),
     fileBytes: integer("file_bytes"), // set once the MP4 is stored
+    /** Posting to Instagram Reels: null (not posted) | publishing | published | failed. */
+    instagramStatus: text("instagram_status"),
+    instagramMediaId: text("instagram_media_id"),
+    instagramPermalink: text("instagram_permalink"),
+    instagramError: text("instagram_error"),
+    instagramStartedAt: timestamp("instagram_started_at", { withTimezone: true }),
+    instagramPostedAt: timestamp("instagram_posted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -176,6 +183,14 @@ export const nayaVideoSettings = pgTable("naya_video_settings", {
   googleApiKeyHint: text("google_api_key_hint"),
   elevenlabsApiKey: text("elevenlabs_api_key"), // encrypted; ElevenLabs
   elevenlabsApiKeyHint: text("elevenlabs_api_key_hint"),
+  /** Instagram professional account the reels are posted to (Instagram API with Instagram Login). */
+  instagramAccessToken: text("instagram_access_token"), // encrypted; long-lived, refreshed before posting
+  instagramAccessTokenHint: text("instagram_access_token_hint"),
+  instagramUserId: text("instagram_user_id"),
+  instagramUsername: text("instagram_username"),
+  instagramTokenRefreshedAt: timestamp("instagram_token_refreshed_at", { withTimezone: true }),
+  /** Post every finished reel to Instagram right away, with its caption. */
+  instagramAutoPost: boolean("instagram_auto_post").default(false).notNull(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

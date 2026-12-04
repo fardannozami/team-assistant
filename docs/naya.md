@@ -99,6 +99,15 @@ Owner and Admin get a **Video Reels** page. They write a topic, pick 15, 30 or 6
 
 The last three use the workspace's own API key. It is stored encrypted in `naya_video_settings`, and only its last 4 characters are ever shown. The worker receives the provider, the voice and its key with the job (for Gemini, the AI settings' key). For Edge, Gemini, Google and ElevenLabs, Claude calls `video-worker/tts.py`, which writes `voice.mp3` and the word timings for the captions. HeyGen's key is passed to Claude as `HEYGEN_API_KEY`. When the chosen provider has no key, only silent reels (kinetic text, no TTS) can be queued, and the API refuses a voiceover request.
 
+### Posting to Instagram
+
+A finished reel can go straight to Instagram Reels, with its caption, through the Instagram API with Instagram Login:
+- **Connect:** Owner/Admin paste a long-lived Instagram User access token (from a Meta app with `instagram_business_content_publish`, for a Business or Creator account) in the *Instagram* card. The API checks it with Meta (`/me`), keeps the account id and username, and stores the token encrypted in `naya_video_settings`. Only its last 4 characters are shown.
+- **Auto-post:** with *Posting otomatis* on, the API starts posting as soon as the worker reports a reel done. Without it, each finished reel has a *Posting ke Instagram* button.
+- **How:** Meta fetches the MP4 itself, from `<API_PUBLIC_URL>/naya/videos/<id>/public`, a link signed with HMAC that lasts 2 hours. The API creates a Reels container, waits up to 15 minutes while Meta processes it, publishes it, and keeps the post's link (`instagram_status`, `instagram_permalink` on `naya_videos`). Without `API_PUBLIC_URL` (https), posting is off and the page says so.
+- **Token:** long-lived tokens last 60 days. Posting refreshes the token when it is more than a day old, so an account that posts at least every two months stays connected. Otherwise, paste a new token.
+- **Failures:** the reel shows why and a *Coba posting lagi* button. A post cut off by an API restart is marked failed after 30 minutes. Meta may still have published it, so check Instagram before you post again. A reel cannot be deleted while it is being posted.
+
 ## The team in the office
 
 People on the team (daily's standup targets) get an avatar next to the agents, with an ID lanyard. It follows their standup for today (their shift's date), from `GET /naya/team`:
