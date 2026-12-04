@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
 import { apiPublicUrl, InstagramError, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
+import { FacebookError, facebookPage, publishPageReel } from "./modules/naya/facebook.js";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
 import { handleRpc, type McpTool } from "./modules/mcp/protocol.js";
 import { READ_TOOLS } from "./modules/mcp/tools.js";
@@ -128,6 +129,61 @@ describe("video reels", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+
+  test("a Page reel is uploaded from here, published with its caption, and done once Facebook has published it", async () => {
+    const calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] = [];
+    const phases = [{ status: "in_progress" }, { status: "complete" }];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ method: init?.method ?? "GET", url, headers: Object.fromEntries(new Headers(init?.headers).entries()), body: init?.body });
+      const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+      if (url.includes("rupload.facebook.com")) return json({ success: true });
+      if (url.includes("/555/video_reels")) return json(calls.length === 1 ? { video_id: "v-7", upload_url: "https://rupload.facebook.com/video-upload/v-7" } : { success: true });
+      if (url.includes("/v-7?") && url.includes("fields=status")) return json({ status: { video_status: "processing", processing_phase: { status: "complete" }, publishing_phase: phases.shift() } });
+      if (url.includes("/v-7?")) return json({ permalink_url: "/reel/987" });
+      return json({ error: { message: "unexpected" } });
+    }) as typeof fetch;
+    try {
+      const file = new Blob([new Uint8Array(1234)], { type: "video/mp4" });
+      const posted = await publishPageReel({ pageId: "555", token: "EAApage", file, caption: "Halo #umkm" }, async () => {});
+      expect(posted).toEqual({ mediaId: "v-7", permalink: "https://www.facebook.com/reel/987" });
+      expect(new URLSearchParams(String(calls[0]!.body)).get("upload_phase")).toBe("start");
+      expect(calls[1]!.url).toBe("https://rupload.facebook.com/video-upload/v24.0/v-7");
+      expect([calls[1]!.headers.authorization, calls[1]!.headers.offset, calls[1]!.headers.file_size]).toEqual(["OAuth EAApage", "0", "1234"]);
+      const finish = new URLSearchParams(String(calls[2]!.body));
+      expect([finish.get("upload_phase"), finish.get("video_id"), finish.get("video_state"), finish.get("description")]).toEqual(["finish", "v-7", "PUBLISHED", "Halo #umkm"]);
+      expect(calls.filter((call) => call.method === "GET" && call.url.includes("fields=status"))).toHaveLength(2);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("a personal token is refused, and Facebook's processing error is shown", async () => {
+    const original = globalThis.fetch;
+    const answer = (data: unknown, status = 200) => async () => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    try {
+      globalThis.fetch = answer({ error: { code: 100, message: "(#100) Tried accessing nonexisting field (category) on node type (User)" } }, 400) as unknown as typeof fetch;
+      await expect(facebookPage("EAAuser")).rejects.toThrow("token akun pribadi");
+      globalThis.fetch = answer({ id: "555", name: "Digdaya", category: "Software" }) as unknown as typeof fetch;
+      expect(await facebookPage("EAApage")).toEqual({ pageId: "555", name: "Digdaya" });
+      globalThis.fetch = (async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes("rupload")) return answer({ success: true })();
+        if (url.includes("fields=status")) return answer({ status: { video_status: "processing", processing_phase: { status: "error", error: { message: "Resolution too low" } } } })();
+        return answer({ video_id: "v", success: true })();
+      }) as typeof fetch;
+      await expect(publishPageReel({ pageId: "1", token: "t", file: new Blob(["x"]), caption: "" }, async () => {})).rejects.toThrow(new FacebookError("Facebook gagal memproses video: Resolution too low"));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("a Facebook Page token is one trimmed token; auto-post is a switch", () => {
+    expect(nayaVideoSettingsSchema.parse({ facebookPageToken: " EAAabcdefghijklmnopqrstuvwxyz " })).toEqual({ facebookPageToken: "EAAabcdefghijklmnopqrstuvwxyz" });
+    expect(nayaVideoSettingsSchema.parse({ facebookAutoPost: true })).toEqual({ facebookAutoPost: true });
+    expect(nayaVideoSettingsSchema.safeParse({ facebookPageToken: "EAA abcdefghijklmnopqrstuvwxyz" }).success).toBe(false);
   });
 
   test("posting needs the API's public https address", () => {

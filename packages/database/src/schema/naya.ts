@@ -160,6 +160,13 @@ export const nayaVideos = pgTable(
     instagramError: text("instagram_error"),
     instagramStartedAt: timestamp("instagram_started_at", { withTimezone: true }),
     instagramPostedAt: timestamp("instagram_posted_at", { withTimezone: true }),
+    /** Posting to the Facebook Page as a Reel: null (not posted) | publishing | published | failed. */
+    facebookStatus: text("facebook_status"),
+    facebookMediaId: text("facebook_media_id"),
+    facebookPermalink: text("facebook_permalink"),
+    facebookError: text("facebook_error"),
+    facebookStartedAt: timestamp("facebook_started_at", { withTimezone: true }),
+    facebookPostedAt: timestamp("facebook_posted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -191,6 +198,13 @@ export const nayaVideoSettings = pgTable("naya_video_settings", {
   instagramTokenRefreshedAt: timestamp("instagram_token_refreshed_at", { withTimezone: true }),
   /** Post every finished reel to Instagram right away, with its caption. */
   instagramAutoPost: boolean("instagram_auto_post").default(false).notNull(),
+  /** Facebook Page the reels are posted to (a Page access token, which does not expire). */
+  facebookPageToken: text("facebook_page_token"), // encrypted
+  facebookPageTokenHint: text("facebook_page_token_hint"),
+  facebookPageId: text("facebook_page_id"),
+  facebookPageName: text("facebook_page_name"),
+  /** Post every finished reel to the Facebook Page right away, with its caption. */
+  facebookAutoPost: boolean("facebook_auto_post").default(false).notNull(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

@@ -3,7 +3,7 @@ import { apiPost } from '../../access.ts'
 import { apiFetch } from '../../api.ts'
 import { formatBytes, formatDateTime, formatRelative } from '../../format.ts'
 import { describeFailure } from '../../request-state.ts'
-import { INSTAGRAM_STATUS, STATUS, type Video } from './video-model.ts'
+import { PLATFORMS, POST_STATUS, postOf, STATUS, type Platform, type Video } from './video-model.ts'
 
 /** The MP4 needs the sign-in header, so it is fetched as a blob instead of a plain <video src>. */
 function useVideoFile(id: string, enabled: boolean) {
@@ -45,14 +45,39 @@ function VideoPlayer({ video }: { video: Video }) {
   </div>
 }
 
-/** `canPost`: an Instagram account is connected and the server can serve the MP4 to Meta. */
-export function VideoItem({ video, canPost, onChanged }: { video: Video; canPost: boolean; onChanged: () => void }) {
+/** Where a finished reel stands on a platform, with its link, its error, and a button to post it (again). */
+function PostRow({ video, platform, canPost, onChanged }: { video: Video; platform: Platform; canPost: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const post = postOf(video, platform)
+  const { name, wait } = PLATFORMS[platform]
+  const start = async () => {
+    if (post.status === 'failed' && !window.confirm(`Posting sebelumnya gagal. Pastikan video ini belum muncul di ${name}, lalu posting lagi?`)) return
+    setBusy(true)
+    setError(undefined)
+    const result = await apiPost(`/api/videos/${video.id}/${platform}`)
+    setBusy(false)
+    if (!result.ok) setError(result.message)
+    else onChanged()
+  }
+  return <>
+    {post.status === 'publishing' && <p className="muted">{wait}</p>}
+    {post.status === 'published' && <p className="muted">Diposting ke {name} {formatRelative(post.postedAt ?? undefined)}.{post.permalink && <> <a href={post.permalink} target="_blank" rel="noopener">Buka di {name} ↗</a></>}</p>}
+    {post.status === 'failed' && post.error && <p className="form-error">{name}: {post.error}</p>}
+    {canPost && (post.status === null || post.status === 'failed') && <div><button type="button" className="secondary-button" disabled={busy} onClick={start}>{post.status === 'failed' ? `Coba posting lagi ke ${name}` : `Posting ke ${name}`}</button></div>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </>
+}
+
+/** `canPost`: per platform, whether an account is connected and the server can post there. */
+export function VideoItem({ video, canPost, onChanged }: { video: Video; canPost: Record<Platform, boolean>; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const status = STATUS[video.status]
-  const instagram = video.instagramStatus ? INSTAGRAM_STATUS[video.instagramStatus] : undefined
+  const platforms = Object.keys(PLATFORMS) as Platform[]
+  const publishing = platforms.some((platform) => postOf(video, platform).status === 'publishing')
 
   const copyCaption = async () => {
     if (!video.caption) return
@@ -63,15 +88,6 @@ export function VideoItem({ video, canPost, onChanged }: { video: Video; canPost
     } catch {
       setError('Tidak bisa menyalin; pilih teksnya lalu salin manual.')
     }
-  }
-  const postToInstagram = async () => {
-    if (video.instagramStatus === 'failed' && !window.confirm('Posting sebelumnya gagal. Pastikan video ini belum muncul di Instagram, lalu posting lagi?')) return
-    setBusy(true)
-    setError(undefined)
-    const result = await apiPost(`/api/videos/${video.id}/instagram`)
-    setBusy(false)
-    if (!result.ok) setError(result.message)
-    else onChanged()
   }
   const remove = async () => {
     if (!window.confirm('Hapus video ini?')) return
@@ -98,7 +114,10 @@ export function VideoItem({ video, canPost, onChanged }: { video: Video; canPost
       </div>
       <div className="review-actions">
         <span className={`badge ${status.tone}`}>{status.label}</span>
-        {instagram && <span className={`badge ${instagram.tone}`}>{instagram.label}</span>}
+        {platforms.map((platform) => {
+          const status = postOf(video, platform).status
+          return status && <span key={platform} className={`badge ${POST_STATUS[status].tone}`}>{POST_STATUS[status].label(PLATFORMS[platform].name)}</span>
+        })}
       </div>
     </div>
     {video.status === 'running' && <p className="muted">Claude Code sedang menulis naskah{video.voiceover ? ', membuat voiceover,' : ''} dan merender sejak {formatDateTime(video.startedAt ?? undefined)}. Biasanya 5–20 menit.</p>}
@@ -111,12 +130,9 @@ export function VideoItem({ video, canPost, onChanged }: { video: Video; canPost
         <textarea id={`caption-${video.id}`} readOnly value={video.caption}/>
         <button type="button" className="secondary-button" onClick={copyCaption}>{copied ? 'Tersalin ✓' : 'Salin caption'}</button>
       </div>}
-      {video.instagramStatus === 'publishing' && <p className="muted">Instagram sedang mengambil dan memproses video. Biasanya 1–5 menit.</p>}
-      {video.instagramStatus === 'published' && <p className="muted">Diposting ke Instagram {formatRelative(video.instagramPostedAt ?? undefined)}.{video.instagramPermalink && <> <a href={video.instagramPermalink} target="_blank" rel="noopener">Buka di Instagram ↗</a></>}</p>}
-      {video.instagramStatus === 'failed' && video.instagramError && <p className="form-error">{video.instagramError}</p>}
-      {canPost && (video.instagramStatus === null || video.instagramStatus === 'failed') && <div><button type="button" className="secondary-button" disabled={busy} onClick={postToInstagram}>{video.instagramStatus === 'failed' ? 'Coba posting lagi' : 'Posting ke Instagram'}</button></div>}
+      {platforms.map((platform) => <PostRow key={platform} video={video} platform={platform} canPost={canPost[platform]} onChanged={onChanged}/>)}
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {video.status !== 'running' && video.instagramStatus !== 'publishing' && <div><button type="button" className="secondary-button bad" disabled={busy} onClick={remove}>Hapus</button></div>}
+    {video.status !== 'running' && !publishing && <div><button type="button" className="secondary-button bad" disabled={busy} onClick={remove}>Hapus</button></div>}
   </article>
 }
