@@ -2,7 +2,8 @@ import { apiFetch } from '../../api.ts'
 import { describeFailure } from '../../request-state.ts'
 
 type VideoStatus = 'queued' | 'running' | 'done' | 'failed'
-type InstagramStatus = 'publishing' | 'published' | 'failed'
+type PostStatus = 'publishing' | 'published' | 'failed'
+export type Platform = 'instagram' | 'facebook'
 export interface Video {
   id: string
   topic: string
@@ -18,10 +19,14 @@ export interface Video {
   startedAt: string | null
   finishedAt: string | null
   createdBy: string | null
-  instagramStatus: InstagramStatus | null
+  instagramStatus: PostStatus | null
   instagramPermalink: string | null
   instagramError: string | null
   instagramPostedAt: string | null
+  facebookStatus: PostStatus | null
+  facebookPermalink: string | null
+  facebookError: string | null
+  facebookPostedAt: string | null
 }
 
 export const DURATIONS = [15, 30, 60] as const
@@ -31,10 +36,36 @@ export const STATUS: Record<VideoStatus, { label: string; tone: string }> = {
   done: { label: 'Selesai', tone: 'good' },
   failed: { label: 'Gagal', tone: 'bad' },
 }
-export const INSTAGRAM_STATUS: Record<InstagramStatus, { label: string; tone: string }> = {
-  publishing: { label: 'Memposting ke Instagram', tone: 'info' },
-  published: { label: 'Di Instagram', tone: 'good' },
-  failed: { label: 'Gagal ke Instagram', tone: 'bad' },
+export const POST_STATUS: Record<PostStatus, { label: (name: string) => string; tone: string }> = {
+  publishing: { label: (name) => `Memposting ke ${name}`, tone: 'info' },
+  published: { label: (name) => `Di ${name}`, tone: 'good' },
+  failed: { label: (name) => `Gagal ke ${name}`, tone: 'bad' },
+}
+
+/** A reel's state on a platform, read from its per-platform fields. */
+export function postOf(video: Video, platform: Platform) {
+  return platform === 'instagram'
+    ? { status: video.instagramStatus, permalink: video.instagramPermalink, error: video.instagramError, postedAt: video.instagramPostedAt }
+    : { status: video.facebookStatus, permalink: video.facebookPermalink, error: video.facebookError, postedAt: video.facebookPostedAt }
+}
+
+const DOCS = 'https://developers.facebook.com/docs'
+/** What each platform needs, for the settings cards and the reel's buttons. */
+export const PLATFORMS: Record<Platform, { name: string; tokenLabel: string; about: string; docs: string; wait: string }> = {
+  instagram: {
+    name: 'Instagram',
+    tokenLabel: 'Access token Instagram',
+    about: 'Butuh akun Instagram profesional (Bisnis atau Kreator) dan access token jangka panjang dari aplikasi Meta dengan izin instagram_business_content_publish. Token diperpanjang otomatis setiap kali memposting.',
+    docs: `${DOCS}/instagram-platform/instagram-api-with-instagram-login/get-started`,
+    wait: 'Instagram sedang mengambil dan memproses video. Biasanya 1–5 menit.',
+  },
+  facebook: {
+    name: 'Facebook',
+    tokenLabel: 'Page access token',
+    about: 'Reels diposting ke Page Facebook. Butuh Page access token (bukan token akun pribadi) dari aplikasi Meta dengan izin pages_show_list, pages_read_engagement dan pages_manage_posts. Page token dari user token jangka panjang tidak kedaluwarsa.',
+    docs: `${DOCS}/video-api/guides/reels-publishing`,
+    wait: 'Video sedang diunggah dan diproses Facebook. Biasanya 1–5 menit.',
+  },
 }
 
 export type VoiceProvider = 'edge' | 'gemini' | 'google' | 'elevenlabs' | 'heygen'
@@ -43,11 +74,14 @@ export interface VideoSettings {
   voiceProvider: VoiceProvider
   voiceGender: 'female' | 'male'
   keys: Record<KeyedProvider, { configured: boolean; hint: string | null }>
-  /** `available`: the server can serve the MP4 to Meta (API_PUBLIC_URL is set). */
-  instagram: { connected: boolean; username: string | null; hint: string | null; autoPost: boolean; available: boolean }
+  /** `account`: the Instagram username or the Page's name. `available`: the server can post there (Instagram needs API_PUBLIC_URL). */
+  instagram: PostingAccount
+  facebook: PostingAccount
   updatedAt: string | null
   updatedBy: string | null
 }
+
+export interface PostingAccount { connected: boolean; account: string | null; hint: string | null; autoPost: boolean; available: boolean }
 
 export const PROVIDERS: Record<VoiceProvider, { name: string; about: string; keyField?: string; keyUrl?: string }> = {
   edge: { name: 'Edge TTS (gratis)', about: 'Suara neural Microsoft Edge (Gadis / Ardi). Gratis dan tanpa key, tetapi layanan tidak resmi: bisa berubah sewaktu-waktu.' },
