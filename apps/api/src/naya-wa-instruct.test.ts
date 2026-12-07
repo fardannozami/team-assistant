@@ -264,6 +264,25 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
       expect(await discussionMessageReply(dev, "halo")).toBeNull();
     });
 
+    test("a member made PM & Sales mid-chat is offered KIRIM and may use it", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { diskusiReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      const [member] = await db.insert(schema.employees).values({ workspaceId, name: "Rina Sales", phone: "6281400000003", lead: null }).returning();
+      const start = (await diskusiReply(member, "DISKUSI"))!;
+      expect(start).not.toContain("KIRIM");
+      expect(await discussionMessageReply(member, "Bantu ide caption promo")).toBe("");
+      expect((await next()).system).not.toContain("Balas *KIRIM*");
+
+      // The admin sets the position to PM & Sales; the next message raises the account.
+      await db.update(schema.employees).set({ lead: "pm_sales" }).where(eq(schema.employees.id, member.id));
+      const [fresh] = await db.select().from(schema.employees).where(eq(schema.employees.id, member.id));
+      const pending = await db.select().from(schema.nayaDiscussions).where(eq(schema.nayaDiscussions.employeeId, member.id));
+      await answer(pending[0].id, { turn: 1, reply: "Ini idenya." });
+      expect(await discussionMessageReply(fresh, "Yang kedua bagus, kembangkan")).toBe("");
+      expect((await next()).system).toContain("Balas *KIRIM*");
+      expect((await diskusiReply(fresh, "DISKUSI"))!).toContain("Balas KIRIM kapan saja");
+    });
+
     test("a PM turns a DISKUSI into a TUGAS with KIRIM", async () => {
       const { eq } = await import("drizzle-orm");
       const { diskusiReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");

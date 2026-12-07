@@ -13,7 +13,7 @@ import { parseWith } from "../../lib/validate.js";
 import { findBrand } from "./brands.js";
 import { createInstruction } from "./instruct.js";
 import { cardPath } from "./notify.js";
-import type { EmployeeRef } from "./accounts.js";
+import { ensureEmployeeAccount, type EmployeeRef } from "./accounts.js";
 
 // Conversations with Naya over WhatsApp, answered by Claude Code (claude-worker/discuss.py on the
 // host). Two kinds:
@@ -144,7 +144,7 @@ export const CHAT_SCHEMA = {
 } as const;
 
 /** DISKUSI: a free chat with a team member; no brief, nothing is sent anywhere. */
-export function chatSystemPrompt(who: { name: string; role: string | null }, brand: { prompt: string } | null): string {
+export function chatSystemPrompt(who: { name: string; role: string | null }, brand: { prompt: string } | null, canInstruct = false): string {
   return [
     "Kamu Naya, asisten AI tim PT Digdaya Inovasi Gemilang (software house). Kamu sedang mengobrol lewat WhatsApp dengan",
     `${who.name}${who.role ? ` (${who.role})` : ""}, anggota tim. Bantu dia berpikir: menjawab pertanyaan, brainstorming,`,
@@ -153,6 +153,15 @@ export function chatSystemPrompt(who: { name: string; role: string | null }, bra
     "Kamu tidak punya internet, tools, akses kode, Kanban, atau data perusahaan; kamu hanya tahu isi percakapan ini.",
     "Jangan berpura-pura sudah mengecek sesuatu. Kalau jawabannya butuh data yang tidak ada, katakan dan minta datanya.",
     "Jangan berjanji mengerjakan atau mengirim sesuatu: kamu hanya membalas di sini.",
+    ...(canInstruct
+      ? [
+        "",
+        "Orang ini boleh memberi tugas ke tim agent AI (penulis, desainer, developer, riset). Bila obrolannya mengarah ke",
+        "pekerjaan yang bisa dikerjakan tim itu (membuat konten, desain, dokumen, riset, rencana), tutup balasanmu dengan",
+        "satu baris: \"Mau dijadikan tugas untuk tim AI? Balas *KIRIM*, nanti aku susun brief-nya.\" Jangan tulis baris itu",
+        "untuk sekadar tanya jawab atau obrolan, dan jangan di setiap balasan bila sudah ditawarkan dan belum dijawab.",
+      ]
+      : []),
     "",
     "reply: dalam bahasa orangnya (biasanya Bahasa Indonesia), ringkas dan enak dibaca di WhatsApp (umumnya di bawah",
     "~1000 karakter; boleh lebih panjang bila memang diminta, misalnya draf tulisan). Tanpa heading Markdown; *tebal* dan",
@@ -342,8 +351,10 @@ export async function startChat(employee: EmployeeRef, who: Instructor, text: st
   });
   if (topic) wake();
   const dropped = previous ? ["", `${previous.kind === "diskusi" ? "Diskusi" : "Diskusi tugas"} sebelumnya ditutup.`] : [];
-  if (topic) return [`Naya sedang memikirkan…`, CHAT_HINT, ...dropped].join("\n");
-  return [`Halo ${who.name.split(" ")[0]}, mau diskusi apa? Tulis saja pertanyaan atau idenya.`, CHAT_HINT, ...dropped].join("\n");
+  // Those who may instruct the AI team learn that the talk can become a task.
+  const hint = nayaCan(who.role, "instruct") ? `${CHAT_HINT} Balas KIRIM kapan saja untuk menjadikan obrolan ini tugas bagi tim AI.` : CHAT_HINT;
+  if (topic) return [`Naya sedang memikirkan…`, hint, ...dropped].join("\n");
+  return [`Halo ${who.name.split(" ")[0]}, mau diskusi apa? Tulis saja pertanyaan atau idenya.`, hint, ...dropped].join("\n");
 }
 
 /**
@@ -353,6 +364,9 @@ export async function startChat(employee: EmployeeRef, who: Instructor, text: st
 export async function discussionReply(employee: EmployeeRef, body: string, brands: () => Promise<BrandList>): Promise<string | null> {
   const command = discussionCommand(body);
   const row = await liveDiscussion(employee);
+  // A position changed to PM & Sales mid-discussion raises the account now: Naya then offers KIRIM,
+  // and KIRIM is judged on the new role.
+  if (row) await ensureEmployeeAccount(employee);
 
   if (!row) {
     if (command !== "resume") return null;
@@ -515,7 +529,7 @@ discussionsApi.get("/next", ...daemon, async (c) => {
           // The daemon picks the model by kind: a cheap one for chat, a stronger one for briefs.
           kind: row.kind,
           turn: row.claimedTurn,
-          system: chat ? chatSystemPrompt(who, bible) : systemPrompt(who, bible),
+          system: chat ? chatSystemPrompt(who, bible, nayaCan(who.role, "instruct")) : systemPrompt(who, bible),
           prompt: turnPrompt(row.messages as DiscussionMessage[], row.brief as Brief | null, chat ? "diskusi" : "tugas"),
           schema: chat ? CHAT_SCHEMA : ANSWER_SCHEMA,
         },
