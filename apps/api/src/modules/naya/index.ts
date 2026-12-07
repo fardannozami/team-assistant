@@ -7,7 +7,6 @@ import {
   nayaChecklistDecisionSchema,
   nayaContinueSchema,
   nayaGroupOf,
-  nayaBrandMarker,
   nayaInstructionSchema,
   nayaNextSchema,
   nayaPicSchema,
@@ -29,12 +28,13 @@ import { bridge, hermesConfigured, type Actor } from "./bridge.js";
 import { chatKey, deleteNayaAgent, listNayaAgents, nayaPermissions, saveNayaAgent } from "./agents.js";
 import { proxyChat } from "./chat.js";
 import { teamToday, withOwnTasks } from "./team.js";
-import { boardOf, cardSummaries, continueCard, currentBoard, decideItem, getChecklist, inbox, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
+import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
-import { notifyHandoffs } from "./notify.js";
+import { notifyCreators, notifyHandoffs } from "./notify.js";
 import { videosApi } from "./videos.js";
 import { jobsApi } from "./jobs.js";
-import { brandsApi, findBrand } from "./brands.js";
+import { brandsApi } from "./brands.js";
+import { createInstruction } from "./instruct.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -155,32 +155,7 @@ nayaApi.get("/team", anyone, async (c) => {
 nayaApi.post("/tasks", ...team, async (c) => {
   allow(c, "instruct");
   const input = parseWith(nayaInstructionSchema, await c.req.json());
-  const actor = await actorOf(c);
-  const { pic, next, brandId, ...instruction } = input;
-  if (brandId) {
-    // The brand rides along as a marker line; claude-worker reads it back and puts the Brand Bible in the prompt.
-    const brand = await findBrand(getWorkspaceId(c), brandId);
-    if (!brand) throw new HttpError(400, "Brand tidak ditemukan.");
-    const marker = nayaBrandMarker(brand);
-    const body = instruction.body?.trim() ? `${instruction.body.trim()}\n\n${marker}` : marker;
-    if (body.length > 4000) throw new HttpError(400, `Detail terlalu panjang untuk ditambah brand; maksimal ${4000 - marker.length - 2} karakter.`);
-    instruction.body = body;
-  }
-  const created = await bridge.instruct(instruction, actor);
-  // Who reviews the result: a chosen member, a whole team (all designers or developers), or
-  // "auto": the most available sales/PM member when the AI hands it over.
-  const board = created.board ?? input.board ?? (await currentBoard());
-  const group = nayaGroupOf(pic);
-  await setCardPic(getWorkspaceId(c), board, created.id, pic === "auto" || group ? null : pic, { createdBy: actor.id, pool: pic === "auto" ? "review" : null, group, next });
-  await audit(getWorkspaceId(c), actor.id, "naya.instruct", "kanban_task", created.id, {
-    title: input.title,
-    board,
-    assignee: input.assignee,
-    pic,
-    next,
-    brandId,
-  });
-  return c.json({ ...created, board }, 201);
+  return c.json(await createInstruction(getWorkspaceId(c), input, await actorOf(c)), 201);
 });
 
 // Approving and asking for changes go through the checklist (below), so a card only completes
@@ -268,6 +243,8 @@ nayaApi.post("/tasks/:id/checklist/:item", ...team, async (c) => {
     item: c.req.param("item"),
     outcome: result.outcome,
   });
+  // Approved: its instructor hears it now rather than at the next 10-minute check.
+  if (result.outcome === "approve") void notifyCreators(getWorkspaceId(c)).catch(() => undefined);
   return c.json(result);
 });
 
@@ -319,11 +296,16 @@ nayaApi.post("/tasks/:id/continue", ...team, async (c) => {
   return c.json(created, 201);
 });
 
-/** The worker, every 10 minutes: hand reviewed cards to their PIC over WhatsApp, nudge overdue ones. */
-nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) =>
+/**
+ * The worker, every 10 minutes (and claude-worker right after a handover): hand reviewed cards to
+ * their PIC over WhatsApp, nudge overdue ones, then tell instructors what became of their cards.
+ */
+nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) => {
   // Other workspaces have no Hermes cards to hand over; skipping keeps the worker's job green.
-  isOperatorWorkspace(getWorkspaceId(c)) ? c.json(await notifyHandoffs(getWorkspaceId(c))) : c.json({ skipped: true, reason: "not the operator workspace" }),
-);
+  if (!isOperatorWorkspace(getWorkspaceId(c))) return c.json({ skipped: true, reason: "not the operator workspace" });
+  const handoffs = await notifyHandoffs(getWorkspaceId(c));
+  return c.json({ ...handoffs, ...(await notifyCreators(getWorkspaceId(c))) });
+});
 
 /* ---------- Video Reels (Owner/Admin; rendered by video-worker) ---------- */
 

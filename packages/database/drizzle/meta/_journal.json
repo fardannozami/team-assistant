@@ -253,6 +253,13 @@
       "when": 1796625156945,
       "tag": "0035_naya_brands",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796636062515,
+      "tag": "0036_naya_creator_notice",
+      "breakpoints": true
     }
   ]
 }

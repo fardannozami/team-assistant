@@ -1,12 +1,13 @@
 /**
  * Naya's hybrid flow: the checklist gate on cards the AI hands over, Tugas Saya and the WhatsApp
- * handoff and reminder messages.
+ * handoff and reminder messages, instructions over WhatsApp (TUGAS) and what their instructor hears back.
  */
 import { describe, expect, test } from "bun:test";
 import { HERMES_PROFILE, NAYA_ROSTER, nayaSees, ROSTER_FALLBACK, nayaChecklistDecisionSchema, nayaGroupOf, nayaInstructionSchema, nayaLeadOf, nayaNextStep, nayaPoolOf, rosterAgent } from "@repo/shared";
 import { cardOutcome, continuation, handoffNote, inboxEntries, nextPlan, planned, seedItems, STALE_MS } from "./modules/naya/checklist.js";
 import { mostAvailable, type Member } from "./modules/naya/members.js";
-import { cardPath, expandTeams, noticeText, planNotices } from "./modules/naya/notify.js";
+import { cardPath, creatorNoticeText, expandTeams, noticeText, planCreatorNotices, planNotices } from "./modules/naya/notify.js";
+import { brandKey, isTugasKeyword, parseTugas } from "./modules/naya/wa-instruct.js";
 import { whatsappEmail } from "./modules/naya/accounts.js";
 import { NEXT_PATH } from "./modules/auth/login-links.js";
 
@@ -269,5 +270,60 @@ describe("what each role sees (blueprint access matrix)", () => {
       expect(nayaSees("Employee", view)).toBe(false);
       expect(nayaSees(null, view)).toBe(false);
     }
+  });
+});
+
+describe("instructions over WhatsApp (TUGAS)", () => {
+  test("the keyword, alone or with an instruction", () => {
+    expect(isTugasKeyword("TUGAS")).toBe(true);
+    expect(isTugasKeyword("tugas: buat desain")).toBe(true);
+    expect(isTugasKeyword("Tugas buat desain")).toBe(true);
+    expect(isTugasKeyword("TUGASKU sudah selesai")).toBe(false);
+    expect(isTugasKeyword("ada tugas baru")).toBe(false);
+    expect(parseTugas("TUGAS")).toBeNull();
+    expect(parseTugas("TUGAS\n#Digdaya")).toBeNull();
+  });
+
+  test("first line is the title, the rest the details, a #line the brand", () => {
+    expect(parseTugas("TUGAS Buat 3 desain feed promo\nWarna cerah\nCTA konsultasi\n#Klien Retail")).toEqual({ title: "Buat 3 desain feed promo", body: "Warna cerah\nCTA konsultasi", brand: "Klien Retail" });
+    expect(parseTugas("tugas:\n\nRiset kompetitor")).toEqual({ title: "Riset kompetitor", brand: undefined });
+    expect(parseTugas("TUGAS Riset\n#tanpa")!.brand).toBeNull();
+    // A Markdown heading stays in the details.
+    expect(parseTugas("TUGAS Riset\n# Tujuan\nPahami pasar")).toEqual({ title: "Riset", body: "# Tujuan\nPahami pasar", brand: undefined });
+    expect(brandKey("Klien-Retail")).toBe(brandKey("klien retail"));
+  });
+
+  test("a long first line is shortened, and kept whole in the details", () => {
+    const long = "a".repeat(250);
+    const parsed = parseTugas(`TUGAS ${long}\nlagi`)!;
+    expect(parsed.title.length).toBeLessThanOrEqual(200);
+    expect(parsed.body).toBe(`${long}\nlagi`);
+  });
+});
+
+describe("the instructor hears back", () => {
+  const cards = [
+    { id: "a", key: "default:t1", creatorNotice: null },
+    { id: "b", key: "default:t2", creatorNotice: "review" },
+    { id: "c", key: "default:t3", creatorNotice: "review" },
+    { id: "d", key: "default:t4", creatorNotice: "done" },
+    { id: "e", key: "default:t5", creatorNotice: "off" },
+    { id: "f", key: "default:t6", creatorNotice: null },
+  ];
+  const statuses = new Map([["default:t1", "review"], ["default:t2", "done"], ["default:t3", "running"], ["default:t4", "done"], ["default:t5", "review"], ["default:t6", "running"]]);
+
+  test("once when the AI is done, once when approved; a revision is announced again; older cards never", () => {
+    expect(planCreatorNotices(cards, statuses)).toEqual({
+      send: [{ id: "a", state: "review", from: null }, { id: "b", state: "done", from: "review" }],
+      reset: ["c"],
+    });
+  });
+
+  test("the messages name the reviewers and carry the link", () => {
+    const review = creatorNoticeText("review", "Desain feed", ["Rina"], "https://naya.digdaya.co/#login=x");
+    expect(review).toContain('"Desain feed" selesai dikerjakan AI dan sedang di-review oleh Rina');
+    expect(review).toContain("https://naya.digdaya.co/#login=x");
+    expect(creatorNoticeText("review", "Desain", [], null)).toBe('Naya: instruksi Anda "Desain" selesai dikerjakan AI dan menunggu review.');
+    expect(creatorNoticeText("done", "Desain", [], null)).toContain("sudah disetujui");
   });
 });

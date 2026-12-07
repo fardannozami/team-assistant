@@ -88,6 +88,11 @@ export const nayaCards = pgTable(
     nextStep: text("next_step"),
     nextPicEmployeeId: uuid("next_pic_employee_id").references(() => employees.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    /**
+     * The card's state its instructor (createdBy) last heard about over WhatsApp: "review" | "done";
+     * null when there is nothing to tell yet, "off" for cards from before these notices.
+     */
+    creatorNotice: text("creator_notice"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

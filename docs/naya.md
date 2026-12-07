@@ -42,6 +42,12 @@ Hermes keeps the AI side of a card; daily's Postgres keeps the people (`naya_car
 - **Follow-up email.** When the natural next step is an email to a client or prospect, the AI writes it in full. It appears in the card's discussion as a *Template email*, with buttons that copy the subject and the body to send from the PM's own account. Naya never sends it.
 - **On to design or development.** A card whose checklist is all *Selesai* can continue with *Lanjut ke Designer* or *Lanjut ke Developer*. This creates a new card that waits on the approved one, so the agent reads its full result. Agent 3A writes the design requirement, or 2B writes the PRD. The new card's PIC is picked automatically from the designer or developer pool when the agent is done. A card continues only once.
 - **Tugas Saya.** It lists the cards waiting on you, and cards waiting more than 48 hours come first. Those cards also get a WhatsApp reminder at most once a day.
+- **Instructing over WhatsApp.** Owner, Admin and PM can send `TUGAS` to the WhatsApp bot instead of using *Instruksi ke Naya* (`apps/api/src/modules/naya/wa-instruct.ts`). The first line is the title and the next lines are the details. A line `#<brand>` picks a Brand Bible: case, spaces and dashes do not matter, and `#tanpa` means no brand. Without that line the default brand is used. The PIC is *Otomatis*. The bot replies with a sign-in link to the new card (12 hours, single use). `TUGAS` alone replies with the format and the brand list.
+- **The instructor hears back.** Whoever gave an instruction, from the dashboard or with `TUGAS`, gets a WhatsApp message with a sign-in link to the card twice:
+  - when the AI hands it over for review, naming the reviewers;
+  - when it is approved.
+
+  A card sent back for changes is announced again when its next version is ready. Instructors who review the card themselves get only the handover. `naya_cards.creator_notice` remembers what was already sent. Cards from before this feature are marked `off` and never announced. The review notice goes out with the handover in `POST /naya/notify`. The approval notice goes out as soon as the last item is *Selesai*.
 
 Humans decide when work is done:
 
@@ -234,6 +240,7 @@ Clicking the avatar shows today's work as a small kanban: *Dikerjakan* (each lin
 - **daily → Naya:** **Naya ↗** in the dashboard header opens Naya already signed in. It uses a one-time link that is valid for a minute.
 - **Directly:** *Masuk dengan Google* on naya.digdaya.co uses the same Google login as daily.
 - **Phone:** send `NAYA` to the WhatsApp bot to get a one-time link, valid for 10 minutes.
+- **Instructions:** send `TUGAS <judul>` (Owner, Admin and PM). The reply and the later notices link straight to the card (see *Instructing over WhatsApp*).
 - **Job Analyzer:** send `JOB` to the WhatsApp bot for a one-time link (10 minutes) straight into Job Analyzer, for Owner, Admin and PM.
 - **From a handover:** every card link in a WhatsApp handover or reminder signs its PIC in and opens that card (`#login=<code>&next=/my-tasks/<board>/<id>`). The link is made for that person, can be used once, and lasts 12 hours. After that, `NAYA` gets a fresh one.
 - **Team members need no invite.** Their WhatsApp number already identifies them. The first time a member gets a link (a handover or `NAYA`), Naya makes them a daily account with the Employee role and links it to their employee record (`employees.user_id`). It has a placeholder email `wa.<number>.<workspace>@naya.invalid` (`apps/api/src/modules/naya/accounts.ts`). A member whose position (*Posisi*) is **PM & Sales** gets the PM role instead, and an account made earlier as Employee is raised to PM on the next link once the position changes. Nothing else moves a role automatically: a role set in Settings › Users, and Google accounts, are left alone. An admin can raise the role or deactivate it in Settings › Users, or still invite the member's Google email.

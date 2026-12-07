@@ -1,5 +1,5 @@
 import { createDbClient, employees, nayaCards, nayaChecklistItems } from "@repo/database";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { normalizePhoneNumber, sendText } from "../whatsapp/service.js";
 import { appUrl, createLoginLink, HANDOVER_LINK_TTL_MS } from "../auth/login-links.js";
 import { ensureEmployeeAccount, employeeRef } from "./accounts.js";
@@ -154,4 +154,95 @@ export async function notifyHandoffs(workspaceId: string, now = Date.now()) {
     await db.update(nayaChecklistItems).set({ remindedAt: at }).where(inArray(nayaChecklistItems.id, entry.ids));
   }
   return { handoffs: plan.handoff.length, reminders: plan.reminder.length, unreachable };
+}
+
+/* ---------- The instructor hears back: AI done (in review), then approved ---------- */
+
+export type CreatorState = "review" | "done";
+
+type CreatorCard = { id: string; key: string; creatorNotice: string | null };
+
+/**
+ * What each instructor is told now: a card that reached review or done since they last heard. A card
+ * sent back for changes (or reopened) is reset, so its next version is announced again.
+ */
+export function planCreatorNotices(cards: CreatorCard[], statuses: Map<string, string>) {
+  const send: { id: string; state: CreatorState; from: string | null }[] = [];
+  const reset: string[] = [];
+  for (const card of cards) {
+    const status = statuses.get(card.key);
+    if (!status || card.creatorNotice === "off") continue;
+    if (status === "review" || status === "done") {
+      if (card.creatorNotice !== status) send.push({ id: card.id, state: status, from: card.creatorNotice });
+    } else if (card.creatorNotice) reset.push(card.id);
+  }
+  return { send, reset };
+}
+
+export function creatorNoticeText(state: CreatorState, title: string, reviewers: string[], link: string | null): string {
+  const head = state === "review"
+    ? `Naya: instruksi Anda "${title}" selesai dikerjakan AI dan ${reviewers.length ? `sedang di-review oleh ${reviewers.join(", ")}` : "menunggu review"}.`
+    : `Naya: instruksi Anda "${title}" sudah disetujui ✅`;
+  if (!link) return head;
+  return [head, "", state === "review" ? "Lihat hasilnya:" : "Lihat hasil akhirnya:", link, "Link hanya untuk Anda, sekali pakai, berlaku 12 jam; setelah itu ketik NAYA untuk link baru."].join("\n");
+}
+
+const GROUP_NAMES: Record<string, string> = { design: "tim Design", development: "tim Development" };
+
+/**
+ * WhatsApp to whoever gave each instruction (from the dashboard or with TUGAS), when the AI hands it
+ * over for review and when it is approved. Not when they review it themselves: the handover tells them.
+ */
+export async function notifyCreators(workspaceId: string) {
+  const snapshot = await boardSnapshot(true);
+  const tasks = new Map(snapshot.tasks.data.filter((task) => task.id).map((task) => [`${boardOf(task.board)}:${task.id}`, task]));
+  const rows = await db
+    .select({ id: nayaCards.id, board: nayaCards.board, taskId: nayaCards.taskId, createdBy: nayaCards.createdBy, creatorNotice: nayaCards.creatorNotice, pic: nayaCards.picEmployeeId, group: nayaCards.picGroup })
+    .from(nayaCards)
+    .where(and(eq(nayaCards.workspaceId, workspaceId), isNotNull(nayaCards.createdBy), or(isNull(nayaCards.creatorNotice), ne(nayaCards.creatorNotice, "off"))));
+  const cards = rows.map((row) => ({ ...row, key: `${row.board}:${row.taskId}` }));
+  const plan = planCreatorNotices(cards, new Map([...tasks].map(([key, task]) => [key, task.status])));
+  if (plan.reset.length) await db.update(nayaCards).set({ creatorNotice: null }).where(inArray(nayaCards.id, plan.reset));
+
+  let sent = 0;
+  for (const entry of plan.send) {
+    // Claimed first: of two checks running at once, only one sends.
+    const [claimed] = await db
+      .update(nayaCards)
+      .set({ creatorNotice: entry.state })
+      .where(and(eq(nayaCards.id, entry.id), entry.from === null ? isNull(nayaCards.creatorNotice) : eq(nayaCards.creatorNotice, entry.from)))
+      .returning({ id: nayaCards.id });
+    if (!claimed) continue;
+    const card = cards.find((item) => item.id === entry.id)!;
+    const [creator] = await db
+      .select({ id: employees.id, phone: employees.phone })
+      .from(employees)
+      .where(and(eq(employees.workspaceId, workspaceId), eq(employees.userId, card.createdBy!), eq(employees.isActive, true)))
+      .limit(1);
+    let jid: string | null = null;
+    try {
+      jid = creator?.phone ? `${normalizePhoneNumber(creator.phone)}@s.whatsapp.net` : null;
+    } catch {
+      jid = null;
+    }
+    if (!jid) continue;
+
+    let reviewers: string[] = [];
+    if (entry.state === "review") {
+      const items = await db
+        .select({ pic: nayaChecklistItems.picEmployeeId })
+        .from(nayaChecklistItems)
+        .where(and(eq(nayaChecklistItems.workspaceId, workspaceId), eq(nayaChecklistItems.board, card.board), eq(nayaChecklistItems.taskId, card.taskId), eq(nayaChecklistItems.status, "in_progress")));
+      const pics = [...new Set([card.pic, ...items.map((item) => item.pic)].filter((pic): pic is string => Boolean(pic)))];
+      // They review it themselves: the handover message already reached them.
+      if (pics.includes(creator!.id)) continue;
+      const names = pics.length ? await db.select({ name: employees.name }).from(employees).where(inArray(employees.id, pics)) : [];
+      reviewers = names.map((row) => row.name);
+      if (!reviewers.length && card.group) reviewers = [GROUP_NAMES[card.group] ?? card.group];
+    }
+    const link = appUrl("naya") ? await createLoginLink(card.createdBy!, "naya", HANDOVER_LINK_TTL_MS, cardPath(card.board, card.taskId)).catch(() => null) : null;
+    const title = tasks.get(card.key)?.title ?? card.taskId;
+    await sendText(workspaceId, jid, creatorNoticeText(entry.state, title, reviewers, link)).then(() => { sent += 1; }, () => undefined);
+  }
+  return { creatorNotices: sent };
 }

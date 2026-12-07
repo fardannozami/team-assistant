@@ -552,6 +552,8 @@ export const nayaInstructionSchema = z.object({
   brandId: z.string().uuid().optional(),
 });
 
+export type NayaInstruction = z.infer<typeof nayaInstructionSchema>;
+
 export const nayaReviewSchema = z.object({
   note: z.string().max(4000).optional(),
   board: z.string().max(64).optional(),
