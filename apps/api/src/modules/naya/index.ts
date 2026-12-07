@@ -35,6 +35,7 @@ import { videosApi } from "./videos.js";
 import { jobsApi } from "./jobs.js";
 import { brandsApi } from "./brands.js";
 import { createInstruction } from "./instruct.js";
+import { discussionsApi } from "./discussions.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -315,9 +316,13 @@ nayaApi.route("/videos", videosApi);
 
 nayaApi.route("/jobs", jobsApi);
 
-/* ---------- Brand Bible (Owner/Admin edit; Manager/PM read and pick one when instructing) ---------- */
+/* ---------- Brand Bible (Owner/Admin/PM edit; Manager reads; picked when instructing) ---------- */
 
 nayaApi.route("/brands", brandsApi);
+
+/* ---------- TUGAS discussions over WhatsApp (answered by claude-worker/discuss.py) ---------- */
+
+nayaApi.route("/discussions", discussionsApi);
 
 /* ---------- Chat with an agent (SSE) ---------- */
 

@@ -8,6 +8,7 @@ import { cardOutcome, continuation, handoffNote, inboxEntries, nextPlan, planned
 import { mostAvailable, type Member } from "./modules/naya/members.js";
 import { cardPath, creatorNoticeText, expandTeams, noticeText, planCreatorNotices, planNotices } from "./modules/naya/notify.js";
 import { brandKey, isTugasKeyword, parseTugas } from "./modules/naya/wa-instruct.js";
+import { answerText, discussionCommand, passesThrough, pickBrand, splitBrand, turnPrompt } from "./modules/naya/discussions.js";
 import { whatsappEmail } from "./modules/naya/accounts.js";
 import { NEXT_PATH } from "./modules/auth/login-links.js";
 
@@ -325,5 +326,40 @@ describe("the instructor hears back", () => {
     expect(review).toContain("https://naya.digdaya.co/#login=x");
     expect(creatorNoticeText("review", "Desain", [], null)).toBe('Naya: instruksi Anda "Desain" selesai dikerjakan AI dan menunggu review.');
     expect(creatorNoticeText("done", "Desain", [], null)).toContain("sudah disetujui");
+  });
+});
+
+describe("talking a TUGAS through", () => {
+  test("KIRIM, BATAL and LANJUT; known commands pass through", () => {
+    expect(discussionCommand(" kirim ")).toBe("send");
+    expect(discussionCommand("Batal.")).toBe("cancel");
+    expect(discussionCommand("LANJUT")).toBe("resume");
+    expect(discussionCommand("kirim ke klien besok")).toBeNull();
+    expect(passesThrough("STANDUP")).toBe(true);
+    expect(passesThrough("ubah standup")).toBe(true);
+    expect(passesThrough("MENU")).toBe(true);
+    expect(passesThrough("report today")).toBe(true);
+    expect(passesThrough("report penjualan bulan ini dibuat per minggu")).toBe(false);
+  });
+
+  test("a #Brand line inside a discussion", () => {
+    expect(splitBrand("ukuran 4:5\n#Klien Retail")).toEqual({ text: "ukuran 4:5", brand: "Klien Retail" });
+    expect(splitBrand("#tanpa")).toEqual({ text: "", brand: null });
+    const brands = [{ id: "b1", name: "Klien Retail", isDefault: false }];
+    expect(pickBrand(brands, "klien-retail")).toEqual({ brandId: "b1" });
+    expect(pickBrand(brands, undefined)).toEqual({});
+    expect(pickBrand(brands, "Lain").error).toContain("Brand yang ada: Klien Retail");
+  });
+
+  test("the brief shown is the one KIRIM sends; a long talk keeps its newest part", () => {
+    const text = answerText("Siap.", { title: "3 feed promo", body: "Diskon 30%" }, "Digdaya", true);
+    expect(text).toContain("*3 feed promo*\nBrand: Digdaya · PIC review: otomatis\n\nDiskon 30%");
+    expect(text).toContain("*KIRIM* untuk eksekusi");
+    expect(answerText("?", { title: "t", body: "b" }, null, false)).toContain("Masih ada yang bisa dilengkapi");
+    const long = Array.from({ length: 50 }, (_, i) => ({ role: "user" as const, text: `${i} ${"x".repeat(1000)}`, at: "" }));
+    const prompt = turnPrompt(long, null);
+    expect(prompt).toContain("[Orang] 49 ");
+    expect(prompt).not.toContain("[Orang] 0 ");
+    expect(prompt).toContain("<current_brief>belum ada</current_brief>");
   });
 });

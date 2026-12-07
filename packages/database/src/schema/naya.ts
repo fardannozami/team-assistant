@@ -313,3 +313,38 @@ export const nayaBrands = pgTable(
   },
   (t) => [uniqueIndex("naya_brands_workspace_name_idx").on(t.workspaceId, t.name)],
 );
+
+/**
+ * A TUGAS over WhatsApp, talked through with Naya (Claude Code on the host) before it becomes a card.
+ * open | sent (became a card) | cancelled | closed (timed out or a standup came; LANJUT reopens it).
+ * `turns` counts the person's messages, `briefTurn` the ones Naya has answered: more turns than
+ * that is a turn waiting for Naya.
+ */
+export const nayaDiscussions = pgTable(
+  "naya_discussions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("open"),
+    closedReason: text("closed_reason"),
+    brandId: uuid("brand_id").references(() => nayaBrands.id, { onDelete: "set null" }),
+    /** [{ role: "user" | "naya", text, at }] */
+    messages: jsonb("messages").notNull().default([]),
+    /** The brief as Naya last wrote it: { title, body }. */
+    brief: jsonb("brief"),
+    turns: integer("turns").notNull().default(0),
+    briefTurn: integer("brief_turn").notNull().default(0),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    claimedTurn: integer("claimed_turn"),
+    board: text("board"),
+    taskId: text("task_id"),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("naya_discussions_person").on(t.workspaceId, t.employeeId, t.status), index("naya_discussions_status").on(t.status)],
+);

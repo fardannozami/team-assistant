@@ -260,6 +260,13 @@
       "when": 1796636062515,
       "tag": "0036_naya_creator_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796639049438,
+      "tag": "0037_naya_discussions",
+      "breakpoints": true
     }
   ]
 }

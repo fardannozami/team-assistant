@@ -29,6 +29,11 @@ const CHECKOUT_COMMAND = /^check[\s-]?out(?:\s*:\s*|\s*$)/i;
 const EDIT_CHECKOUT_COMMAND = /^(?:ubah|edit|update|ganti|revisi)\s+check[\s-]?out\b[\s:,.-]*/i;
 const HELP_COMMAND = /^(?:bantuan|help|menu)$/i;
 
+/** A standup command (STANDUP, UBAH STANDUP, CHECKOUT, BANTUAN, ...), whatever else is going on. */
+export function isStandupCommand(text: string): boolean {
+  return [STANDUP_COMMAND, EDIT_COMMAND, CHECKOUT_COMMAND, EDIT_CHECKOUT_COMMAND, HELP_COMMAND].some((command) => command.test(text));
+}
+
 /**
  * Standup messages from employees. With an open checkout, any message is a
  * checkout answer; else, with an open morning session (after a prompt or

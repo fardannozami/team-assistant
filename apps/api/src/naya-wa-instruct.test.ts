@@ -1,6 +1,7 @@
 /**
- * Instructions over WhatsApp (TUGAS) and the notices back to whoever gave an instruction, against a
- * fake hermes-bridge and a fake WhatsApp socket. Needs a migrated, disposable database:
+ * Instructions over WhatsApp (TUGAS): talked through with Naya first (the host daemon's side is
+ * played here through the API), or sent straight away with TUGAS LANGSUNG; and the notices back to
+ * whoever gave an instruction. Against a fake hermes-bridge and a fake WhatsApp socket. Needs a migrated, disposable database:
  *
  *   TEST_DATABASE_URL=postgres://.../ta_test bun test src/naya-wa-instruct.test.ts
  */
@@ -11,6 +12,7 @@ if (url) process.env.DATABASE_URL = url;
 
 describe.skipIf(!url)("instructions over WhatsApp", () => {
   let db: any;
+  let app: typeof import("./index.js").app;
   let schema: typeof import("@repo/database");
   let server: ReturnType<typeof Bun.serve>;
   let workspaceId: string;
@@ -42,6 +44,7 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
 
     schema = await import("@repo/database");
     db = schema.createDbClient(url!);
+    app = (await import("./index.js")).app;
     for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     workspaceId = (await schema.createWorkspace(db, { name: "TUGAS test" })).id;
     const { bots } = await import("./modules/whatsapp/bot/state.js");
@@ -67,19 +70,19 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
   };
   const setStatus = (id: string, status: string) => { board.find((task) => task.id === id)!.status = status; };
 
-  test("a PM instructs Naya with TUGAS, in the default brand; an employee may not", async () => {
+  test("a PM instructs Naya with TUGAS LANGSUNG, in the default brand; an employee may not", async () => {
     const { tugasReply } = await import("./modules/naya/wa-instruct.js");
     await db.insert(schema.nayaBrands).values([{ workspaceId, name: "Digdaya", bible: { name: "Digdaya" }, isDefault: true }, { workspaceId, name: "Klien Retail", bible: { name: "Klien Retail" } }]);
 
     const employee = await member("6281400000001", "developer");
-    expect(await tugasReply(employee, "TUGAS Buat desain")).toBe("Instruksi ke Naya hanya untuk Owner, Admin, dan PM.");
+    expect(await tugasReply(employee, "TUGAS LANGSUNG Buat desain")).toBe("Instruksi ke Naya hanya untuk Owner, Admin, dan PM.");
     expect(instructed).toHaveLength(0);
 
     const pm = await member("6281400000002", "pm_sales");
     expect(await tugasReply(pm, "TUGAS")).toContain("Brand: Digdaya (default), Klien Retail");
-    expect(await tugasReply(pm, "TUGAS Riset\n#Tidak Ada")).toContain('Brand "Tidak Ada" tidak ditemukan');
+    expect(await tugasReply(pm, "TUGAS LANGSUNG Riset\n#Tidak Ada")).toContain('Brand "Tidak Ada" tidak ditemukan');
 
-    const reply = (await tugasReply(pm, "TUGAS Buat 3 desain feed promo\nWarna cerah"))!;
+    const reply = (await tugasReply(pm, "TUGAS LANGSUNG Buat 3 desain feed promo\nWarna cerah"))!;
     expect(reply).toContain("Instruksi diterima");
     expect(reply).toContain("Brand: Digdaya");
     expect(reply).toContain("https://naya.test/#login=ta_login_");
@@ -91,9 +94,9 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
     const [account] = await db.select({ userId: schema.employees.userId }).from(schema.employees).where(eq(schema.employees.id, pm.id));
     expect(await card("t_wa1")).toMatchObject({ createdBy: account.userId, picPool: "review", creatorNotice: null });
 
-    await tugasReply(pm, "TUGAS Riset kompetitor\n#klien-retail");
+    await tugasReply(pm, "TUGAS LANGSUNG Riset kompetitor\n#klien-retail");
     expect(String(instructed[1]!.body)).toContain("Brand: Klien Retail [brand:");
-    await tugasReply(pm, "TUGAS Catatan internal\n#tanpa");
+    await tugasReply(pm, "tugas langsung: Catatan internal\n#tanpa");
     expect(instructed[2]!.body).toBeUndefined();
   });
 
@@ -134,5 +137,103 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
     expect(await notifyCreators(workspaceId)).toEqual({ creatorNotices: 0 });
     expect((await card("t_wa2")).creatorNotice).toBe("off");
     expect((await card("t_dash")).creatorNotice).toBe("review");
+  });
+
+  describe("talked through with Naya first", () => {
+    const daemon = (path: string, init: RequestInit = {}) =>
+      app.request(`/naya/discussions${path}`, { ...init, headers: { "content-type": "application/json", "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": workspaceId } });
+    const next = async () => (await (await daemon("/next")).json()).discussion;
+    const answer = (id: string, body: unknown) => daemon(`/${id}/answer`, { method: "POST", body: JSON.stringify(body) });
+    const discussion = async (id: string) => {
+      const { eq } = await import("drizzle-orm");
+      return (await db.select().from(schema.nayaDiscussions).where(eq(schema.nayaDiscussions.id, id)))[0];
+    };
+    let pm: any;
+
+    test("TUGAS opens a discussion; Naya's answer carries the draft brief; KIRIM waits for the latest", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { tugasReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      [pm] = await db.select().from(schema.employees).where(eq(schema.employees.phone, "6281400000002"));
+      const before = instructed.length;
+
+      expect(await tugasReply(pm, "TUGAS Buat 3 desain feed promo\n#Klien Retail")).toContain("Naya sedang membaca tugas Anda (brand Klien Retail)");
+      expect(instructed).toHaveLength(before);
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("masih menyusun draft brief");
+
+      const turn = await next();
+      expect(turn).toMatchObject({ turn: 1 });
+      expect(turn.system).toContain("<brand_bible>");
+      expect(turn.system).toContain("BRAND BIBLE: Klien Retail");
+      expect(turn.prompt).toContain("[Orang] Buat 3 desain feed promo");
+      expect(turn.schema.required).toEqual(["reply", "brief", "ready"]);
+      expect(await next()).toBeNull();
+
+      // The person writes again while Naya is still thinking.
+      expect(await discussionMessageReply(pm, "Diskon 30%, ukuran 4:5")).toBe("");
+      expect((await answer(turn.id, { turn: 1, reply: "Promonya apa, dan ukurannya?", brief: { title: "3 feed promo", body: "Draf pertama" }, ready: false })).status).toBe(200);
+      expect(sent.at(-1)!.text).toContain("── Draft brief ──");
+      expect(sent.at(-1)!.text).toContain("*3 feed promo*");
+      expect(sent.at(-1)!.text).toContain("Brand: Klien Retail");
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("masih memperbarui brief");
+
+      const second = await next();
+      expect(second).toMatchObject({ id: turn.id, turn: 2 });
+      expect(second.prompt).toContain("[Naya] Promonya apa, dan ukurannya?");
+      expect(second.prompt).toContain("[Orang] Diskon 30%, ukuran 4:5");
+      expect(second.prompt).toContain('"title":"3 feed promo"');
+      // A late answer to a turn already given out again is ignored.
+      expect(await (await answer(turn.id, { turn: 1, reply: "x", brief: { title: "x", body: "x" } })).json()).toMatchObject({ ok: false });
+      await answer(turn.id, { turn: 2, reply: "Siap, briefnya lengkap. Balas KIRIM.", brief: { title: "3 desain feed promo akhir tahun", body: "Diskon 30%, ukuran 4:5." }, ready: true });
+
+      const sentReply = (await discussionMessageReply(pm, "kirim"))!;
+      expect(sentReply).toContain("Instruksi diterima");
+      expect(sentReply).toContain(encodeURIComponent(`/my-tasks/default/t_wa${instructed.length}`));
+      expect(instructed.at(-1)).toMatchObject({ title: "3 desain feed promo akhir tahun" });
+      expect(String(instructed.at(-1)!.body)).toMatch(/^Diskon 30%, ukuran 4:5\.\n\nBrand: Klien Retail \[brand:/);
+      expect(await discussion(turn.id)).toMatchObject({ status: "sent", taskId: `t_wa${instructed.length}` });
+      // Closed: messages go back to the usual handlers.
+      expect(await discussionMessageReply(pm, "halo")).toBeNull();
+    });
+
+    test("commands keep working, BATAL drops it, and a standup or 30 idle minutes close it until LANJUT", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { tugasReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      await tugasReply(pm, "TUGAS Riset harga kompetitor");
+      expect(await discussionMessageReply(pm, "STANDUP")).toBeNull();
+      expect(await discussionMessageReply(pm, "BATAL")).toContain("dibatalkan");
+      expect(await discussionMessageReply(pm, "LANJUT")).toContain("Tidak ada diskusi");
+
+      await tugasReply(pm, "TUGAS Riset harga kompetitor");
+      const turn = await next();
+      await answer(turn.id, { turn: 1, reply: "Kompetitor mana saja?", brief: { title: "Riset harga", body: "Bandingkan harga." }, ready: false });
+      // A standup prompt after the last message takes over.
+      const [session] = await db.insert(schema.standupSessions).values({ workspaceId, employeeId: pm.id, date: "2026-12-07" }).returning();
+      expect(await discussionMessageReply(pm, "jawaban standup saya")).toBeNull();
+      expect(await discussion(turn.id)).toMatchObject({ status: "closed", closedReason: "standup" });
+      await db.update(schema.standupSessions).set({ status: "completed" }).where(eq(schema.standupSessions.id, session.id));
+
+      const resumed = (await discussionMessageReply(pm, "LANJUT"))!;
+      expect(resumed).toContain("Diskusi dilanjutkan");
+      expect(resumed).toContain("*Riset harga*");
+      expect((await discussion(turn.id)).status).toBe("open");
+
+      await db.update(schema.nayaDiscussions).set({ lastActivityAt: new Date(Date.now() - 31 * 60_000) }).where(eq(schema.nayaDiscussions.id, turn.id));
+      expect(await discussionMessageReply(pm, "Tokopedia dan Shopee")).toBeNull();
+      expect(await discussion(turn.id)).toMatchObject({ status: "closed", closedReason: "idle" });
+    });
+
+    test("a failed answer tells the person; only the worker may take turns", async () => {
+      const { tugasReply } = await import("./modules/naya/wa-instruct.js");
+      await tugasReply(pm, "TUGAS Draf email follow-up");
+      const turn = await next();
+      await answer(turn.id, { turn: 1, error: "claude exited 1" });
+      expect(sent.at(-1)!.text).toContain("Naya gagal membalas");
+      expect(await next()).toBeNull();
+      const { sign } = await import("hono/jwt");
+      const { eq } = await import("drizzle-orm");
+      const [{ userId }] = await db.select({ userId: schema.employees.userId }).from(schema.employees).where(eq(schema.employees.id, pm.id));
+      const token = await sign({ sub: userId, role: "PM", workspaceId }, process.env.JWT_SECRET ?? "dev-secret-change-me");
+      expect((await app.request("/naya/discussions/next", { headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
+    });
   });
 });

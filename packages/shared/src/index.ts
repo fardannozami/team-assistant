@@ -554,6 +554,15 @@ export const nayaInstructionSchema = z.object({
 
 export type NayaInstruction = z.infer<typeof nayaInstructionSchema>;
 
+/** Naya's answer in a WhatsApp discussion (claude-worker/discuss.py), or why it could not answer. */
+export const nayaDiscussionAnswerSchema = z.object({
+  turn: z.number().int().min(1),
+  reply: z.string().trim().min(1).max(4000).optional(),
+  brief: z.object({ title: z.string().trim().min(1).max(500), body: z.string().max(20_000) }).optional(),
+  ready: z.boolean().optional(),
+  error: z.string().max(2000).optional(),
+});
+
 export const nayaReviewSchema = z.object({
   note: z.string().max(4000).optional(),
   board: z.string().max(64).optional(),

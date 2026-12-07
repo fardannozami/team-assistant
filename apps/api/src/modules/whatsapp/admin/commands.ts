@@ -47,7 +47,7 @@ export const MENU_TEXT = [
   "Dengan API key AI, cukup tulis biasa, mis. \"ganti nomor Budi jadi 0812...\", \"siapa saja anggota tim Design?\", \"liburkan standup tanggal 24\"",
   "CANCEL - batalkan langkah saat ini",
   "Standup pribadi: STANDUP, UBAH STANDUP (lihat BANTUAN)",
-  "Naya: TUGAS <judul> - kirim instruksi ke tim AI; NAYA - link masuk dashboard",
+  "Naya: TUGAS <judul> - diskusikan tugas dengan Naya lalu KIRIM; NAYA - link masuk dashboard",
 ].join("\n");
 
 /** Sent once when someone is given an admin role from the web dashboard. */

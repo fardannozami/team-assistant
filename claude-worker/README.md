@@ -77,3 +77,45 @@ File yang dibuat saat berjalan (tidak masuk git): `worker.log`, `.lock`, dan `wo
 (direktori kerja Claude yang sengaja kosong). Tugas yang masih `running` saat run baru
 mulai adalah klaim dari run yang mati (deploy, crash) dan dikembalikan ke antrean;
 `hermes kanban` dicoba ulang beberapa kali saat container Hermes sedang di-restart.
+
+## Diskusi TUGAS lewat WhatsApp (`discuss.py`)
+
+`TUGAS <judul>` di WhatsApp tidak langsung jadi kartu. Naya (Claude Code di host) mendiskusikannya
+dulu: menangkap maksudnya, bertanya paling banyak 3 hal, dan menyusun draft brief. Balasan `KIRIM`
+mengirim brief itu ke Kanban, `BATAL` membatalkannya, dan `TUGAS LANGSUNG <judul>` melewati diskusi.
+
+`discuss.py` berjalan terus (systemd, bukan cron). Ia long-poll `GET /naya/discussions/next` dengan
+token internal, jadi balasan mulai dikerjakan begitu orangnya menulis, tanpa menunggu menit
+berikutnya. System prompt, percakapan, dan skema JSON datang dari API; jawabannya dikirim balik ke
+`POST /naya/discussions/<id>/answer`, lalu API meneruskannya ke WhatsApp. Claude jalan tanpa tool.
+
+`/etc/systemd/system/naya-discuss.service`:
+
+```ini
+[Unit]
+Description=Naya TUGAS discussions (Claude Code)
+After=network-online.target docker.service
+
+[Service]
+WorkingDirectory=/root/team-assistant/claude-worker
+Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NAYA_API_URL=http://localhost:4000
+Environment=INTERNAL_API_TOKEN=…
+Environment=NAYA_WORKSPACE_ID=…
+ExecStart=/usr/bin/python3 discuss.py
+Restart=always
+RestartSec=5
+StandardOutput=append:/root/team-assistant/claude-worker/discuss.log
+StandardError=append:/root/team-assistant/claude-worker/discuss.log
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+systemctl daemon-reload && systemctl enable --now naya-discuss
+```
+
+Opsional: `NAYA_DISCUSS_MODEL` (default model Claude Code) dan `NAYA_DISCUSS_PARALLEL` (berapa orang
+dijawab bersamaan, default 2). Kalau layanan ini mati, pesan diskusi tidak dibalas; setelah 2 menit
+bot memberi tahu orangnya dan menyarankan `TUGAS LANGSUNG`.
