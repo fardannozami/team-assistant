@@ -88,9 +88,18 @@ Claude Code gets its own desk when `claude --version` works where the bridge run
   3. Set `CLAUDE_ACTIVITY_DIR=/var/lib/claude-activity` in `.env`, then run `docker compose -f docker-compose.prod.yml up -d hermes`. The folder is mounted read-only. The script writes it readable for others, so the container's user (uid 10000) can read it.
   The desk turns Working within a minute or two of a prompt, and its name is shown as the second "Coder" next to OpenCode.
 
-## Video Reels
+## Konten
 
-Owner and Admin get a **Video Reels** page. They write a topic, pick 15, 30 or 60 seconds, and add optional notes on style or audience. The job is queued in `naya_videos`, at most 5 per workspace. [`video-worker/`](../video-worker/README.md) runs on the host next to `claude-worker` and claims jobs one at a time with the internal token. Claude Code then makes the reel with the HyperFrames skills: an Indonesian script, a TTS voiceover, synced captions, and a 9:16 render. The worker uploads the MP4 to the API, which keeps it in its data volume (`NAYA_VIDEO_DIR`, default `apps/api/data/videos`). The page plays it, offers the download, and shows a caption ready to paste. Other roles do not see the page, and the API refuses them too (`NAYA_VIEWS.videos`). Owner/Admin choose who voices the reels on the same page, along with a female or male voice:
+Owner and Admin get a **Konten** page (`#/content`; the old `#/video` address opens it too). It makes three kinds of content from a topic and optional notes on style or audience, all through the same queue in `naya_videos` (column `kind`), at most 5 jobs per workspace:
+- **Blog**: an Indonesian article of 600–1200 words in Markdown (`body`), a summary for the meta description (`caption`), and a 1200×630 cover image. The page renders the article and offers the Markdown to copy or download as `.md`. A blog is not posted anywhere.
+- **Post sosmed**: a 1080×1350 (4:5) feed image with its caption (`caption`) and 5–10 hashtags (`hashtags`), ready to copy or to post to Instagram and the Facebook Page.
+- **Reels**: the 9:16 video described below.
+
+For a blog or a post, Claude designs the image as one HTML file (invented visuals only: typography, shapes, SVG) and renders it with headless Chromium to `final.png`. The worker checks its size with `ffprobe` and converts it to JPEG, the only image format Instagram posts. The API checks that an upload is the kind's file (an MP4 for a reel, a JPEG otherwise) and keeps it next to the reels as `<id>.jpg`. A blog or a post takes 2–10 minutes; the worker gives it 20 at most.
+
+### Reels
+
+For a reel, Owner/Admin also pick 15, 30 or 60 seconds. [`video-worker/`](../video-worker/README.md) runs on the host next to `claude-worker` and claims jobs one at a time with the internal token. Claude Code then makes the reel with the HyperFrames skills: an Indonesian script, a TTS voiceover, synced captions, and a 9:16 render. The worker uploads the MP4 to the API, which keeps it in its data volume (`NAYA_VIDEO_DIR`, default `apps/api/data/videos`). The page plays it, offers the download, and shows a caption ready to paste. Other roles do not see the page, and the API refuses them too (`NAYA_VIEWS.videos`). Owner/Admin choose who voices the reels on the same page, along with a female or male voice:
 - **Edge TTS** (the default): Microsoft Edge's online neural voices (Gadis, Ardi). It is free and needs no key, but the service is unofficial and may change.
 - **Gemini TTS** (Kore, Puck): more natural than Edge. It uses the workspace's Gemini key from the dashboard's AI settings, so it needs no key of its own and shares that key's free quota. On the free tier Google uses the data. Gemini gives no word timings, so `tts.py` spreads the words over the speech by length for the captions.
 - **Google Cloud TTS** (WaveNet): it has a monthly free quota, and the Google Cloud account needs billing enabled.
@@ -101,20 +110,21 @@ The last three use the workspace's own API key. It is stored encrypted in `naya_
 
 ### Posting to Instagram and Facebook
 
-A finished reel can go straight to Instagram Reels and to a Facebook Page's Reels, with its caption. Each platform has its own card on the Video Reels page, its own *Posting otomatis* switch, and its own status on each reel (*Memposting*, *Di Instagram*/*Di Facebook* with a link, or *Gagal* with the reason and a retry button). Posting runs in the API, one platform independent of the other (`instagram_*` and `facebook_*` columns on `naya_videos`).
+A finished reel can go straight to Instagram Reels and to a Facebook Page's Reels, with its caption. A finished post goes to the Instagram feed and to the Page as a photo, with its caption and hashtags. Each platform has its own card on the Konten page (shown for posts and reels), its own *Posting otomatis* switch, and its own status on each reel or post (*Memposting*, *Di Instagram*/*Di Facebook* with a link, or *Gagal* with the reason and a retry button). Posting runs in the API, one platform independent of the other (`instagram_*` and `facebook_*` columns on `naya_videos`).
 
 **Instagram** goes through the Instagram API with Instagram Login:
 - **Connect:** Owner/Admin paste a long-lived Instagram User access token (from a Meta app with `instagram_business_content_publish`, for a Business or Creator account) in the *Instagram* card. The API checks it with Meta (`/me`), keeps the account id and username, and stores the token encrypted in `naya_video_settings`. Only its last 4 characters are shown.
-- **Auto-post:** with *Posting otomatis* on, the API starts posting as soon as the worker reports a reel done. Without it, each finished reel has a *Posting ke Instagram* button.
-- **How:** Meta fetches the MP4 itself, from `<API_PUBLIC_URL>/naya/videos/<id>/public`, a link signed with HMAC that lasts 2 hours. The API creates a Reels container, waits up to 15 minutes while Meta processes it, publishes it, and keeps the post's link (`instagram_status`, `instagram_permalink` on `naya_videos`). Without `API_PUBLIC_URL` (https), posting is off and the page says so.
+- **Auto-post:** with *Posting otomatis* on, the API starts posting as soon as the worker reports a reel done. Posts are never posted automatically. Without it, each finished reel or post has a *Posting ke Instagram* button.
+- **How:** Meta fetches the MP4 or JPEG itself, from `<API_PUBLIC_URL>/naya/videos/<id>/public`, a link signed with HMAC that lasts 2 hours. The API creates a container (Reels for a reel, `image_url` for a post), waits up to 15 minutes while Meta processes it, publishes it, and keeps the post's link (`instagram_status`, `instagram_permalink` on `naya_videos`). Without `API_PUBLIC_URL` (https), posting is off and the page says so.
 - **Token:** long-lived tokens last 60 days. Posting refreshes the token when it is more than a day old, so an account that posts at least every two months stays connected. Otherwise, paste a new token.
 
 **Facebook** goes through the Reels Publishing API (`graph.facebook.com`):
 - **Connect:** Owner/Admin paste a **Page** access token with `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`. The API checks it with Meta (`/me?fields=id,name,category`), refuses a personal user token, keeps the Page's id and name, and stores the token encrypted. A Page token taken from a long-lived user token does not expire.
 - **How:** the API opens an upload session (`/<page>/video_reels`, `upload_phase=start`), uploads the MP4 itself to `rupload.facebook.com`, publishes it with the caption (`upload_phase=finish`, `video_state=PUBLISHED`), and waits up to 15 minutes until Facebook reports it published. It needs no `API_PUBLIC_URL`.
+- **Posts:** the API uploads the JPEG to `/<page>/photos` with the caption and hashtags as the message, and keeps the post's link.
 - **Limits:** Reels must be 3–90 seconds (ours are 15–60), and a Page can publish 30 reels through the API per 24 hours.
 
-**Failures** (both): the reel shows why and a retry button. A post cut off by an API restart is marked failed after 30 minutes. Meta may still have published it, so check Instagram or the Page before you post again. A reel cannot be deleted while it is being posted.
+**Failures** (both): the reel or post shows why and a retry button. A post cut off by an API restart is marked failed after 30 minutes. Meta may still have published it, so check Instagram or the Page before you post again. Content cannot be deleted while it is being posted.
 
 ## The team in the office
 

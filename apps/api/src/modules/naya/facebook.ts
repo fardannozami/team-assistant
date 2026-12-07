@@ -1,5 +1,6 @@
-// Facebook Page Reels publishing (Graph API, Reels Publishing API). Unlike Instagram, Facebook takes
-// the MP4 as an upload from the API itself, so it needs no public address. A Page access token with
+// Facebook Page publishing (Graph API): reels through the Reels Publishing API, image posts through
+// /<page>/photos. Unlike Instagram, Facebook takes the file as an upload from the API itself, so it
+// needs no public address. A Page access token with
 // pages_show_list, pages_read_engagement and pages_manage_posts is required.
 
 const GRAPH = "https://graph.facebook.com";
@@ -93,4 +94,22 @@ export async function publishPageReel(input: { pageId: string; token: string; fi
     .catch(() => null);
   const permalink = link ? (link.startsWith("http") ? link : `https://www.facebook.com${link}`) : `https://www.facebook.com/reel/${session.video_id}`;
   return { mediaId: session.video_id, permalink };
+}
+
+/** Posts an image to the Page's feed with its caption (`/<page>/photos`, the file uploaded from here). */
+export async function publishPagePhoto(input: { pageId: string; token: string; file: Blob; caption: string }): Promise<{ mediaId: string; permalink: string | null }> {
+  const form = new FormData();
+  form.set("source", input.file, "post.jpg");
+  form.set("message", input.caption);
+  form.set("published", "true");
+  form.set("access_token", input.token);
+  let response: Response;
+  try {
+    response = await fetch(`${GRAPH}/${VERSION}/${input.pageId}/photos`, { method: "POST", body: form, signal: AbortSignal.timeout(5 * 60_000) });
+  } catch {
+    throw new FacebookError("Upload gambar ke Facebook terputus. Coba lagi nanti.");
+  }
+  const data = (await response.json().catch(() => ({}))) as { id?: string; post_id?: string } & GraphError;
+  if (!response.ok || data.error || !data.id) throw graphError(data.error, response.status);
+  return { mediaId: data.post_id ?? data.id, permalink: `https://www.facebook.com/${data.post_id ?? data.id}` };
 }

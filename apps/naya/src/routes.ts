@@ -1,4 +1,4 @@
-export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Video', 'Settings'] as const
+export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Settings'] as const
 export type Page = typeof navigation[number]
 
 /** The page shown when the address names no page (or an unknown one). */
@@ -10,12 +10,12 @@ const LABELS: Record<Page, string> = {
   'My Tasks': 'Tugas Saya',
   Agents: 'Agent',
   'Task Board': 'Papan Tugas',
-  Video: 'Video Reels',
+  Content: 'Konten',
   Settings: 'Pengaturan',
 }
 
-/** Pages only some roles see: Agent and Video Reels. */
-const VIEW_OF: Partial<Record<Page, 'agents' | 'videos'>> = { Agents: 'agents', Video: 'videos' }
+/** Pages only some roles see: Agent and Konten. */
+const VIEW_OF: Partial<Record<Page, 'agents' | 'videos'>> = { Agents: 'agents', Content: 'videos' }
 
 /** Whether a person with these views may open the page (everyone sees the others). */
 export function canOpen(page: Page, see: { agents: boolean; videos: boolean } | undefined): boolean {
@@ -36,6 +36,8 @@ export function pageFromHash(hash: string): Page {
   // The Dashboard's statistics now live in the Office HUD and panel.
   // Pemakaian and Kalender are no longer pages; their panels stay in the Office.
   if (slug === 'dashboard') return 'Office'
+  // Video Reels became Konten (blog, post sosmed and reels).
+  if (slug === 'video') return 'Content'
   return navigation.find((page) => pageSlug(page) === slug) ?? HOME
 }
 

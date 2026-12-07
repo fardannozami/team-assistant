@@ -154,23 +154,27 @@ export const nayaLearnedRules = pgTable("naya_learned_rules", {
 });
 
 /**
- * Reels made by video-worker (Claude Code + HyperFrames on the host) from a topic. Owner/Admin
- * queue them in Naya; the worker claims one at a time and uploads the MP4 to the API's data folder.
+ * Content made by video-worker (Claude Code on the host) from a topic, on Naya's Konten page: reels
+ * (HyperFrames, an MP4), blog articles and social posts (a designed image rendered to JPEG).
+ * Owner/Admin queue them; the worker claims one at a time and uploads the file to the API's data folder.
  */
 export const nayaVideos = pgTable(
   "naya_videos",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     workspaceId: workspaceRef(),
+    kind: text("kind").notNull().default("reel"), // blog | post | reel
     topic: text("topic").notNull(),
-    durationSec: integer("duration_sec").notNull(),
+    durationSec: integer("duration_sec").notNull(), // 0 for a blog or a post
     notes: text("notes"),
     voiceover: boolean("voiceover").default(true).notNull(), // false: kinetic text only, no audio
     status: text("status").notNull().default("queued"), // queued | running | done | failed
     title: text("title"),
-    caption: text("caption"), // ready to paste into Instagram/TikTok, hashtags included
+    caption: text("caption"), // a reel's caption with hashtags, a post's caption, or a blog's summary
+    body: text("body"), // a blog's article, in Markdown
+    hashtags: text("hashtags"), // a post's hashtags, e.g. "#umkm #ai"
     error: text("error"),
-    fileBytes: integer("file_bytes"), // set once the MP4 is stored
+    fileBytes: integer("file_bytes"), // set once the MP4 (reel) or JPEG (blog, post) is stored
     /** Posting to Instagram Reels: null (not posted) | publishing | published | failed. */
     instagramStatus: text("instagram_status"),
     instagramMediaId: text("instagram_media_id"),

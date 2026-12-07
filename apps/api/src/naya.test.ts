@@ -3,8 +3,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
-import { apiPublicUrl, InstagramError, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
-import { FacebookError, facebookPage, publishPageReel } from "./modules/naya/facebook.js";
+import { apiPublicUrl, InstagramError, publishImage, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
+import { FacebookError, facebookPage, publishPagePhoto, publishPageReel } from "./modules/naya/facebook.js";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
 import { handleRpc, type McpTool } from "./modules/mcp/protocol.js";
 import { READ_TOOLS } from "./modules/mcp/tools.js";
@@ -48,11 +48,15 @@ describe("video reels", () => {
   });
 
   test("a topic is required; length is 15, 30 or 60 seconds (30 by default); voiceover unless turned off", () => {
-    expect(nayaVideoSchema.parse({ topic: "  Tips hemat listrik  " })).toEqual({ topic: "Tips hemat listrik", durationSec: 30, voiceover: true });
+    expect(nayaVideoSchema.parse({ topic: "  Tips hemat listrik  " })).toEqual({ kind: "reel", topic: "Tips hemat listrik", durationSec: 30, voiceover: true });
     expect(nayaVideoSchema.parse({ topic: "Tips hemat listrik", voiceover: false }).voiceover).toBe(false);
     expect(nayaVideoSchema.safeParse({ topic: "ab" }).success).toBe(false);
     expect(nayaVideoSchema.safeParse({ topic: "Tips hemat listrik", durationSec: 45 }).success).toBe(false);
     expect(nayaVideoSchema.parse({ topic: "Tips", durationSec: 60, notes: "untuk ibu rumah tangga" }).durationSec).toBe(60);
+    // Konten: a blog article or a social post comes from the same queue.
+    expect(nayaVideoSchema.parse({ kind: "blog", topic: "Cara memilih CRM" }).kind).toBe("blog");
+    expect(nayaVideoSchema.parse({ kind: "post", topic: "Promo akhir tahun" }).kind).toBe("post");
+    expect(nayaVideoSchema.safeParse({ kind: "podcast", topic: "Promo akhir tahun" }).success).toBe(false);
   });
 
   test("a HeyGen key is one trimmed token of a sensible length", () => {
@@ -113,6 +117,45 @@ describe("video reels", () => {
       expect([create.get("media_type"), create.get("video_url"), create.get("caption")]).toEqual(["REELS", "https://api.example.com/v.mp4", "Halo #umkm"]);
       expect(new URLSearchParams(calls[3]!.body).get("creation_id")).toBe("container-1");
       expect(calls.filter((call) => call.method === "POST").every((call) => !call.url.includes("IGAAsecret"))).toBe(true);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("an image post goes to Instagram as an image_url container with its caption, not as a reel", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, body: init?.body ? String(init.body) : "" });
+      const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+      if (url.includes("/1/media_publish")) return json({ id: "m-2" });
+      if (url.includes("/1/media")) return json({ id: "c-2" });
+      if (url.includes("/c-2")) return json({ status_code: "FINISHED" });
+      return json({ permalink: "https://www.instagram.com/p/xyz/" });
+    }) as typeof fetch;
+    try {
+      expect(await publishImage({ userId: "1", token: "t", imageUrl: "https://api.example.com/p.jpg", caption: "Promo\n\n#umkm" }, async () => {})).toEqual({ mediaId: "m-2", permalink: "https://www.instagram.com/p/xyz/" });
+      const create = new URLSearchParams(calls[0]!.body);
+      expect([create.get("image_url"), create.get("caption"), create.get("media_type")]).toEqual(["https://api.example.com/p.jpg", "Promo\n\n#umkm", null]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("an image post goes to the Facebook Page as an uploaded photo with its caption", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), body: init?.body });
+      return new Response(JSON.stringify({ id: "photo-1", post_id: "555_9" }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const file = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
+      expect(await publishPagePhoto({ pageId: "555", token: "EAApage", file, caption: "Promo #umkm" })).toEqual({ mediaId: "555_9", permalink: "https://www.facebook.com/555_9" });
+      expect(calls[0]!.url).toBe("https://graph.facebook.com/v24.0/555/photos");
+      const form = calls[0]!.body as FormData;
+      expect([form.get("message"), form.get("published"), form.get("source") instanceof Blob]).toEqual(["Promo #umkm", "true", true]);
     } finally {
       globalThis.fetch = original;
     }
@@ -195,6 +238,8 @@ describe("video reels", () => {
   test("the worker reports done with a caption, or failed with an error", () => {
     expect(nayaVideoFinishSchema.parse({ status: "done", title: "Hemat", caption: "#hemat" })).toMatchObject({ status: "done" });
     expect(nayaVideoFinishSchema.safeParse({ status: "failed" }).success).toBe(false);
+    expect(nayaVideoFinishSchema.parse({ status: "done", title: "CRM", caption: "Ringkas", body: "## Kenapa CRM\n\nKarena…" })).toMatchObject({ body: "## Kenapa CRM\n\nKarena…" });
+    expect(nayaVideoFinishSchema.parse({ status: "done", caption: "Promo", hashtags: "#umkm #promo" })).toMatchObject({ hashtags: "#umkm #promo" });
     expect(nayaVideoFinishSchema.safeParse({ status: "running" }).success).toBe(false);
   });
 });

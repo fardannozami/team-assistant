@@ -5,8 +5,8 @@ const AUTO_FIELD: Record<Platform, string> = { instagram: 'instagramAutoPost', f
 const TOKEN_FIELD: Record<Platform, string> = { instagram: 'instagramAccessToken', facebook: 'facebookPageToken' }
 
 /**
- * Where finished reels are posted (Instagram or a Facebook Page): an access token, which the API
- * checks with Meta and stores encrypted, and whether every finished reel is posted right away.
+ * Where finished posts and reels are posted (Instagram or a Facebook Page): an access token, which the
+ * API checks with Meta and stores encrypted, and whether every finished reel is posted right away.
  */
 export function PostingSettings({ platform, current, onSaved }: { platform: Platform; current?: VideoSettings; onSaved: (settings: VideoSettings) => void }) {
   const [editing, setEditing] = useState(false)
@@ -47,7 +47,7 @@ export function PostingSettings({ platform, current, onSaved }: { platform: Plat
       <div><p className="eyebrow">PENGATURAN · POSTING</p><h2 id={`${platform}-title`}>{info.name}</h2></div>
       <span className={`badge ${state.connected ? 'good' : 'unknown'}`}>{state.connected ? account : 'Belum terhubung'}</span>
     </div>
-    {!state.available && <p className="form-error">Server belum mengatur <code>API_PUBLIC_URL</code>, jadi {info.name} tidak bisa mengambil videonya. Minta admin server mengisinya.</p>}
+    {!state.available && <p className="form-error">Server belum mengatur <code>API_PUBLIC_URL</code>, jadi {info.name} tidak bisa mengambil gambar atau videonya. Minta admin server mengisinya.</p>}
     <p className="muted">{info.about} <a href={info.docs} target="_blank" rel="noopener">Cara membuat token</a>. Token disimpan terenkripsi.</p>
     {editing || !state.connected
       ? <form className="instruction-form" onSubmit={connect}>
@@ -56,7 +56,7 @@ export function PostingSettings({ platform, current, onSaved }: { platform: Plat
         <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || token.trim().length < 20}>{busy ? 'Memeriksa…' : 'Hubungkan'}</button>{state.connected && <button type="button" className="secondary-button" onClick={() => { setEditing(false); setToken('') }}>Batal</button>}</div>
       </form>
       : <>
-        <label className="check-label"><input type="checkbox" checked={state.autoPost} disabled={busy || !state.available} onChange={(event) => toggleAutoPost(event.target.checked)}/> Posting otomatis ke {info.name} setiap video selesai, dengan caption-nya</label>
+        <label className="check-label"><input type="checkbox" checked={state.autoPost} disabled={busy || !state.available} onChange={(event) => toggleAutoPost(event.target.checked)}/> Posting otomatis ke {info.name} setiap video Reels selesai, dengan caption-nya (post sosmed diposting lewat tombolnya)</label>
         <div className="review-actions"><span className="muted">Token ····{state.hint}</span><button type="button" className="secondary-button" onClick={() => { setEditing(true); setMessage(undefined) }}>Ganti token</button><button type="button" className="secondary-button bad" disabled={busy} onClick={disconnect}>Putuskan</button></div>
       </>}
     {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}

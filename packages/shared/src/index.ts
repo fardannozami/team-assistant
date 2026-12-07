@@ -452,6 +452,13 @@ export function nayaGroupOf(pic: string | null | undefined): NayaGroup | null {
 export const NAYA_NEXT_STEPS = ["design", "development", "none"] as const;
 export type NayaNext = (typeof NAYA_NEXT_STEPS)[number];
 
+/**
+ * What the Konten page makes: a blog article (text + a cover image), a social post (an image, its
+ * caption and hashtags) or a reel (a 9:16 video).
+ */
+export const NAYA_CONTENT_KINDS = ["blog", "post", "reel"] as const;
+export type NayaContentKind = (typeof NAYA_CONTENT_KINDS)[number];
+
 /** Lengths a reel can be, in seconds. */
 export const NAYA_VIDEO_DURATIONS = [15, 30, 60] as const;
 export const NAYA_VIDEO_STATUSES = ["queued", "running", "done", "failed"] as const;
@@ -462,10 +469,12 @@ export type NayaSocialPlatform = (typeof NAYA_SOCIAL_PLATFORMS)[number];
 export const NAYA_POST_STATUSES = ["publishing", "published", "failed"] as const;
 
 /**
- * A reel for Claude Code to make: topic, length, optional notes on style or audience, and whether it
- * gets an Indonesian voiceover (needs the workspace's HeyGen key) or only kinetic text.
+ * Content for Claude Code to make: its kind, topic and optional notes on style or audience. A reel
+ * also has a length and whether it gets an Indonesian voiceover or only kinetic text; a blog or a
+ * post ignores both.
  */
 export const nayaVideoSchema = z.object({
+  kind: z.enum(NAYA_CONTENT_KINDS).default("reel"),
   topic: z.string().trim().min(3, "Topik minimal 3 karakter").max(500),
   durationSec: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30),
   notes: z.string().trim().max(1000).optional(),
@@ -501,12 +510,17 @@ export const nayaVideoSettingsSchema = z
   })
   .refine((settings) => Object.values(settings).some((value) => value !== undefined), "Tidak ada yang diubah.");
 
-/** What the video worker reports when a job ends. */
+/**
+ * What the worker reports when a job ends. `caption`: a reel's caption (hashtags included), a post's
+ * caption, or a blog's short summary. `body`: a blog's article in Markdown. `hashtags`: a post's.
+ */
 export const nayaVideoFinishSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("done"),
     title: z.string().trim().max(200).optional(),
     caption: z.string().trim().max(2200).optional(),
+    body: z.string().trim().max(30000).optional(),
+    hashtags: z.string().trim().max(500).optional(),
   }),
   z.object({ status: z.literal("failed"), error: z.string().max(2000) }),
 ]);

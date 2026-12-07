@@ -1,8 +1,17 @@
 # video-worker
 
-Claude Code + [HyperFrames](https://hyperframes.dev) sebagai pembuat **Video Reels** di Naya.
-Owner/Admin menulis topik di halaman *Video Reels*; topik masuk antrean (`naya_videos`). Skrip ini
-(cron tiap menit, dengan lock) mengambil satu job dari API daily, lalu Claude Code:
+Claude Code sebagai pembuat **Konten** di Naya: artikel blog, post media sosial, dan Video Reels
+(dengan [HyperFrames](https://hyperframes.dev)). Owner/Admin menulis topik di halaman *Konten* dan
+memilih jenisnya; topik masuk antrean (`naya_videos`, kolom `kind`). Skrip ini (cron tiap menit,
+dengan lock) mengambil satu job dari API daily.
+
+**Blog** dan **Post sosmed**: Claude Code menulis artikel Markdown (blog, 600–1200 kata, plus
+ringkasan) atau caption dan hashtag (post), lalu mendesain gambarnya sebagai satu file HTML dan
+merendernya dengan Chromium headless ke `final.png`: 1200×630 untuk sampul blog, 1080×1350 (4:5)
+untuk post. Worker memeriksa ukurannya dengan `ffprobe`, mengubahnya ke JPEG dengan `ffmpeg`
+(Instagram hanya menerima JPEG), lalu mengunggahnya. Batas waktunya 20 menit.
+
+**Reels**: Claude Code:
 
 1. menulis naskah berbahasa Indonesia dengan hook, satu ide per adegan, dan CTA,
 2. membuat voiceover TTS bahasa Indonesia dan caption tersinkron, atau teks kinetik saja untuk
@@ -40,7 +49,9 @@ jadi anggap Claude punya akses shell sebagai user yang menjalankan cron. Karena 
 Prasyarat di host (bukan di container):
 
 1. **Claude Code** sudah login untuk user cron (`/root/.local/bin/claude`), sama seperti claude-worker.
-2. **Node.js 22+**, **ffmpeg/ffprobe**, dan **Chromium** untuk render:
+2. **Node.js 22+**, **ffmpeg/ffprobe**, dan **Chromium** untuk render. Gambar blog dan post dirender
+   dengan perintah `chromium`, `chromium-browser`, atau `google-chrome` (salah satu harus ada di `PATH`,
+   atau Claude memakai Chrome yang dipasang HyperFrames lewat `node`):
    ```sh
    apt install -y ffmpeg
    npx hyperframes doctor      # memeriksa Node, ffmpeg dan browser; ikuti sarannya bila ada yang kurang
@@ -49,7 +60,7 @@ Prasyarat di host (bukan di container):
    ```sh
    npx hyperframes skills      # memasang skill hyperframes, media-use, dst. ke ~/.claude/skills
    ```
-4. **TTS.** Penyedia suara dipilih Owner/Admin di Naya › Video Reels › Suara, beserta suara
+4. **TTS** (Reels saja). Penyedia suara dipilih Owner/Admin di Naya › Konten › Reels › Suara, beserta suara
    perempuan atau laki-laki.
    - **Edge TTS** (default, gratis, tanpa key) butuh paket Python `edge-tts`. Ubuntu tidak
      mengizinkan `pip` global, jadi pasang di venv di folder ini. `tts.py` otomatis memakainya:

@@ -4,15 +4,22 @@ import { describeFailure } from '../../request-state.ts'
 type VideoStatus = 'queued' | 'running' | 'done' | 'failed'
 type PostStatus = 'publishing' | 'published' | 'failed'
 export type Platform = 'instagram' | 'facebook'
+export type ContentKind = 'blog' | 'post' | 'reel'
 export interface Video {
   id: string
+  kind: ContentKind
   topic: string
   durationSec: number
   notes: string | null
   voiceover: boolean
   status: VideoStatus
   title: string | null
+  /** A reel's caption (hashtags included), a post's caption, or a blog's summary. */
   caption: string | null
+  /** A blog's article in Markdown. */
+  body: string | null
+  /** A post's hashtags. */
+  hashtags: string | null
   error: string | null
   fileBytes: number | null
   createdAt: string
@@ -27,6 +34,13 @@ export interface Video {
   facebookPermalink: string | null
   facebookError: string | null
   facebookPostedAt: string | null
+}
+
+/** What the Konten page makes; `file` is what the worker uploads. */
+export const KINDS: Record<ContentKind, { label: string; tab: string; about: string; placeholder: string; file: { ext: string; label: string }; running: string; submit: string }> = {
+  blog: { label: 'Blog', tab: '📝 Blog', about: 'Artikel bahasa Indonesia 600–1200 kata dalam Markdown, dengan gambar sampul 1200×630.', placeholder: 'mis. Cara UMKM memilih aplikasi kasir yang tepat', file: { ext: 'jpg', label: 'gambar sampul' }, running: 'Claude Code sedang menulis artikel dan mendesain gambar sampul', submit: 'Buat artikel' },
+  post: { label: 'Post sosmed', tab: '🖼️ Post sosmed', about: 'Gambar feed 1080×1350 (4:5) dengan caption dan hashtag, siap diposting ke Instagram dan Facebook.', placeholder: 'mis. Promo akhir tahun: diskon 20% paket website', file: { ext: 'jpg', label: 'gambar' }, running: 'Claude Code sedang menulis caption dan mendesain gambar', submit: 'Buat post' },
+  reel: { label: 'Reels', tab: '🎬 Reels', about: 'Video 9:16 dengan naskah, voiceover bahasa Indonesia (atau teks kinetik tanpa suara), dan caption.', placeholder: 'mis. 3 cara UMKM memakai AI untuk balas chat pelanggan', file: { ext: 'mp4', label: 'video' }, running: 'Claude Code sedang menulis naskah dan merender', submit: 'Buat video' },
 }
 
 export const DURATIONS = [15, 30, 60] as const
@@ -57,14 +71,14 @@ export const PLATFORMS: Record<Platform, { name: string; tokenLabel: string; abo
     tokenLabel: 'Access token Instagram',
     about: 'Butuh akun Instagram profesional (Bisnis atau Kreator) dan access token jangka panjang dari aplikasi Meta dengan izin instagram_business_content_publish. Token diperpanjang otomatis setiap kali memposting.',
     docs: `${DOCS}/instagram-platform/instagram-api-with-instagram-login/get-started`,
-    wait: 'Instagram sedang mengambil dan memproses video. Biasanya 1–5 menit.',
+    wait: 'Instagram sedang mengambil dan memproses konten. Biasanya 1–5 menit.',
   },
   facebook: {
     name: 'Facebook',
     tokenLabel: 'Page access token',
-    about: 'Reels diposting ke Page Facebook. Butuh Page access token (bukan token akun pribadi) dari aplikasi Meta dengan izin pages_show_list, pages_read_engagement dan pages_manage_posts. Page token dari user token jangka panjang tidak kedaluwarsa.',
+    about: 'Post dan Reels diposting ke Page Facebook. Butuh Page access token (bukan token akun pribadi) dari aplikasi Meta dengan izin pages_show_list, pages_read_engagement dan pages_manage_posts. Page token dari user token jangka panjang tidak kedaluwarsa.',
     docs: `${DOCS}/video-api/guides/reels-publishing`,
-    wait: 'Video sedang diunggah dan diproses Facebook. Biasanya 1–5 menit.',
+    wait: 'Konten sedang diunggah dan diproses Facebook. Biasanya 1–5 menit.',
   },
 }
 

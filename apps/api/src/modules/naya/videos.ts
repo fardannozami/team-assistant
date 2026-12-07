@@ -1,7 +1,7 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
-import { NAYA_SOCIAL_PLATFORMS, NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaSocialPlatform, type NayaVoiceProvider } from "@repo/shared";
+import { NAYA_SOCIAL_PLATFORMS, type NayaContentKind, NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaSocialPlatform, type NayaVoiceProvider } from "@repo/shared";
 import { createDbClient, nayaVideos, nayaVideoSettings, users, workspaceAiSettings } from "@repo/database";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
@@ -9,11 +9,12 @@ import { decryptSecret, encryptSecret } from "../../lib/secrets.js";
 import { parseWith } from "../../lib/validate.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
-import { apiPublicUrl, instagramAccount, InstagramError, publishReel, refreshInstagramToken, signedVideoUrl, validVideoSignature } from "./instagram.js";
-import { FacebookError, facebookPage, publishPageReel } from "./facebook.js";
+import { apiPublicUrl, instagramAccount, InstagramError, publishImage, publishReel, refreshInstagramToken, signedVideoUrl, validVideoSignature } from "./instagram.js";
+import { FacebookError, facebookPage, publishPagePhoto, publishPageReel } from "./facebook.js";
 
-// Video Reels: Owner/Admin queue a topic; video-worker (Claude Code + HyperFrames on the host, see
-// video-worker/README.md) claims jobs with the internal token, renders, and uploads the MP4 here.
+// Konten: Owner/Admin queue a topic for a blog article, a social post or a reel; video-worker (Claude
+// Code on the host, see video-worker/README.md) claims jobs with the internal token, makes them, and
+// uploads the file here: an MP4 for a reel, a JPEG for a blog's cover or a post's image.
 
 const db = createDbClient(
   process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant",
@@ -22,7 +23,7 @@ const db = createDbClient(
 /** Inside the API's data volume in production (/app/apps/api/data). */
 const VIDEO_DIR = resolve(process.env.NAYA_VIDEO_DIR ?? "./data/videos");
 const MAX_BYTES = 100 * 1024 * 1024;
-/** Queued + running per workspace: each reel is minutes of Claude, TTS and rendering. */
+/** Queued + running per workspace: each job is minutes of Claude (and, for a reel, TTS and rendering). */
 const MAX_PENDING = 5;
 /** A job running longer than this was left by a worker that died (the worker gives up at 45 min). */
 const STALE_RUN_MS = 90 * 60_000;
@@ -44,7 +45,19 @@ const internalOnly = async (c: Context, next: () => Promise<void>) => {
 };
 const worker = [requireInternalOrRole(), internalOnly] as const;
 
-const filePath = (id: string) => join(VIDEO_DIR, `${id}.mp4`);
+/** A reel is an MP4; a blog's cover and a post's image are a JPEG (the only image Instagram takes). */
+const FILE_OF: Record<NayaContentKind, { ext: string; type: string; name: string; label: string }> = {
+  reel: { ext: "mp4", type: "video/mp4", name: "reel", label: "Reel" },
+  blog: { ext: "jpg", type: "image/jpeg", name: "blog", label: "Blog" },
+  post: { ext: "jpg", type: "image/jpeg", name: "post", label: "Post" },
+};
+const fileOf = (kind: string) => FILE_OF[kind as NayaContentKind] ?? FILE_OF.reel;
+const filePath = (id: string, kind: string) => join(VIDEO_DIR, `${id}.${fileOf(kind).ext}`);
+/** Whether the bytes are what the kind's file must be: an MP4 (`ftyp` box) or a JPEG (FF D8 FF). */
+function rightFile(kind: string, body: Uint8Array): boolean {
+  if (fileOf(kind).ext === "jpg") return body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff;
+  return new TextDecoder().decode(body.subarray(4, 8)) === "ftyp";
+}
 
 function videoId(c: Context): string {
   const id = c.req.param("id") ?? "";
@@ -241,8 +254,8 @@ videosApi.delete("/settings/keys/:provider", requireRole(), canMake, async (c) =
 videosApi.get("/", requireRole(), canMake, async (c) => {
   const rows = await db
     .select({
-      id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover,
-      status: nayaVideos.status, title: nayaVideos.title, caption: nayaVideos.caption, error: nayaVideos.error,
+      id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover,
+      status: nayaVideos.status, title: nayaVideos.title, caption: nayaVideos.caption, body: nayaVideos.body, hashtags: nayaVideos.hashtags, error: nayaVideos.error,
       fileBytes: nayaVideos.fileBytes, createdAt: nayaVideos.createdAt, startedAt: nayaVideos.startedAt,
       finishedAt: nayaVideos.finishedAt, createdBy: users.name,
       instagramStatus: nayaVideos.instagramStatus, instagramPermalink: nayaVideos.instagramPermalink,
@@ -262,8 +275,12 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
   const input = parseWith(nayaVideoSchema, await c.req.json());
   const workspaceId = getWorkspaceId(c);
   const actorId = getActorId(c);
+  const reel = input.kind === "reel";
+  // Length and voice belong to a reel only.
+  const durationSec = reel ? input.durationSec : 0;
+  const voiceover = reel && input.voiceover;
   // Without the provider's key the voiceover would only fail after minutes of Claude; the form offers "Tanpa suara" instead.
-  if (input.voiceover && !(await voiceOf(workspaceId))) throw new HttpError(409, "Isi API key penyedia suara yang dipilih dulu, pilih Edge TTS (gratis), atau buat video tanpa suara.");
+  if (voiceover && !(await voiceOf(workspaceId))) throw new HttpError(409, "Isi API key penyedia suara yang dipilih dulu, pilih Edge TTS (gratis), atau buat video tanpa suara.");
   const row = await db.transaction(async (tx) => {
     // Serializes count + insert per workspace, so concurrent requests cannot pass the cap together.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`naya-video:${workspaceId}`}))`);
@@ -271,24 +288,25 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
       .select({ count: sql<number>`count(*)::int` })
       .from(nayaVideos)
       .where(and(eq(nayaVideos.workspaceId, workspaceId), inArray(nayaVideos.status, ["queued", "running"])));
-    if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} video dalam antrean. Tunggu sampai ada yang selesai.`);
+    if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} konten dalam antrean. Tunggu sampai ada yang selesai.`);
     const [created] = await tx
       .insert(nayaVideos)
-      .values({ workspaceId, topic: input.topic, durationSec: input.durationSec, notes: input.notes || null, voiceover: input.voiceover, createdBy: actorId })
+      .values({ workspaceId, kind: input.kind, topic: input.topic, durationSec, notes: input.notes || null, voiceover, createdBy: actorId })
       .returning({ id: nayaVideos.id });
     return created;
   });
-  await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { topic: input.topic, durationSec: input.durationSec, voiceover: input.voiceover });
+  await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { kind: input.kind, topic: input.topic, durationSec, voiceover });
   return c.json({ id: row!.id }, 201);
 });
 
 videosApi.get("/:id/file", requireRole(), canMake, async (c) => {
   const id = videoId(c);
   const row = await findVideo(getWorkspaceId(c), id);
-  const file = Bun.file(filePath(id));
-  if (row.status !== "done" || !(await file.exists())) throw new HttpError(404, "File video belum ada.");
+  const file = Bun.file(filePath(id, row.kind));
+  if (row.status !== "done" || !(await file.exists())) throw new HttpError(404, "File konten belum ada.");
+  const { type, name, ext } = fileOf(row.kind);
   return new Response(file, {
-    headers: { "content-type": "video/mp4", "content-length": String(file.size), "content-disposition": `inline; filename="reel-${id.slice(0, 8)}.mp4"`, "cache-control": "private, max-age=3600" },
+    headers: { "content-type": type, "content-length": String(file.size), "content-disposition": `inline; filename="${name}-${id.slice(0, 8)}.${ext}"`, "cache-control": "private, max-age=3600" },
   });
 });
 
@@ -296,39 +314,41 @@ videosApi.delete("/:id", requireRole(), canMake, async (c) => {
   const id = videoId(c);
   const workspaceId = getWorkspaceId(c);
   const row = await findVideo(workspaceId, id);
-  if (row.status === "running") throw new HttpError(409, "Video sedang dibuat; hapus setelah selesai.");
+  if (row.status === "running") throw new HttpError(409, "Konten sedang dibuat; hapus setelah selesai.");
   // Meta may still be fetching or receiving the file.
-  if (row.instagramStatus === "publishing" || row.facebookStatus === "publishing") throw new HttpError(409, "Video sedang diposting; hapus setelah selesai.");
+  if (row.instagramStatus === "publishing" || row.facebookStatus === "publishing") throw new HttpError(409, "Konten sedang diposting; hapus setelah selesai.");
   await db.delete(nayaVideos).where(eq(nayaVideos.id, id));
-  await rm(filePath(id), { force: true });
+  await rm(filePath(id, row.kind), { force: true });
   await audit(workspaceId, getActorId(c), "naya.video.delete", "naya_video", id);
   return c.json({ ok: true });
 });
 
-/** Posts a finished reel to Instagram or the Facebook Page now, or again after a failure. Runs in the background; the list shows how it went. */
+/** Posts a finished reel or post to Instagram or the Facebook Page now, or again after a failure. Runs in the background; the list shows how it went. */
 for (const platform of NAYA_SOCIAL_PLATFORMS) {
   videosApi.post(`/:id/${platform}`, requireRole(), canMake, async (c) => {
     const id = videoId(c);
     const workspaceId = getWorkspaceId(c);
     const row = await findVideo(workspaceId, id);
     const { name, columns } = PLATFORMS[platform];
-    if (row.status !== "done") throw new HttpError(409, "Video belum selesai dibuat.");
-    if (row[columns.status] === "published") throw new HttpError(409, `Video ini sudah diposting ke ${name}.`);
-    if (!(await startPost(platform, workspaceId, id, getActorId(c)))) throw new HttpError(409, `Video ini sedang diposting ke ${name}.`);
+    if (row.kind === "blog") throw new HttpError(409, "Artikel blog tidak diposting ke media sosial; salin atau unduh artikelnya.");
+    if (row.status !== "done") throw new HttpError(409, "Konten belum selesai dibuat.");
+    if (row[columns.status] === "published") throw new HttpError(409, `Konten ini sudah diposting ke ${name}.`);
+    if (!(await startPost(platform, workspaceId, id, getActorId(c)))) throw new HttpError(409, `Konten ini sedang diposting ke ${name}.`);
     return c.json({ ok: true }, 202);
   });
 }
 
 /**
- * The MP4 for Meta to fetch while posting: no sign-in, only a signed link that expires
+ * The MP4 or JPEG for Meta to fetch while posting: no sign-in, only a signed link that expires
  * (`signedVideoUrl`). The id in the path and the signature must match.
  */
 videosApi.get("/:id/public", async (c) => {
   const id = videoId(c);
   if (!(await validVideoSignature(id, c.req.query("exp"), c.req.query("sig")))) throw new HttpError(404, "Video tidak ditemukan.");
-  const file = Bun.file(filePath(id));
-  if (!(await file.exists())) throw new HttpError(404, "Video tidak ditemukan.");
-  return new Response(file, { headers: { "content-type": "video/mp4", "content-length": String(file.size), "cache-control": "private, no-store" } });
+  const [row] = await db.select({ kind: nayaVideos.kind }).from(nayaVideos).where(eq(nayaVideos.id, id)).limit(1);
+  const file = row && Bun.file(filePath(id, row.kind));
+  if (!file || !(await file.exists())) throw new HttpError(404, "Video tidak ditemukan.");
+  return new Response(file, { headers: { "content-type": fileOf(row.kind).type, "content-length": String(file.size), "cache-control": "private, no-store" } });
 });
 
 /* ---------- Posting to Instagram and Facebook ---------- */
@@ -363,11 +383,15 @@ const PLATFORMS = {
   columns: Record<"status" | "error" | "startedAt" | "mediaId" | "permalink" | "postedAt", keyof typeof nayaVideos.$inferSelect>;
   autoPost: (settings: Settings) => boolean;
   ready: (settings: Settings | undefined) => void;
-  post: (workspaceId: string, id: string, caption: string) => Promise<Posted>;
+  post: (workspaceId: string, id: string, kind: string, caption: string) => Promise<Posted>;
 }>;
 
+/** What goes with a post on the platform: a reel's caption (hashtags included), or a post's caption and hashtags. */
+const captionOf = (row: { caption: string | null; hashtags: string | null; title: string | null }) =>
+  [row.caption ?? row.title ?? "", row.hashtags ?? ""].filter(Boolean).join("\n\n");
+
 /**
- * Marks a finished reel as being posted to a platform and posts it in the background. false when it
+ * Marks a finished reel or post as being posted to a platform and posts it in the background. false when it
  * is already being posted or was posted (the update is conditional, so two clicks cannot post it twice).
  */
 async function startPost(platform: NayaSocialPlatform, workspaceId: string, id: string, actorId: string | null): Promise<boolean> {
@@ -378,12 +402,12 @@ async function startPost(platform: NayaSocialPlatform, workspaceId: string, id: 
     .update(nayaVideos)
     .set({ [columns.status]: "publishing", [columns.error]: null, [columns.startedAt]: new Date() })
     .where(and(eq(nayaVideos.id, id), eq(nayaVideos.status, "done"), or(isNull(status), eq(status, "failed"))))
-    .returning({ caption: nayaVideos.caption, title: nayaVideos.title });
+    .returning({ kind: nayaVideos.kind, caption: nayaVideos.caption, hashtags: nayaVideos.hashtags, title: nayaVideos.title });
   if (!claimed) return false;
   await audit(workspaceId, actorId, `naya.video.${platform}.start`, "naya_video", id);
   void (async () => {
     try {
-      const posted = await post(workspaceId, id, claimed.caption ?? claimed.title ?? "");
+      const posted = await post(workspaceId, id, claimed.kind, captionOf(claimed));
       await db
         .update(nayaVideos)
         .set({ [columns.status]: "published", [columns.mediaId]: posted.mediaId, [columns.permalink]: posted.permalink, [columns.error]: null, [columns.postedAt]: new Date() })
@@ -400,7 +424,7 @@ async function startPost(platform: NayaSocialPlatform, workspaceId: string, id: 
   return true;
 }
 
-async function postToInstagram(workspaceId: string, id: string, caption: string): Promise<Posted> {
+async function postToInstagram(workspaceId: string, id: string, kind: string, caption: string): Promise<Posted> {
   const settings = await settingsRow(workspaceId);
   const base = apiPublicUrl();
   if (!settings?.instagramAccessToken || !settings.instagramUserId || !base) throw new InstagramError("Akun Instagram sudah diputus.");
@@ -422,10 +446,11 @@ async function postToInstagram(workspaceId: string, id: string, caption: string)
       console.warn(`naya videos: Instagram token of workspace ${workspaceId} not refreshed: ${(error as Error).message}`);
     }
   }
-  return publishReel({ userId: settings.instagramUserId, token, videoUrl: await signedVideoUrl(base, id), caption });
+  const url = await signedVideoUrl(base, id);
+  return kind === "post" ? publishImage({ userId: settings.instagramUserId, token, imageUrl: url, caption }) : publishReel({ userId: settings.instagramUserId, token, videoUrl: url, caption });
 }
 
-async function postToFacebook(workspaceId: string, id: string, caption: string): Promise<Posted> {
+async function postToFacebook(workspaceId: string, id: string, kind: string, caption: string): Promise<Posted> {
   const settings = await settingsRow(workspaceId);
   if (!settings?.facebookPageToken || !settings.facebookPageId) throw new FacebookError("Page Facebook sudah diputus.");
   let token: string;
@@ -434,9 +459,9 @@ async function postToFacebook(workspaceId: string, id: string, caption: string):
   } catch {
     throw new FacebookError("Access token Facebook tidak bisa dibaca lagi (ENCRYPTION_KEY berubah?). Hubungkan ulang Page-nya.");
   }
-  const file = Bun.file(filePath(id));
-  if (!(await file.exists())) throw new FacebookError("File video tidak ada lagi.");
-  return publishPageReel({ pageId: settings.facebookPageId, token, file, caption });
+  const file = Bun.file(filePath(id, kind));
+  if (!(await file.exists())) throw new FacebookError("File konten tidak ada lagi.");
+  return kind === "post" ? publishPagePhoto({ pageId: settings.facebookPageId, token, file, caption }) : publishPageReel({ pageId: settings.facebookPageId, token, file, caption });
 }
 
 /* ---------- video-worker (x-internal-token + x-workspace-id) ---------- */
@@ -449,7 +474,7 @@ videosApi.post("/claim", ...worker, async (c) => {
   const workspaceId = getWorkspaceId(c);
   await db
     .update(nayaVideos)
-    .set({ status: "failed", error: "Worker berhenti sebelum video selesai.", finishedAt: new Date() })
+    .set({ status: "failed", error: "Worker berhenti sebelum konten selesai.", finishedAt: new Date() })
     .where(and(eq(nayaVideos.workspaceId, workspaceId), eq(nayaVideos.status, "running"), lt(nayaVideos.startedAt, new Date(Date.now() - STALE_RUN_MS))));
   for (const { name, columns } of Object.values(PLATFORMS)) {
     await db
@@ -470,24 +495,26 @@ videosApi.post("/claim", ...worker, async (c) => {
       .update(nayaVideos)
       .set({ status: "running", startedAt: new Date() })
       .where(eq(nayaVideos.id, next.id))
-      .returning({ id: nayaVideos.id, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover });
+      .returning({ id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover });
     return claimed ?? null;
   });
   return c.json({ job: job && { ...job, voice: job.voiceover ? await voiceOf(workspaceId) : null } });
 });
 
-/** The rendered MP4 as the raw request body. */
+/** The finished file as the raw request body: the MP4 of a reel, the JPEG of a blog or a post. */
 videosApi.put("/:id/file", ...worker, async (c) => {
   const id = videoId(c);
   const row = await findVideo(getWorkspaceId(c), id);
-  if (row.status !== "running") throw new HttpError(409, "Video ini tidak sedang dibuat.");
+  if (row.status !== "running") throw new HttpError(409, "Konten ini tidak sedang dibuat.");
   const body = await c.req.arrayBuffer();
-  if (body.byteLength === 0 || body.byteLength > MAX_BYTES) throw new HttpError(400, "File video kosong atau lebih dari 100 MB.");
+  if (body.byteLength === 0 || body.byteLength > MAX_BYTES) throw new HttpError(400, "File kosong atau lebih dari 100 MB.");
+  if (!rightFile(row.kind, new Uint8Array(body))) throw new HttpError(400, `File ini bukan ${fileOf(row.kind).ext === "jpg" ? "JPEG" : "MP4"}.`);
   await mkdir(VIDEO_DIR, { recursive: true });
   // Written next to the target and renamed, so a half-written file is never served.
-  const partial = `${filePath(id)}.part`;
+  const target = filePath(id, row.kind);
+  const partial = `${target}.part`;
   await Bun.write(partial, body);
-  await rename(partial, filePath(id));
+  await rename(partial, target);
   await db.update(nayaVideos).set({ fileBytes: body.byteLength }).where(eq(nayaVideos.id, id));
   return c.json({ ok: true, bytes: body.byteLength });
 });
@@ -496,19 +523,21 @@ videosApi.post("/:id/finish", ...worker, async (c) => {
   const id = videoId(c);
   const workspaceId = getWorkspaceId(c);
   const row = await findVideo(workspaceId, id);
-  if (row.status !== "running") throw new HttpError(409, "Video ini tidak sedang dibuat.");
+  if (row.status !== "running") throw new HttpError(409, "Konten ini tidak sedang dibuat.");
   const result = parseWith(nayaVideoFinishSchema, await c.req.json());
-  if (result.status === "done" && !row.fileBytes) throw new HttpError(409, "Unggah file video dulu.");
+  if (result.status === "done" && !row.fileBytes) throw new HttpError(409, "Unggah filenya dulu.");
+  if (result.status === "done" && row.kind === "blog" && !result.body) throw new HttpError(400, "Artikel blog kosong.");
   await db
     .update(nayaVideos)
     .set(result.status === "done"
-      ? { status: "done", title: result.title || null, caption: result.caption || null, error: null, finishedAt: new Date() }
+      ? { status: "done", title: result.title || null, caption: result.caption || null, body: row.kind === "blog" ? result.body || null : null, hashtags: row.kind === "post" ? result.hashtags || null : null, error: null, finishedAt: new Date() }
       : { status: "failed", error: result.error, finishedAt: new Date() })
     .where(eq(nayaVideos.id, id));
   await audit(workspaceId, null, `naya.video.${result.status}`, "naya_video", id);
   /** Per platform: "started", "skipped" (not on, or already posted), or why it could not start. */
   const posting: Partial<Record<NayaSocialPlatform, string>> = {};
-  const settings = result.status === "done" ? await settingsRow(workspaceId) : undefined;
+  // Posting otomatis is for reels; a post is posted when someone presses its button.
+  const settings = result.status === "done" && row.kind === "reel" ? await settingsRow(workspaceId) : undefined;
   for (const platform of NAYA_SOCIAL_PLATFORMS) {
     if (!settings || !PLATFORMS[platform].autoPost(settings)) continue;
     // The reel is done either way; a posting problem shows on the reel, not as a failed finish.

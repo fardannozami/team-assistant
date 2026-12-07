@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { signValue } from "../../lib/secrets.js";
 
-// Instagram Reels publishing (Instagram API with Instagram Login, graph.instagram.com). Meta fetches
-// the MP4 itself from `video_url`, so the API hands it a signed link that works for a short while
-// without signing in (API_PUBLIC_URL must be the API's public address).
+// Instagram publishing (Instagram API with Instagram Login, graph.instagram.com): reels and image
+// posts. Meta fetches the MP4 or JPEG itself from `video_url`/`image_url`, so the API hands it a
+// signed link that works for a short while without signing in (API_PUBLIC_URL must be the API's
+// public address). Instagram takes only JPEG for images.
 
 const GRAPH = "https://graph.instagram.com";
 const VERSION = process.env.INSTAGRAM_GRAPH_VERSION ?? "v24.0";
@@ -82,18 +83,23 @@ export async function refreshInstagramToken(token: string): Promise<string> {
  * Posts a reel: a media container from the video's URL, waits for Meta to process it, publishes it,
  * and returns the post's id and link.
  */
-export async function publishReel(input: { userId: string; token: string; videoUrl: string; caption: string }, sleep = Bun.sleep): Promise<{ mediaId: string; permalink: string | null }> {
-  const { userId, token } = input;
-  const container = await graph<{ id: string }>(`/${userId}/media`, token, {
-    method: "POST",
-    params: { media_type: "REELS", video_url: input.videoUrl, caption: input.caption, share_to_feed: "true" },
-  });
+export function publishReel(input: { userId: string; token: string; videoUrl: string; caption: string }, sleep = Bun.sleep): Promise<{ mediaId: string; permalink: string | null }> {
+  return publish(input.userId, input.token, { media_type: "REELS", video_url: input.videoUrl, caption: input.caption, share_to_feed: "true" }, "video", sleep);
+}
+
+/** Posts a single image (a JPEG at `imageUrl`) to the feed with its caption, the same way as a reel. */
+export function publishImage(input: { userId: string; token: string; imageUrl: string; caption: string }, sleep = Bun.sleep): Promise<{ mediaId: string; permalink: string | null }> {
+  return publish(input.userId, input.token, { image_url: input.imageUrl, caption: input.caption }, "gambar", sleep);
+}
+
+async function publish(userId: string, token: string, params: Record<string, string>, what: string, sleep: (ms: number) => Promise<unknown>): Promise<{ mediaId: string; permalink: string | null }> {
+  const container = await graph<{ id: string }>(`/${userId}/media`, token, { method: "POST", params });
   const deadline = Date.now() + PROCESS_TIMEOUT_MS;
   for (;;) {
     const { status_code: code, status } = await graph<{ status_code?: string; status?: string }>(`/${container.id}`, token, { params: { fields: "status_code,status" } });
     if (code === "FINISHED") break;
-    if (code === "ERROR" || code === "EXPIRED") throw new InstagramError(`Instagram gagal memproses video${status ? `: ${status}` : "."}`);
-    if (Date.now() > deadline) throw new InstagramError("Instagram terlalu lama memproses video. Coba posting lagi.");
+    if (code === "ERROR" || code === "EXPIRED") throw new InstagramError(`Instagram gagal memproses ${what}${status ? `: ${status}` : "."}`);
+    if (Date.now() > deadline) throw new InstagramError(`Instagram terlalu lama memproses ${what}. Coba posting lagi.`);
     await sleep(POLL_MS);
   }
   const media = await graph<{ id: string }>(`/${userId}/media_publish`, token, { method: "POST", params: { creation_id: container.id } });
