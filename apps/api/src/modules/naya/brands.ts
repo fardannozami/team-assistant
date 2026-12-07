@@ -7,8 +7,9 @@ import { parseWith } from "../../lib/validate.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
 
-// Brand Bible: the brands the AI team writes and designs for. Owner and Admin keep them; Manager and
-// PM read them and pick one when they instruct Naya. The workers (claude-worker, video-worker) fetch a
+// Brand Bible: the brands the AI team writes and designs for. Owner, Admin and PM keep them (a PM
+// sets up the brands of their clients); Manager reads them. Everyone who sees them picks one when they
+// instruct Naya. The workers (claude-worker, video-worker) fetch a
 // brand's prompt with the internal token and put it in Claude's prompt.
 
 const db = createDbClient(
@@ -25,7 +26,8 @@ const canRead = async (c: Context, next: () => Promise<void>) => {
   await next();
 };
 const readers = [requireRole(), canRead] as const;
-const editors = requireRole("Owner", "Admin");
+const EDITORS = ["Owner", "Admin", "PM"];
+const editors = requireRole(...EDITORS);
 
 type Row = typeof nayaBrands.$inferSelect;
 
@@ -90,7 +92,7 @@ brandsApi.get("/", ...readers, async (c) => {
     .where(eq(nayaBrands.workspaceId, getWorkspaceId(c)))
     .orderBy(asc(nayaBrands.name));
   const brands = rows.map(({ brand, updatedBy }) => summary(brandOf(brand), { updatedAt: brand.updatedAt, updatedBy }));
-  return c.json({ brands: brands.sort((a, b) => Number(b.isDefault) - Number(a.isDefault)), canEdit: ["Owner", "Admin"].includes(getActorRole(c) ?? "") });
+  return c.json({ brands: brands.sort((a, b) => Number(b.isDefault) - Number(a.isDefault)), canEdit: EDITORS.includes(getActorRole(c) ?? "") });
 });
 
 brandsApi.post("/", editors, async (c) => {

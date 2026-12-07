@@ -88,7 +88,7 @@ export function BrandEditor({ brand, canEdit, onSaved, onDeleted }: { brand: Bra
         {brand && <button type="button" className="secondary-button" onClick={showPrompt}>Pratinjau prompt AI</button>}
         {canEdit && brand && <button type="button" className="secondary-button bad" disabled={off} onClick={remove}>Hapus brand</button>}
       </div>
-      {!canEdit && <p className="small-note">Hanya Owner dan Admin yang bisa mengubah Brand Bible.</p>}
+      {!canEdit && <p className="small-note">Hanya Owner, Admin, dan PM yang bisa mengubah Brand Bible.</p>}
       {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
       {preview && <details className="brand-preview" open><summary>Yang dibaca agent</summary><pre>{preview}</pre></details>}
     </div>

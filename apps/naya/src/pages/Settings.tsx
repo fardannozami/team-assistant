@@ -15,7 +15,7 @@ const VIEWS: [keyof Permissions['see'], string][] = [
   ['usage', 'Membuka Pemakaian (token dan biaya AI)'],
   ['videos', 'Membuat konten (blog, post sosmed, Reels) dengan Claude Code'],
   ['jobs', 'Memakai Job Analyzer'],
-  ['brands', 'Membuka Brand Bible (hanya Owner dan Admin yang bisa mengubahnya)'],
+  ['brands', 'Membuka Brand Bible (Owner, Admin, dan PM bisa mengubahnya)'],
 ]
 
 export function Settings() {

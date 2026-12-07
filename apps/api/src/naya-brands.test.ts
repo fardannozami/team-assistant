@@ -29,7 +29,7 @@ describe.skipIf(!url)("brand bible", () => {
     const { eq } = await import("drizzle-orm");
     for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     const roleId = async (name: string) => (await db.select().from(schema.roles).where(eq(schema.roles.name, name)))[0].id;
-    for (const [key, role, ws] of [["owner", "Owner", 0], ["pm", "PM", 0], ["employee", "Employee", 0], ["other", "Owner", 1]] as const) {
+    for (const [key, role, ws] of [["owner", "Owner", 0], ["pm", "PM", 0], ["manager", "Manager", 0], ["employee", "Employee", 0], ["other", "Owner", 1]] as const) {
       if (!workspaces[ws]) workspaces[ws] = (await schema.createWorkspace(db, { name: `Brands test ${ws}` })).id;
       const [user] = await db.insert(schema.users).values({ workspaceId: workspaces[ws], email: `brands-${key}-${workspaces[ws]}@test.local`, name: key, roleId: await roleId(role) }).returning();
       tokens[key] = await sign({ sub: user.id, role, workspaceId: workspaces[ws] }, process.env.JWT_SECRET ?? "dev-secret-change-me");
@@ -44,8 +44,8 @@ describe.skipIf(!url)("brand bible", () => {
   const ids: Record<string, string> = {};
   const digdaya = { name: "Digdaya", tagline: "Orchestrating Visionary Solutions", bannedWords: ["termurah"], claims: [{ claim: "20.000+ pengguna", source: "digdaya.co", status: "allowed" }], colors: ["#1F6FEB"], isDefault: true };
 
-  test("Owner keeps brands; PM reads; Employee does not", async () => {
-    expect((await req("pm", "/brands", { method: "POST", body: JSON.stringify(digdaya) })).status).toBe(403);
+  test("Owner and PM keep brands; Manager reads; Employee does not", async () => {
+    expect((await req("manager", "/brands", { method: "POST", body: JSON.stringify(digdaya) })).status).toBe(403);
     const created = await req("owner", "/brands", { method: "POST", body: JSON.stringify(digdaya) });
     expect(created.status).toBe(201);
     const brand = await created.json();
@@ -54,8 +54,13 @@ describe.skipIf(!url)("brand bible", () => {
     expect(brand.completeness).toBeGreaterThan(0);
     expect((await req("owner", "/brands", { method: "POST", body: JSON.stringify({ name: "Digdaya" }) })).status).toBe(409);
 
-    const list = await (await req("pm", "/brands")).json();
-    expect(list).toMatchObject({ canEdit: false, brands: [{ name: "Digdaya" }] });
+    expect(await (await req("manager", "/brands")).json()).toMatchObject({ canEdit: false, brands: [{ name: "Digdaya" }] });
+    expect((await (await req("pm", "/brands")).json()).canEdit).toBe(true);
+    const client = await req("pm", "/brands", { method: "POST", body: JSON.stringify({ name: "Klien PM", tagline: "Dibuat PM" }) });
+    expect(client.status).toBe(201);
+    const { id } = await client.json();
+    expect((await req("pm", `/brands/${id}`, { method: "PUT", body: JSON.stringify({ name: "Klien PM", tagline: "Diubah PM" }) })).status).toBe(200);
+    expect((await req("pm", `/brands/${id}`, { method: "DELETE" })).status).toBe(200);
     expect((await req("employee", "/brands")).status).toBe(403);
   });
 
