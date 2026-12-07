@@ -2,7 +2,7 @@
  * Naya: single sign-on helpers and the MCP endpoint Hermes agents call.
  */
 import { describe, expect, test } from "bun:test";
-import { createApiTokenSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
+import { createApiTokenSchema, nayaJobCategory, nayaJobFinishSchema, nayaJobSchema, nayaJobUpdateSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
 import { apiPublicUrl, InstagramError, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
 import { FacebookError, facebookPage, publishPageReel } from "./modules/naya/facebook.js";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
@@ -13,7 +13,7 @@ import { demuxLogs, opsServices, opsStatus, redactSecrets } from "./modules/ops/
 import { nayaPermissions, type NayaAgent } from "./modules/naya/agents.js";
 import { chatEndpoint, relayStream } from "./modules/naya/chat.js";
 import { isOperatorWorkspace } from "./lib/operator.js";
-import { isNayaKeyword } from "./modules/naya/login.js";
+import { isJobKeyword, isNayaKeyword } from "./modules/naya/login.js";
 import { offNightShift, splitTasks, teamPresence, teamTasks, withOwnTasks } from "./modules/naya/team.js";
 
 describe("sign-in link secrets", () => {
@@ -39,6 +39,49 @@ describe("whatsapp sign-in link", () => {
     expect(isNayaKeyword("  naya ")).toBe(true);
     expect(isNayaKeyword("naya tolong carikan leads")).toBe(false);
     expect(isNayaKeyword("")).toBe(false);
+  });
+
+  test("JOB asks for a link into Job Analyzer", () => {
+    expect(["JOB", " jobs ", "Job Analyzer", "job analyser"].map(isJobKeyword)).toEqual([true, true, true, true]);
+    expect(["job ini bagus", "NAYA", ""].map(isJobKeyword)).toEqual([false, false, false]);
+  });
+});
+
+describe("job analyzer", () => {
+  test("Owner, Admin and PM use it", () => {
+    expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map((role) => nayaSees(role, "jobs"))).toEqual([true, true, false, true, false, false]);
+  });
+
+  test("a job needs something to read", () => {
+    expect(nayaJobSchema.safeParse({}).success).toBe(false);
+    expect(nayaJobSchema.safeParse({ fields: { title: "  " } }).success).toBe(false);
+    expect(nayaJobSchema.parse({ jobUrl: "https://www.upwork.com/jobs/~01" })).toMatchObject({ platform: "Upwork", goal: 2, images: [] });
+    expect(nayaJobSchema.safeParse({ jobUrl: "javascript:alert(1)" }).success).toBe(false);
+    expect(nayaJobSchema.safeParse({ fields: { desc: "Need a SaaS dashboard" }, goal: 4 }).success).toBe(false);
+  });
+
+  test("screenshots are images, one per section", () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    expect(nayaJobSchema.safeParse({ images: [{ section: "client", dataUrl: png }] }).success).toBe(true);
+    expect(nayaJobSchema.safeParse({ images: [{ section: "client", dataUrl: png }, { section: "client", dataUrl: png }] }).success).toBe(false);
+    expect(nayaJobSchema.safeParse({ images: [{ section: "client", dataUrl: "data:image/svg+xml;base64,PHN2Zz4=" }] }).success).toBe(false);
+    expect(nayaJobSchema.safeParse({ images: [{ section: "other", dataUrl: png }] }).success).toBe(false);
+  });
+
+  test("the worker reports a decision and a score", () => {
+    const done = { status: "done", score: 72, criteria: [{ name: "Skill compatibility", score: 20, max: 25, reason: "Cocok." }], decision: "APPLY", analysis: "## Job Overview" };
+    expect(nayaJobFinishSchema.safeParse(done).success).toBe(true);
+    expect(nayaJobFinishSchema.safeParse({ ...done, decision: "MAYBE" }).success).toBe(false);
+    expect(nayaJobFinishSchema.safeParse({ ...done, score: 120 }).success).toBe(false);
+    expect(nayaJobFinishSchema.safeParse({ status: "failed", error: "Claude timed out" }).success).toBe(true);
+  });
+
+  test("score bands and tracked updates", () => {
+    expect([95, 80, 79, 65, 64, 50, 49, 0].map(nayaJobCategory)).toEqual(["Prioritas", "Prioritas", "Layak", "Layak", "Investigasi", "Investigasi", "Lewati", "Lewati"]);
+    expect(nayaJobUpdateSchema.safeParse({}).success).toBe(false);
+    expect(nayaJobUpdateSchema.safeParse({ proposalStatus: "Interview" }).success).toBe(true);
+    expect(nayaJobUpdateSchema.safeParse({ proposalStatus: "Won" }).success).toBe(false);
+    expect(nayaJobUpdateSchema.safeParse({ sentDate: "07/12/2026" }).success).toBe(false);
   });
 });
 
@@ -363,10 +406,12 @@ describe("naya permissions", () => {
   test("roles decide instructing, reviewing, commenting and chatting", () => {
     expect(nayaPermissions("PM", agents)).toMatchObject({ instruct: true, review: true, comment: true, manageAgents: false, chat: ["sales"] });
     expect(nayaPermissions("Manager", agents)).toMatchObject({ instruct: false, review: true, comment: true, chat: [] });
-    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false } });
-    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false });
+    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false } });
+    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false, jobs: true });
+    expect(nayaPermissions("Manager", agents).see.jobs).toBe(false);
     expect(nayaPermissions("Admin", agents).see.videos).toBe(true);
     expect(nayaPermissions("Owner", agents).see.videos).toBe(true);
+    expect(nayaPermissions("Admin", agents).see.jobs).toBe(true);
     expect(nayaPermissions("Owner", agents)).toMatchObject({ manageAgents: true, chat: ["naya", "sales"] });
     expect(nayaPermissions(null, agents)).toMatchObject({ instruct: false, review: false, comment: false, chat: [] });
   });
