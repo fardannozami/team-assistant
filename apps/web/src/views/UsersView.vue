@@ -16,13 +16,13 @@
     <PendingInvites v-if="invites.length" :invites="invites" @reinvite="reinvite" @revoke="revoke" />
 
     <!-- Users -->
-    <UserList :users="users" :me="me" :loading="loading" :busy="busy" @update="update" @toggle-active="toggleActive" />
+    <UserList :users="users" :members="members" :me="me" :loading="loading" :busy="busy" @update="update" @toggle-active="toggleActive" @link="link" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { authApi, showToast, usersApi, type InvitableRole, type Me, type WebInvite, type WebUser } from "../api";
+import { authApi, showToast, usersApi, type InvitableRole, type LinkableMember, type Me, type WebInvite, type WebUser } from "../api";
 import InviteSection from "../components/users/InviteSection.vue";
 import PendingInvites from "../components/users/PendingInvites.vue";
 import UserList from "../components/users/UserList.vue";
@@ -30,6 +30,7 @@ import { message, type CreatedInvite } from "../components/users/users";
 
 const users = ref<WebUser[]>([]);
 const invites = ref<WebInvite[]>([]);
+const members = ref<LinkableMember[]>([]);
 const me = ref<Me | null>(null);
 const email = ref("");
 const role = ref<InvitableRole>("Admin");
@@ -45,6 +46,7 @@ async function load() {
     const [list, who] = await Promise.all([usersApi.list(), authApi.me()]);
     users.value = list.users;
     invites.value = list.invites;
+    members.value = list.members;
     me.value = who;
   } catch (err) {
     error.value = message(err, "Gagal memuat pengguna.");
@@ -97,6 +99,26 @@ async function update(u: WebUser, input: { role?: InvitableRole; isActive?: bool
     await load();
   } finally {
     busy.value = null;
+  }
+}
+
+/** One person, one account: their WhatsApp links then sign into this account, and an account made from their number is turned off. */
+async function link(u: WebUser, employeeId: string | null) {
+  const member = members.value.find((m) => m.id === employeeId);
+  const takesOver = member?.userId && member.userId !== u.id;
+  if (takesOver && !confirm(`${member.name} sudah punya akun. Pindahkan ke ${u.name}? Akun WhatsApp lamanya dinonaktifkan.`)) {
+    await load();
+    return;
+  }
+  busy.value = u.id;
+  try {
+    await usersApi.linkMember(u.id, employeeId);
+    showToast(employeeId ? `${u.name} terhubung ke ${member?.name ?? "anggota"}.` : `${u.name} tidak lagi terhubung ke anggota.`, "success");
+  } catch (err) {
+    showToast(message(err, "Gagal menghubungkan."), "error");
+  } finally {
+    busy.value = null;
+    await load();
   }
 }
 

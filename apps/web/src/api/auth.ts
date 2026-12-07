@@ -23,6 +23,21 @@ export interface WebUser {
   role: string | null;
   isActive: boolean;
   isOwner: boolean;
+  /** Made from a WhatsApp number (placeholder email); already tied to its member. */
+  viaWhatsApp: boolean;
+  /** The team member (WhatsApp number) this account belongs to. */
+  employeeId: string | null;
+  employeeName: string | null;
+  employeePhone: string | null;
+}
+
+/** A team member an account can be linked to. */
+export interface LinkableMember {
+  id: string;
+  name: string;
+  phone: string;
+  lead: string | null;
+  userId: string | null;
 }
 
 export interface WebInvite {
@@ -41,7 +56,9 @@ export interface InviteInfo {
 }
 
 export const usersApi = {
-  list: () => request<{ users: WebUser[]; invites: WebInvite[] }>("/users"),
+  list: () => request<{ users: WebUser[]; invites: WebInvite[]; members: LinkableMember[] }>("/users"),
+  linkMember: (id: string, employeeId: string | null) =>
+    request<WebUser>(`/users/${id}/employee`, { method: "PUT", body: JSON.stringify({ employeeId }) }),
   invite: (email: string, role: InvitableRole) =>
     request<{ invite: WebInvite; url: string }>("/users/invites", {
       method: "POST",

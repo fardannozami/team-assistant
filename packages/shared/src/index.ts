@@ -262,6 +262,9 @@ export const updateWebUserSchema = z
   })
   .refine((v) => v.role !== undefined || v.isActive !== undefined, "Nothing to update");
 
+/** The team member (WhatsApp number) a dashboard account belongs to; null unlinks it. */
+export const linkUserEmployeeSchema = z.object({ employeeId: z.string().uuid().nullable() });
+
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
 
 // ---- Projects & fee splits (PM) ----
