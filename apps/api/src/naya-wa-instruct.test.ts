@@ -163,7 +163,7 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
       const turn = await next();
       expect(turn).toMatchObject({ turn: 1 });
       expect(turn.system).toContain("<brand_bible>");
-      expect(turn.system).toContain("BRAND BIBLE: Klien Retail");
+      expect(turn.system).toContain("PANDUAN BRAND: Klien Retail");
       expect(turn.prompt).toContain("[Orang] Buat 3 desain feed promo");
       expect(turn.schema.required).toEqual(["reply", "brief", "ready"]);
       expect(await next()).toBeNull();
@@ -277,7 +277,7 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
       expect(await discussionMessageReply(pm, "KIRIM")).toContain("menyusun draft brief");
       const brief = await next();
       expect(brief).toMatchObject({ id: chat.id, kind: "tugas", turn: 2 });
-      expect(brief.system).toContain("BRAND BIBLE: Digdaya");
+      expect(brief.system).toContain("PANDUAN BRAND: Digdaya");
       expect(brief.prompt).toContain("[Naya] Tiga ide: ...");
       expect(brief.prompt).toContain("Jadikan diskusi ini tugas");
       await answer(chat.id, { turn: 2, reply: "Ini briefnya.", brief: { title: "Konten Ramadan", body: "Tiga ide konten." }, ready: true });

@@ -78,7 +78,7 @@ describe.skipIf(!url)("brand bible", () => {
     const res = await internal(`/brands/${ids.digdaya}/prompt`);
     expect(res.status).toBe(200);
     const { prompt } = await res.json();
-    expect(prompt).toContain("BRAND BIBLE: Digdaya");
+    expect(prompt).toContain("PANDUAN BRAND: Digdaya");
     expect(prompt).toContain("DILARANG: termurah");
     expect(prompt).toContain("Boleh dipakai: 20.000+ pengguna");
     expect((await req("other", `/brands/${ids.digdaya}/prompt`)).status).toBe(404);

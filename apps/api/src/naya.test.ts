@@ -626,7 +626,7 @@ describe("brand bible", () => {
 
   test("the prompt carries voice, words, only the allowed claims, and visuals", () => {
     const prompt = nayaBrandPrompt(brand);
-    expect(prompt).toContain("BRAND BIBLE: Digdaya");
+    expect(prompt).toContain("PANDUAN BRAND: Digdaya");
     expect(prompt).toContain("cenderung formal");
     expect(prompt).toContain("cenderung awam");
     expect(prompt).toContain("WAJIB: Ajakan konsultasi di penutup");

@@ -12,7 +12,7 @@ const LABELS: Record<Page, string> = {
   'Task Board': 'Papan Tugas',
   Content: 'Konten',
   Jobs: 'Job Analyzer',
-  Brands: 'Brand Bible',
+  Brands: 'Panduan Brand',
   Settings: 'Pengaturan',
 }
 

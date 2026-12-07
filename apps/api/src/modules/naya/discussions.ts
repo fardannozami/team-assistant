@@ -293,7 +293,7 @@ export function pickBrand(brands: BrandList, named: string | null | undefined): 
   const brand = brands.find((item) => brandKey(item.name) === brandKey(named));
   if (brand) return { brandId: brand.id };
   const names = brands.map((item) => item.name).join(", ");
-  return { error: `Brand "${named}" tidak ditemukan.${names ? ` Brand yang ada: ${names}.` : " Belum ada brand di Brand Bible."}` };
+  return { error: `Brand "${named}" tidak ditemukan.${names ? ` Brand yang ada: ${names}.` : " Belum ada brand di Panduan Brand."}` };
 }
 
 /** Starts a discussion for a TUGAS; a discussion still open is dropped for it. */

@@ -25,7 +25,7 @@ export function Brands() {
   }
 
   return <>
-    <PageTitle eyebrow="PENGATURAN" title="Brand Bible">Suara, klaim, dan aset tiap brand yang dipakai semua agent. Pilih brand saat memberi instruksi ke Naya atau membuat konten, dan hasilnya langsung mengikuti gaya brand itu.</PageTitle>
+    <PageTitle eyebrow="PENGATURAN" title="Panduan Brand">Suara, klaim, dan aset tiap brand yang dipakai semua agent. Pilih brand saat memberi instruksi ke Naya atau membuat konten, dan hasilnya langsung mengikuti gaya brand itu.</PageTitle>
     {request.status === 'pending' && <LoadingState message="Memuat brand…"/>}
     {request.status === 'failed' && <p className="form-error" role="alert">{request.message}</p>}
     {request.status === 'ready' && <div className="brand-layout">

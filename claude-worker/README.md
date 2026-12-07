@@ -64,10 +64,10 @@ Crontab `root`:
 ```
 
 Saat antrean kosong, satu run hanya menjalankan satu `kanban list`. Tiga env terakhir
-opsional, tetapi `INTERNAL_API_TOKEN` dan `NAYA_WORKSPACE_ID` wajib untuk **Brand Bible**: tugas
-yang menyebut brand (baris `Brand: … [brand:<id>]`) mengambil Brand Bible-nya dari API daily
+opsional, tetapi `INTERNAL_API_TOKEN` dan `NAYA_WORKSPACE_ID` wajib untuk **Panduan Brand**: tugas
+yang menyebut brand (baris `Brand: … [brand:<id>]`) mengambil Panduan Brand-nya dari API daily
 (`NAYA_API_URL`, default host dari `NAYA_NOTIFY_URL`) dan memasukkannya ke system prompt. Tanpa
-env itu, tugas tetap dikerjakan tanpa Brand Bible.
+env itu, tugas tetap dikerjakan tanpa Panduan Brand.
 
 - `NAYA_NOTIFY_URL`: endpoint `/naya/notify` API daily, dilihat dari host.
 - `INTERNAL_API_TOKEN`: sama dengan yang dipakai API.

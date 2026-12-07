@@ -52,7 +52,7 @@ export function BrandEditor({ brand, canEdit, onSaved, onDeleted }: { brand: Bra
     onSaved(result.data)
   }
   const remove = async () => {
-    if (!brand || !window.confirm(`Hapus brand ${brand.name}? Instruksi dan konten lama tetap ada, tapi tidak lagi memakai Brand Bible ini.`)) return
+    if (!brand || !window.confirm(`Hapus brand ${brand.name}? Instruksi dan konten lama tetap ada, tapi tidak lagi memakai Panduan Brand ini.`)) return
     setBusy(true)
     const result = await send('DELETE', `/api/brands/${brand.id}`)
     setBusy(false)
@@ -88,7 +88,7 @@ export function BrandEditor({ brand, canEdit, onSaved, onDeleted }: { brand: Bra
         {brand && <button type="button" className="secondary-button" onClick={showPrompt}>Pratinjau prompt AI</button>}
         {canEdit && brand && <button type="button" className="secondary-button bad" disabled={off} onClick={remove}>Hapus brand</button>}
       </div>
-      {!canEdit && <p className="small-note">Hanya Owner, Admin, dan PM yang bisa mengubah Brand Bible.</p>}
+      {!canEdit && <p className="small-note">Hanya Owner, Admin, dan PM yang bisa mengubah Panduan Brand.</p>}
       {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
       {preview && <details className="brand-preview" open><summary>Yang dibaca agent</summary><pre>{preview}</pre></details>}
     </div>

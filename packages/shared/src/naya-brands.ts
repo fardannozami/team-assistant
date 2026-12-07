@@ -82,7 +82,7 @@ const between = (value: number, left: string, right: string) =>
  * say, the claims it may make, and how it looks. The same text goes to every worker.
  */
 export function nayaBrandPrompt(brand: NayaBrandInput): string {
-  const lines: string[] = [`BRAND BIBLE: ${brand.name}`, "Kerjakan semua tulisan dan desain dalam tugas ini atas nama brand ini dan dengan gayanya."];
+  const lines: string[] = [`PANDUAN BRAND: ${brand.name}`, "Kerjakan semua tulisan dan desain dalam tugas ini atas nama brand ini dan dengan gayanya."];
   const section = (title: string, rows: (string | false | undefined)[]) => {
     const kept = rows.filter(Boolean) as string[];
     if (kept.length) lines.push("", `## ${title}`, ...kept);

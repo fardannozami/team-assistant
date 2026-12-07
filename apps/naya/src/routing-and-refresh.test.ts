@@ -28,7 +28,7 @@ describe('hash routing', () => {
 })
 
 describe('pages by role', () => {
-  it('hides Agent, Konten, Job Analyzer and Brand Bible from those who may not see them', () => {
+  it('hides Agent, Konten, Job Analyzer and Panduan Brand from those who may not see them', () => {
     const employee = { agents: false, videos: false, jobs: false, brands: false }
     const all = { agents: true, videos: true, jobs: true, brands: true }
     expect(navigation.filter((page) => canOpen(page, employee))).toEqual(['Office', 'My Tasks', 'Task Board', 'Settings'])
