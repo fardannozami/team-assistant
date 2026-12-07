@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AgentName } from '../../agent-name.ts'
 import { agentLabel, formatDateTime, formatRelative } from '../../format.ts'
 import { loadSnapshot, type RequestState } from '../../request-state.ts'
-import type { Task, TaskDetailSnapshot } from '../../types.ts'
+import type { Task, TaskDetailSnapshot, TeamComment } from '../../types.ts'
 import { ChecklistPanel } from '../../checklist.tsx'
 import { Markdown } from '../../markdown.tsx'
 import { PILLS, pillOf, STAGES, stageOf } from '../../pipeline.ts'
@@ -37,6 +37,13 @@ export function TaskDetailDialog({ task, onClose, onOpenTask, onChanged, titleOf
     void loadSnapshot<TaskDetailSnapshot>(`/api/tasks/${encodeURIComponent(task.id)}${task.board ? `?board=${encodeURIComponent(task.board)}` : ''}`).then((next) => { if (active) setState(next) })
     return () => { active = false }
   }, [task.id, task.board, version])
+  const [teamComments, setTeamComments] = useState<TeamComment[]>([])
+  useEffect(() => {
+    if (!task.id) return
+    let active = true
+    void loadSnapshot<TeamComment[]>(`/api/tasks/${encodeURIComponent(task.id)}/team-comments${task.board ? `?board=${encodeURIComponent(task.board)}` : ''}`).then((next) => { if (active && next.status === 'ready') setTeamComments(next.data) })
+    return () => { active = false }
+  }, [task.id, task.board, version])
   const detail = state.status === 'ready' && state.data.task.availability === 'available' ? state.data.task.data : null
   const failed = !task.id || state.status === 'failed' || (state.status === 'ready' && !detail)
   const status = detail?.status ?? task.status
@@ -61,7 +68,8 @@ export function TaskDetailDialog({ task, onClose, onOpenTask, onChanged, titleOf
       {related('MEMAKAI HASIL DARI', detail.parents)}
       {related('HASILNYA DIPAKAI OLEH', detail.children)}
       {task.id && <ChecklistPanel taskId={task.id} board={task.board} version={version} onDone={() => { setVersion((value) => value + 1); onChanged?.() }}/>}
-      {detail.comments.length > 0 && <section className="task-section"><p className="eyebrow">DISKUSI</p><ul className="task-timeline">{detail.comments.map((comment, index) => <li key={index}><b>{agentName(comment.author)}</b><small title={formatDateTime(comment.createdAt)}>{formatRelative(comment.createdAt)}</small><Markdown className="md-compact" text={commentText(comment.body)}/></li>)}</ul></section>}
+      {detail.comments.length > 0 && <section className="task-section"><p className="eyebrow">KOMENTAR KE AGENT</p><ul className="task-timeline">{detail.comments.map((comment, index) => <li key={index}><b>{agentName(comment.author)}</b><small title={formatDateTime(comment.createdAt)}>{formatRelative(comment.createdAt)}</small><Markdown className="md-compact" text={commentText(comment.body)}/></li>)}</ul></section>}
+      {teamComments.length > 0 && <section className="task-section"><p className="eyebrow">DISKUSI TIM</p><p className="muted">Hanya untuk anggota tim; agent tidak membaca bagian ini.</p><ul className="task-timeline">{teamComments.map((comment) => <li key={comment.id}><b>{comment.author}</b><small title={formatDateTime(comment.createdAt)}>{formatRelative(comment.createdAt)}</small><Markdown className="md-compact" text={comment.body}/></li>)}</ul></section>}
     </>}
     <ReviewPanel task={task} status={status} blocked={blocked} onDone={() => { setVersion((value) => value + 1); onChanged?.() }}/>
   </Dialog>

@@ -123,6 +123,24 @@ export const nayaChecklistItems = pgTable(
   (t) => [index("naya_checklist_items_task_idx").on(t.workspaceId, t.board, t.taskId)],
 );
 
+/**
+ * Comments between people on a card. Comments to the agent live in Hermes (the task's comments,
+ * which the worker reads); these stay in Naya and never reach the agent.
+ */
+export const nayaTeamComments = pgTable(
+  "naya_team_comments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    board: text("board").notNull().default(""),
+    taskId: text("task_id").notNull(),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("naya_team_comments_task_idx").on(t.workspaceId, t.board, t.taskId)],
+);
+
 /** Feedback and rejections kept as candidate rules for the agent; a person activates them. */
 export const nayaLearnedRules = pgTable("naya_learned_rules", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -225,6 +225,13 @@
       "when": 1796382729937,
       "tag": "0031_naya_video_facebook",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796615566538,
+      "tag": "0032_naya_team_comments",
+      "breakpoints": true
     }
   ]
 }

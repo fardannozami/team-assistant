@@ -16,8 +16,8 @@ import {
   type NayaAction,
   type NayaView,
 } from "@repo/shared";
-import { createDbClient, users } from "@repo/database";
-import { eq } from "drizzle-orm";
+import { createDbClient, nayaTeamComments, users } from "@repo/database";
+import { and, asc, eq } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { createApiToken, listApiTokens, revokeApiToken } from "../auth/tokens.js";
 import { parseWith } from "../../lib/validate.js";
@@ -189,6 +189,33 @@ for (const action of ["reject", "comment", "retry"] as const) {
     return c.json({ ok: true });
   });
 }
+
+// Comments between people on a card stay in Naya (the agent never reads them); comments to the
+// agent go to Hermes above.
+nayaApi.get("/tasks/:id/team-comments", ...ownCard, async (c) => {
+  const board = boardOf(c.req.query("board") || undefined);
+  const rows = await db
+    .select({ id: nayaTeamComments.id, author: users.name, body: nayaTeamComments.body, createdAt: nayaTeamComments.createdAt })
+    .from(nayaTeamComments)
+    .leftJoin(users, eq(users.id, nayaTeamComments.authorId))
+    .where(and(eq(nayaTeamComments.workspaceId, getWorkspaceId(c)), eq(nayaTeamComments.board, board), eq(nayaTeamComments.taskId, c.req.param("id"))))
+    .orderBy(asc(nayaTeamComments.createdAt));
+  return c.json(rows.map((row) => ({ ...row, author: row.author ?? "Anggota tim" })));
+});
+
+nayaApi.post("/tasks/:id/team-comments", ...team, async (c) => {
+  allow(c, "comment");
+  const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
+  const body = input.note?.trim();
+  if (!body) throw new HttpError(400, "Komentar wajib diisi.");
+  const actor = await actorOf(c);
+  const id = c.req.param("id");
+  await assertSeesCard(c, id, input.board);
+  const board = boardOf(input.board);
+  await db.insert(nayaTeamComments).values({ workspaceId: getWorkspaceId(c), board, taskId: id, authorId: actor.id, body });
+  await audit(getWorkspaceId(c), actor.id, "naya.team_comment", "kanban_task", id, { board });
+  return c.json({ ok: true });
+});
 
 /* ---------- The human half: PIC, checklist, Tugas Saya ---------- */
 

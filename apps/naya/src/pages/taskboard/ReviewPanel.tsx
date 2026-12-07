@@ -5,16 +5,23 @@ import type { BlockedBy } from './task-labels.ts'
 
 // Approving and feedback happen per item in the checklist; rejecting stops the whole card.
 type ReviewMode = 'reject'
+// A comment goes to the agent (Hermes, the worker reads it) or only to the team (kept in Naya).
+type CommentTarget = 'agent' | 'team'
+const COMMENT: Record<CommentTarget, { tab: string; field: string; placeholder: string; path: string; done: string }> = {
+  agent: { tab: '🤖 Ke agent', field: 'Komentar untuk agent (dibaca agent saat mengerjakan)', placeholder: 'mis. Fokus ke distributor di Jabodetabek', path: 'comment', done: 'Komentar terkirim ke agent.' },
+  team: { tab: '👥 Ke tim', field: 'Komentar untuk sesama anggota tim (tidak dibaca agent)', placeholder: 'mis. @Rina tolong cek harga di slide 3 sebelum disetujui', path: 'team-comments', done: 'Komentar terkirim ke tim.' },
+}
 const REVIEW: Record<ReviewMode, { label: string; field: string; required: boolean; submit: string; done: string }> = {
   reject: { label: '✕ Tolak seluruh kartu', field: 'Alasan penolakan (wajib)', required: true, submit: 'Tolak', done: 'Ditolak. Alasan Anda tercatat untuk agent.' },
 }
 
-/** Reject the whole card (with the required note), retry a blocked task and comment, as the signed-in person. */
+/** Reject the whole card (with the required note), retry a blocked task and comment (to the agent or the team), as the signed-in person. */
 export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; status: string; blocked?: BlockedBy; onDone: () => void }) {
   const me = useMe()
   const [mode, setMode] = useState<ReviewMode | undefined>()
   const [note, setNote] = useState('')
   const [comment, setComment] = useState('')
+  const [target, setTarget] = useState<CommentTarget>('agent')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   if (!task.id || !me) return null
@@ -38,7 +45,7 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
   const submitComment = async (event: FormEvent) => {
     event.preventDefault()
     if (!comment.trim()) return
-    if (await send('comment', { note: comment }, 'Komentar terkirim.')) setComment('')
+    if (await send(COMMENT[target].path, { note: comment }, COMMENT[target].done)) setComment('')
   }
   const canReview = me.can.review && !['done', 'archived', 'blocked'].includes(status)
   const canRetry = me.can.review && status === 'blocked'
@@ -57,8 +64,9 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
       <div className="review-actions"><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Mengirim…' : REVIEW[mode].submit}</button><button type="button" className="secondary-button" onClick={() => setMode(undefined)}>Batal</button></div>
     </form>}
     {me.can.comment && <form className="review-form" onSubmit={submitComment}>
-      <label className="field-label" htmlFor="task-comment">Komentar untuk agent dan tim</label>
-      <textarea id="task-comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={4000} placeholder="mis. Fokus ke distributor di Jabodetabek"/>
+      <div className="quick-filters" role="group" aria-label="Komentar untuk">{(Object.keys(COMMENT) as CommentTarget[]).map((item) => <button type="button" key={item} className="chip chip-button" aria-pressed={target === item} onClick={() => { setTarget(item); setMessage(undefined) }}>{COMMENT[item].tab}</button>)}</div>
+      <label className="field-label" htmlFor="task-comment">{COMMENT[target].field}</label>
+      <textarea id="task-comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={4000} placeholder={COMMENT[target].placeholder}/>
       <div><button type="submit" className="secondary-button" disabled={busy || !comment.trim()}>Kirim komentar</button></div>
     </form>}
     {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
