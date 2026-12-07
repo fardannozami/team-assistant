@@ -36,6 +36,7 @@ import { jobsApi } from "./jobs.js";
 import { brandsApi } from "./brands.js";
 import { createInstruction } from "./instruct.js";
 import { discussionsApi } from "./discussions.js";
+import { CONTENT_TYPES, deliverableMarkdown, EXPORT_FORMATS, fileName, markdownTables, spreadsheet, wordDocument, wordHtml, type ExportFormat } from "./export.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -132,6 +133,32 @@ nayaApi.get("/tasks/:id/attachments/:attachment", ...ownCard, async (c) => {
     headers: {
       "content-type": file.headers.get("content-type") ?? "application/octet-stream",
       "content-disposition": file.headers.get("content-disposition") ?? "attachment",
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
+    },
+  });
+});
+// The agent's result as a file (Word, Excel, CSV); without ?format, what can be downloaded.
+nayaApi.get("/tasks/:id/export", ...ownCard, async (c) => {
+  const id = c.req.param("id");
+  const board = c.req.query("board") || undefined;
+  const format = c.req.query("format");
+  const deliverable = await bridge.deliverable(id, board);
+  const markdown = deliverableMarkdown(deliverable.body);
+  const tables = markdownTables(markdown);
+  if (!format) return c.json({ title: deliverable.title, author: deliverable.author, createdAt: deliverable.createdAt ?? null, tables: tables.length });
+  if (!(EXPORT_FORMATS as readonly string[]).includes(format)) throw new HttpError(400, "Format tidak dikenal.");
+  const kind = format as ExportFormat;
+  let file: Buffer;
+  if (kind === "docx") file = await wordDocument(deliverable.title, markdown);
+  else if (kind === "doc") file = wordHtml(deliverable.title, markdown);
+  else if (!tables.length) throw new HttpError(409, "Hasil ini tidak punya tabel untuk dijadikan Excel atau CSV.");
+  else file = spreadsheet(tables, kind);
+  const name = fileName(deliverable.title, kind);
+  return new Response(new Uint8Array(file), {
+    headers: {
+      "content-type": CONTENT_TYPES[kind],
+      "content-disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
     },

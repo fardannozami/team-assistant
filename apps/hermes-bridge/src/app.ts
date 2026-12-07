@@ -12,6 +12,7 @@ import {
   getSnapshot,
   getTaskBoard,
   getTaskDetail,
+  collectDeliverable,
   getUsage,
   invalidateTasks,
   PROFILE_NAME,
@@ -85,6 +86,15 @@ export function createBridge(options: BridgeOptions): Hono {
     const snapshot = await board(Date.now())
     if (snapshot.tasks.availability === 'available' && !snapshot.tasks.data.some((item) => item.id === id && item.board === slug)) throw new WriteError('Task tidak dikenal.', 404)
   }
+  // The agent's latest result in full, for Naya's downloads (.docx, .xlsx, ...).
+  app.get('/tasks/:id/deliverable', async (c) => {
+    const id = taskId(c.req.param('id'))
+    const slug = boardSlug(c.req.query('board'))
+    await knownTask(id, slug)
+    const deliverable = await collectDeliverable(id, run, slug)
+    if (deliverable.availability !== 'available') return c.json({ error: 'Hasil tugas tidak bisa dibaca dari Hermes.' }, 503)
+    return deliverable.data ? c.json(deliverable.data) : c.json({ error: 'Belum ada hasil agent di kartu ini.' }, 404)
+  })
   app.get('/tasks/:id/attachments', async (c) => {
     const id = taskId(c.req.param('id'))
     const slug = boardSlug(c.req.query('board'))

@@ -49,6 +49,8 @@ export const bridge = {
   office: (fresh?: boolean) => call<Record<string, unknown>>("GET", `/office${query({ fresh: fresh ? "1" : undefined })}`),
   tasks: (fresh?: boolean) => call<Record<string, unknown>>("GET", `/tasks${query({ fresh: fresh ? "1" : undefined })}`),
   task: (id: string, board?: string) => call<Record<string, unknown>>("GET", `/tasks/${encodeURIComponent(id)}${query({ board })}`),
+  /** The agent's latest result on a card, whole. */
+  deliverable: (id: string, board?: string) => call<{ title: string; author: string; body: string; createdAt?: string }>("GET", `/tasks/${encodeURIComponent(id)}/deliverable${query({ board })}`),
   attachments: (id: string, board?: string) => call<{ attachments: Record<string, unknown>[] }>("GET", `/tasks/${encodeURIComponent(id)}/attachments${query({ board })}`),
   /** The bridge's response as is, so the file streams through with its type and name. */
   attachment: (id: string, attachmentId: string, board?: string) => send("GET", `/tasks/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}${query({ board })}`),

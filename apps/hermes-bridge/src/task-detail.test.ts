@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { collectTaskDetail, parseTaskDetail } from './mission-control.js'
+import { collectDeliverable, collectTaskDetail, parseDeliverable, parseTaskDetail } from './mission-control.js'
 
 // Shape of `hermes kanban show <id> --json` (hermes_cli/kanban.py _cmd_show).
 const show = {
@@ -44,5 +44,33 @@ describe('Kanban task detail', () => {
     await collectTaskDetail('t_1a2b3c4d', async (_file, args) => { calls.push(args); return JSON.stringify(show) }, 'launch')
     expect(calls[1]).toEqual(['kanban', '--board', 'launch', 'show', 't_1a2b3c4d', '--json'])
     await expect(collectTaskDetail('t_1a2b3c4d', async () => '', '--all')).rejects.toThrow('Invalid board.')
+  })
+})
+
+describe('the agent deliverable', () => {
+  const long = `# Proposal\n\n| Fase | Hari |\n|---|---|\n| Discovery | 5 |\n\n${'x'.repeat(9_000)}`
+  const card = {
+    ...show,
+    comments: [
+      { author: 'claude', body: 'Dikerjakan langsung oleh 2A Pitch Deck & Proposal Builder tanpa dipecah.', created_at: 1790500100 },
+      { author: 'claude', body: 'Versi 1', created_at: 1790500200 },
+      { author: 'Fardan (PM)', body: 'jadikan dalam bentuk .doc', created_at: 1790500300 },
+      { author: 'claude', body: long, created_at: 1790500400 },
+      { author: 'Fardan (PM)', body: 'oke', created_at: 1790500500 },
+    ],
+  }
+
+  it('is the latest agent result, whole; planning notes and people are skipped', () => {
+    const deliverable = parseDeliverable(JSON.stringify(card))!
+    expect(deliverable).toMatchObject({ title: 'Wire Telegram alerts', author: 'claude' })
+    expect(deliverable.body).toBe(long)
+    expect(parseDeliverable(JSON.stringify({ ...show, comments: [card.comments[0], card.comments[2]] }))).toBeNull()
+  })
+
+  it('reads the card on its board', async () => {
+    const calls: string[][] = []
+    const result = await collectDeliverable('t_1a2b3c4d', async (_file, args) => { calls.push(args); return JSON.stringify(card) }, 'sales')
+    expect(result.availability).toBe('available')
+    expect(calls[0]).toEqual(['kanban', '--board', 'sales', 'show', 't_1a2b3c4d', '--json'])
   })
 })

@@ -8,6 +8,7 @@ import { Markdown } from '../../markdown.tsx'
 import { PILLS, pillOf, STAGES, stageOf } from '../../pipeline.ts'
 import { Dialog } from '../../ui.tsx'
 import { ReviewPanel } from './ReviewPanel.tsx'
+import { TaskExports } from './TaskExports.tsx'
 import { TaskAttachments } from './TaskAttachments.tsx'
 import { blockedBy, commentText } from './task-labels.ts'
 
@@ -63,6 +64,7 @@ export function TaskDetailDialog({ task, onClose, onOpenTask, onChanged, titleOf
       {status === 'blocked' && detail.lastError && <section className="task-section"><p className="eyebrow">KENAPA TERTAHAN</p><p className="task-prose task-prose-bad">{detail.lastError}</p></section>}
       <section className="task-section"><p className="eyebrow">INSTRUKSI</p>{detail.body ? <Markdown className="task-prose" text={detail.body}/> : <p className="muted">Tidak ada instruksi tambahan selain judul.</p>}</section>
       {detail.result && <section className="task-section"><p className="eyebrow">HASIL KERJA</p><Markdown className="task-prose" text={detail.result}/></section>}
+      <TaskExports task={task} version={version}/>
       <TaskAttachments task={task} version={version}/>
       {/* Hermes parents are what this card waits on (a split card's subtasks, a chain's previous step). */}
       {related('MEMAKAI HASIL DARI', detail.parents)}

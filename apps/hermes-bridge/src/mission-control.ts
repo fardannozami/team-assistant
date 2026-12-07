@@ -783,6 +783,34 @@ export function parseTaskDetail(output: string): TaskDetail {
   })
 }
 
+/** The agent's deliverable on a card: its latest result, whole (the detail cuts comments at 4,000 characters). */
+export interface Deliverable { title: string; author: string; body: string; createdAt?: string }
+
+/** Naya Core's notes on how it split a card; not a deliverable. */
+const PLANNING_NOTE = /^(Dipecah oleh Naya Core|Dikerjakan langsung oleh)/
+/** People comment as "Name (Role)" (kanban-write.ts); agents by their code. */
+const PERSON = /\([^)]*\)\s*$/
+
+export function parseDeliverable(output: string): Deliverable | null {
+  const parsed = jsonPayload(output)
+  const root = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
+  const task = root.task && typeof root.task === 'object' ? root.task as Record<string, unknown> : undefined
+  const title = text(task?.title)
+  if (!task || !title) throw new Error('Unrecognized Kanban task output.')
+  const latest = records(root.comments)
+    .map((comment) => ({ author: text(comment.author) ?? '', body: typeof comment.body === 'string' ? comment.body : '', createdAt: epoch(comment.created_at) }))
+    .filter((comment) => comment.author && !PERSON.test(comment.author) && comment.body.trim() && !PLANNING_NOTE.test(comment.body) && !comment.body.startsWith('BLOCKED:'))
+    .at(-1)
+  if (!latest) return null
+  return compact({ title: clean(title, 500) ?? title, author: latest.author, body: clean(latest.body, 500_000) ?? '', createdAt: latest.createdAt })
+}
+
+export async function collectDeliverable(id: string, run: Run = systemRun, board?: string): Promise<Source<Deliverable | null>> {
+  if (!TASK_ID.test(id)) throw new Error('Invalid task id.')
+  if (board !== undefined && !BOARD_SLUG.test(board)) throw new Error('Invalid board.')
+  return read<Deliverable | null>(run, 'hermes', ['kanban', ...(board ? ['--board', board] : []), 'show', id, '--json'], parseDeliverable, null)
+}
+
 export async function collectTaskDetail(id: string, run: Run = systemRun, board?: string): Promise<TaskDetailSnapshot> {
   if (!TASK_ID.test(id)) throw new Error('Invalid task id.')
   if (board !== undefined && !BOARD_SLUG.test(board)) throw new Error('Invalid board.')
