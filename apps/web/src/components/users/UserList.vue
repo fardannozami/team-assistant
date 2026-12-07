@@ -11,7 +11,15 @@
           <div class="truncate font-semibold" :class="u.isActive ? 'text-text' : 'text-text-muted line-through'">
             {{ u.name }}<span v-if="u.email === me?.user.email" class="ml-2 text-xs font-normal text-text-muted">(Anda)</span>
           </div>
-          <div class="truncate text-xs text-text-muted">{{ u.email }}</div>
+          <div class="truncate text-xs text-text-muted">{{ u.viaWhatsApp ? `Akun WhatsApp · ${u.employeePhone ?? "anggota"}` : u.email }}</div>
+          <label v-if="!u.viaWhatsApp && canLink(u)" class="mt-2 flex flex-col gap-1 text-xs text-text-muted sm:flex-row sm:items-center sm:gap-2">
+            <span>Nomor WhatsApp (anggota)</span>
+            <select :value="u.employeeId ?? ''" :aria-label="`Anggota untuk ${u.name}`" class="min-h-10 rounded-xl border border-border bg-panel px-3 text-sm text-text" :disabled="!u.isActive || busy === u.id" @change="emit('link', u, ($event.target as HTMLSelectElement).value || null)">
+              <option value="">Belum terhubung</option>
+              <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }} · {{ m.phone }}{{ m.lead === "pm_sales" ? " · PM & Sales" : "" }}{{ m.userId && m.userId !== u.id ? " · sudah punya akun" : "" }}</option>
+            </select>
+          </label>
+          <div v-else-if="!u.viaWhatsApp && u.employeeName" class="mt-1 truncate text-xs text-text-muted">WhatsApp: {{ u.employeeName }} · {{ u.employeePhone }}</div>
         </div>
         <span v-if="u.isOwner" class="self-start rounded-full bg-accent/10 px-2.5 py-1 text-xs font-bold text-accent sm:self-center">Owner</span>
         <template v-else-if="u.email === me?.user.email">
@@ -34,11 +42,18 @@
 </template>
 
 <script setup lang="ts">
-import type { InvitableRole, Me, WebUser } from "../../api";
+import type { InvitableRole, LinkableMember, Me, WebUser } from "../../api";
 
-defineProps<{ users: WebUser[]; me: Me | null; loading: boolean; busy: string | null }>();
+const props = defineProps<{ users: WebUser[]; members: LinkableMember[]; me: Me | null; loading: boolean; busy: string | null }>();
 const emit = defineEmits<{
   update: [user: WebUser, input: { role?: InvitableRole; isActive?: boolean }];
   toggleActive: [user: WebUser];
+  link: [user: WebUser, employeeId: string | null];
 }>();
+
+/** Same rule as the API: the Owner links any account, an Admin their own and those below Admin. */
+function canLink(u: WebUser) {
+  if (props.me?.user.role === "Owner" || u.email === props.me?.user.email) return true;
+  return !u.isOwner && u.role !== "Admin";
+}
 </script>

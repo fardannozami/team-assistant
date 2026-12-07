@@ -61,7 +61,8 @@ Claude yang sengaja kosong).
 Job Analyzer ada di menu Naya untuk Owner, Admin, dan PM. PM bisa masuk dengan dua cara:
 
 - **Email:** admin mengundang email Google PM dengan role PM (Pengaturan › Users), lalu PM masuk ke
-  Naya dengan Google.
+  Naya dengan Google. Bila PM itu juga anggota tim (punya nomor WhatsApp), pilih anggotanya di kolom
+  *Nomor WhatsApp (anggota)* pada daftar Pengguna. Link WhatsApp lalu masuk ke akun Google yang sama.
 - **WhatsApp:** admin mengatur *Posisi* anggota menjadi **PM & Sales** di halaman Anggota. PM mengetik
   **JOB** (langsung ke Job Analyzer) atau **NAYA** ke bot dan mendapat link masuk sekali pakai
   (10 menit). Akun dari WhatsApp otomatis berperan PM, tanpa perlu menghubungkan akun manual.

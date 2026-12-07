@@ -156,6 +156,34 @@ describe.skipIf(!url)("WhatsApp accounts follow the PM & Sales position", () => 
     expect(await roleOf(devUser)).toBe("PM");
   });
 
+  test("linking the PM's Google account to their member makes WhatsApp sign into it", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { ensureEmployeeAccount } = await import("./modules/naya/accounts.js");
+    const { linkUserEmployee } = await import("./modules/users/service.js");
+    const [pmRole] = await db.select().from(schema.roles).where(eq(schema.roles.name, "PM"));
+    const [adminRole] = await db.select().from(schema.roles).where(eq(schema.roles.name, "Admin"));
+    const rina = await member("6281300000005", "pm_sales");
+    const whatsapp = (await ensureEmployeeAccount(rina))!;
+    const [google] = await db.insert(schema.users).values({ workspaceId, email: `rina-${workspaceId}@test.local`, name: "Rina", roleId: pmRole.id }).returning();
+    const [actor] = await db.insert(schema.users).values({ workspaceId, email: `admin-${workspaceId}@test.local`, name: "Admin", roleId: adminRole.id }).returning();
+
+    const { user, replaced } = await linkUserEmployee(workspaceId, google.id, rina.id, { id: actor.id, role: "Admin" });
+    expect(user).toMatchObject({ employeeId: rina.id, employeePhone: "6281300000005", viaWhatsApp: false });
+    expect(replaced).toBe(whatsapp);
+    const [old] = await db.select().from(schema.users).where(eq(schema.users.id, whatsapp));
+    expect(old.isActive).toBe(false);
+    const [linked] = await db.select().from(schema.employees).where(eq(schema.employees.id, rina.id));
+    expect(await ensureEmployeeAccount(linked)).toBe(google.id);
+    expect(await roleOf(google.id)).toBe("PM");
+
+    // Unlinking frees the member; an Admin may not link another Admin, nor a WhatsApp-made account.
+    expect((await linkUserEmployee(workspaceId, google.id, null, { id: actor.id, role: "Admin" })).user.employeeId).toBeNull();
+    const [otherAdmin] = await db.insert(schema.users).values({ workspaceId, email: `admin2-${workspaceId}@test.local`, name: "Admin 2", roleId: adminRole.id }).returning();
+    await expect(linkUserEmployee(workspaceId, otherAdmin.id, rina.id, { id: actor.id, role: "Admin" })).rejects.toThrow("Hanya Owner");
+    await expect(linkUserEmployee(workspaceId, whatsapp, rina.id, { id: actor.id, role: "Owner" })).rejects.toThrow("WhatsApp");
+    expect((await linkUserEmployee(workspaceId, actor.id, rina.id, { id: actor.id, role: "Admin" })).user.employeeId).toBe(rina.id);
+  });
+
   test("a role set in Settings › Users, or a Google account, is left alone", async () => {
     const { eq } = await import("drizzle-orm");
     const { ensureEmployeeAccount } = await import("./modules/naya/accounts.js");

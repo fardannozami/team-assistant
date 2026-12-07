@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createDbClient, roles, users, workspaceInvites, workspaces } from "@repo/database";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { createDbClient, employees, roles, users, workspaceInvites, workspaces } from "@repo/database";
+import { and, asc, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { InviteUserInput, UpdateWebUserInput } from "@repo/shared";
 import { HttpError } from "../../lib/http-error.js";
 
@@ -147,15 +147,73 @@ export async function acceptPendingInvite(email: string, name: string) {
 
 // ---- Web users ----
 
+/** Accounts made from a WhatsApp number (see naya/accounts.ts) carry a placeholder email under this domain. */
+const WHATSAPP_EMAIL = "@naya.invalid";
+
 export async function listWebUsers(workspaceId: string) {
   const [workspace] = await db.select({ ownerUserId: workspaces.ownerUserId }).from(workspaces).where(eq(workspaces.id, workspaceId));
   const rows = await db
-    .select({ id: users.id, name: users.name, email: users.email, role: roles.name, isActive: users.isActive, createdAt: users.createdAt })
+    .select({
+      id: users.id, name: users.name, email: users.email, role: roles.name, isActive: users.isActive, createdAt: users.createdAt,
+      employeeId: employees.id, employeeName: employees.name, employeePhone: employees.phone,
+    })
     .from(users)
     .leftJoin(roles, eq(users.roleId, roles.id))
+    .leftJoin(employees, and(eq(employees.userId, users.id), eq(employees.workspaceId, workspaceId)))
     .where(eq(users.workspaceId, workspaceId))
     .orderBy(users.createdAt);
-  return rows.map((r) => ({ ...r, isOwner: r.id === workspace?.ownerUserId || r.role === "Owner" }));
+  // A user is linked to at most one member; should two point at it, the list still shows the account once.
+  const seen = new Set<string>();
+  return rows
+    .filter((r) => !seen.has(r.id) && seen.add(r.id))
+    .map((r) => ({ ...r, isOwner: r.id === workspace?.ownerUserId || r.role === "Owner", viaWhatsApp: r.email.endsWith(WHATSAPP_EMAIL) }));
+}
+
+/** Active team members, to pick the one a dashboard account belongs to. */
+export async function listLinkableMembers(workspaceId: string) {
+  return db
+    .select({ id: employees.id, name: employees.name, phone: employees.phone, lead: employees.lead, userId: employees.userId })
+    .from(employees)
+    .where(and(eq(employees.workspaceId, workspaceId), eq(employees.isActive, true)))
+    .orderBy(asc(employees.name));
+}
+
+/**
+ * Links a dashboard account to the team member (WhatsApp number) it belongs to, so a WhatsApp link
+ * ("NAYA", "JOB", a handover) signs that person into this same account. The member's former
+ * WhatsApp-made account, if any, is turned off: one person, one account. An Admin may link only their
+ * own account and those below Admin; the Owner may link any.
+ */
+export async function linkUserEmployee(
+  workspaceId: string,
+  id: string,
+  employeeId: string | null,
+  actor: { id: string | null; role: string | null },
+) {
+  const target = (await listWebUsers(workspaceId)).find((u) => u.id === id);
+  if (!target) throw new HttpError(404, "Pengguna tidak ditemukan");
+  if (target.viaWhatsApp) throw new HttpError(400, "Akun ini dibuat dari WhatsApp dan sudah terhubung ke anggotanya.");
+  if (actor.role !== "Owner" && id !== actor.id && (target.isOwner || target.role === "Admin")) {
+    throw new HttpError(403, "Hanya Owner yang bisa menghubungkan akun Owner atau Admin lain.");
+  }
+  let replaced = null as string | null;
+  await db.transaction(async (tx) => {
+    // Whatever member pointed at this account lets go of it first.
+    await tx.update(employees).set({ userId: null, updatedAt: new Date() }).where(and(eq(employees.workspaceId, workspaceId), eq(employees.userId, id)));
+    if (!employeeId) return;
+    const [member] = await tx.select({ userId: employees.userId }).from(employees).where(and(eq(employees.id, employeeId), eq(employees.workspaceId, workspaceId))).limit(1);
+    if (!member) throw new HttpError(404, "Anggota tidak ditemukan");
+    await tx.update(employees).set({ userId: id, updatedAt: new Date() }).where(eq(employees.id, employeeId));
+    if (member.userId && member.userId !== id) {
+      const [former] = await tx
+        .update(users)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(and(eq(users.id, member.userId), eq(users.workspaceId, workspaceId), sql`${users.email} like ${`%${WHATSAPP_EMAIL}`}`, ne(users.id, id)))
+        .returning({ id: users.id });
+      replaced = former?.id ?? null;
+    }
+  });
+  return { user: (await listWebUsers(workspaceId)).find((u) => u.id === id)!, replaced };
 }
 
 /** Role/active changes for invited users; the Owner and oneself are off limits. */
