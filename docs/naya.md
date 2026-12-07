@@ -24,6 +24,8 @@ The Hermes Kanban is the source of truth:
 | Selesai (approved) | Every checklist item *Selesai*: `complete --result "Disetujui oleh …"` |
 | Feedback / revisi | Checklist items with *Feedback* (and none *Ditolak*): `reopen-review --reason "…"` listing each item's note. The agent sees it as a comment when it reworks |
 | Ditolak | A checklist item *Ditolak*, or *Tolak seluruh kartu*: `block --kind needs_input "[Ditolak oleh …] …"` |
+| Tertahan, then *Jawab & lanjutkan* | A blocked card (the agent failed, needs input, or was rejected). The optional answer is added as a comment (`[Dicoba lagi oleh …] …`) and the card goes back to the queue, where the agent reads it |
+| Comments | For people only (`naya_team_comments`): the agent never reads them. People do not comment to the agent; what it should change goes in *Feedback*, and a blocked card's answer goes in *Jawab & lanjutkan*. The card's Hermes comments (the agent's results and notes, feedback, answers) show as *Hasil & catatan agent* |
 
 ### The agent roster
 

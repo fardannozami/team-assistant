@@ -22,7 +22,7 @@ export const PILLS: Record<Pill, { label: string; legend: string; statuses: stri
   queue: { label: '◌ Antre', legend: 'menunggu diambil agent', statuses: ['triage', 'todo', 'scheduled', 'ready'] },
   ai: { label: '● AI mengerjakan', legend: 'sedang dikerjakan agent', statuses: ['running'] },
   review: { label: '↻ Perlu review', legend: 'menunggu keputusan Anda', statuses: ['review'] },
-  blocked: { label: '✕ Ditolak / tertahan', legend: 'wajib alasan, lalu Coba lagi', statuses: ['blocked'] },
+  blocked: { label: '✕ Ditolak / tertahan', legend: 'wajib alasan, lalu Jawab & lanjutkan', statuses: ['blocked'] },
   done: { label: '✓ Selesai', legend: 'disetujui manusia', statuses: ['done', 'archived'] },
 }
 export const pillOf = (status: string): Pill => (Object.keys(PILLS) as Pill[]).find((pill) => PILLS[pill].statuses.includes(status)) ?? 'queue'

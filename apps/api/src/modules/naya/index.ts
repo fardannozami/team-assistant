@@ -160,10 +160,12 @@ nayaApi.post("/tasks", ...team, async (c) => {
 });
 
 // Approving and asking for changes go through the checklist (below), so a card only completes
-// once every item is Selesai. Rejecting the whole card, retrying and commenting stay card-wide.
-for (const action of ["reject", "comment", "retry"] as const) {
+// once every item is Selesai. Rejecting the whole card and retrying stay card-wide. People do not
+// comment to the agent: what it should do differently goes in Feedback, and a blocked card's answer
+// rides on its retry ("Jawab & lanjutkan"). Comments are for the team only (below).
+for (const action of ["reject", "retry"] as const) {
   nayaApi.post(`/tasks/:id/${action}`, ...team, async (c) => {
-    allow(c, action === "comment" ? "comment" : "review");
+    allow(c, "review");
     const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
     const actor = await actorOf(c);
     const id = c.req.param("id");
