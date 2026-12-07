@@ -315,7 +315,8 @@ export const nayaBrands = pgTable(
 );
 
 /**
- * A TUGAS over WhatsApp, talked through with Naya (Claude Code on the host) before it becomes a card.
+ * A conversation with Naya over WhatsApp (Claude Code on the host): a TUGAS talked through before it
+ * becomes a card, or a DISKUSI, a free chat any member may start (kind "tugas" | "diskusi").
  * open | sent (became a card) | cancelled | closed (timed out or a standup came; LANJUT reopens it).
  * `turns` counts the person's messages, `briefTurn` the ones Naya has answered: more turns than
  * that is a turn waiting for Naya.
@@ -329,6 +330,7 @@ export const nayaDiscussions = pgTable(
       .notNull()
       .references(() => employees.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").notNull().default("tugas"),
     status: text("status").notNull().default("open"),
     closedReason: text("closed_reason"),
     brandId: uuid("brand_id").references(() => nayaBrands.id, { onDelete: "set null" }),

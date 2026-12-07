@@ -236,4 +236,59 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
       expect((await app.request("/naya/discussions/next", { headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
     });
   });
+
+  describe("DISKUSI: a chat with Naya for everyone", () => {
+    const daemon = (path: string, init: RequestInit = {}) =>
+      app.request(`/naya/discussions${path}`, { ...init, headers: { "content-type": "application/json", "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": workspaceId } });
+    const next = async () => (await (await daemon("/next")).json()).discussion;
+    const answer = (id: string, body: unknown) => daemon(`/${id}/answer`, { method: "POST", body: JSON.stringify(body) });
+
+    test("any member chats until STOP; KIRIM is for those who may instruct", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { diskusiReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      const [dev] = await db.select().from(schema.employees).where(eq(schema.employees.phone, "6281400000001"));
+      expect(await diskusiReply(dev, "DISKUSI")).toContain("mau diskusi apa?");
+      expect(await next()).toBeNull();
+      expect(await discussionMessageReply(dev, "Bagaimana cara menulis commit message yang baik?")).toBe("");
+
+      const turn = await next();
+      expect(turn).toMatchObject({ kind: "diskusi", turn: 1 });
+      expect(turn.schema.required).toEqual(["reply"]);
+      expect(turn.system).toContain("asisten AI tim");
+      expect(turn.prompt).not.toContain("current_brief");
+      await answer(turn.id, { turn: 1, reply: "Pakai kalimat perintah, singkat, jelaskan kenapa." });
+      expect(sent.at(-1)).toEqual({ jid: "6281400000001@s.whatsapp.net", text: "Pakai kalimat perintah, singkat, jelaskan kenapa." });
+
+      expect(await discussionMessageReply(dev, "KIRIM")).toContain("Hanya Owner, Admin, dan PM");
+      expect(await discussionMessageReply(dev, "stop")).toContain("Diskusi selesai");
+      expect(await discussionMessageReply(dev, "halo")).toBeNull();
+    });
+
+    test("a PM turns a DISKUSI into a TUGAS with KIRIM", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { diskusiReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      const [pm] = await db.select().from(schema.employees).where(eq(schema.employees.phone, "6281400000002"));
+      expect(await diskusiReply(pm, "DISKUSI ide konten Ramadan untuk klien retail")).toContain("Naya sedang memikirkan");
+      const chat = await next();
+      expect(chat.kind).toBe("diskusi");
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("masih membalas");
+      await answer(chat.id, { turn: 1, reply: "Tiga ide: ..." });
+
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("menyusun draft brief");
+      const brief = await next();
+      expect(brief).toMatchObject({ id: chat.id, kind: "tugas", turn: 2 });
+      expect(brief.system).toContain("BRAND BIBLE: Digdaya");
+      expect(brief.prompt).toContain("[Naya] Tiga ide: ...");
+      expect(brief.prompt).toContain("Jadikan diskusi ini tugas");
+      await answer(chat.id, { turn: 2, reply: "Ini briefnya.", brief: { title: "Konten Ramadan", body: "Tiga ide konten." }, ready: true });
+      expect(sent.at(-1)!.text).toContain("*Konten Ramadan*");
+
+      const before = instructed.length;
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("Instruksi diterima");
+      expect(instructed).toHaveLength(before + 1);
+      const [row] = await db.select().from(schema.nayaDiscussions).where(eq(schema.nayaDiscussions.id, chat.id));
+      expect(row).toMatchObject({ kind: "tugas", status: "sent" });
+    });
+  });
 });
+

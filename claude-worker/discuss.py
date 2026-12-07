@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Naya's side of a TUGAS discussion over WhatsApp, answered by Claude Code on the host.
+"""Naya's side of WhatsApp conversations, answered by Claude Code on the host.
 
-Someone sends TUGAS to the WhatsApp bot; before the task reaches the agents, Naya talks it through
-with them and keeps a draft brief, which KIRIM sends to the Kanban. This daemon runs all the time
+TUGAS: before a task reaches the agents, Naya talks it through and keeps a draft brief, which KIRIM
+sends to the Kanban. DISKUSI: any member chats with Naya until STOP. This daemon runs all the time
 (systemd, not cron) and long-polls daily's API for the next message waiting for Naya, so a reply
 starts the moment the person writes. For each turn the API hands over the system prompt, the
 conversation and the JSON schema; Claude answers with a WhatsApp reply and the updated brief, and the
@@ -28,7 +28,12 @@ WORKDIR = HERE / "work-discuss"      # Claude's cwd: empty, no CLAUDE.md
 API_URL = os.environ.get("NAYA_API_URL", "http://localhost:4000").rstrip("/")
 INTERNAL_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "")
 WORKSPACE_ID = os.environ.get("NAYA_WORKSPACE_ID", "")
-MODEL = os.environ.get("NAYA_DISCUSS_MODEL", "")      # empty: Claude Code's default model
+# A brief steers the agents' work, so it gets the stronger model; a chat the cheap, fast one.
+# Aliases ("sonnet", "haiku", "opus") follow Claude Code's latest; empty: Claude Code's default.
+MODELS = {
+    "tugas": os.environ.get("NAYA_DISCUSS_MODEL", "sonnet"),
+    "diskusi": os.environ.get("NAYA_CHAT_MODEL", "haiku"),
+}
 PARALLEL = max(1, int(os.environ.get("NAYA_DISCUSS_PARALLEL", "2")))  # people answered at once
 CLAUDE_TIMEOUT = 180                 # the API gives a turn to another poll after 5 minutes
 WAIT_S = 8                           # the API holds a poll at most 8 s
@@ -49,7 +54,7 @@ def api(method: str, path: str, body: dict | None = None, timeout: float = 30) -
         return json.loads(res.read() or b"{}")
 
 
-def claude(system: str, prompt: str, schema: dict) -> dict:
+def claude(system: str, prompt: str, schema: dict, model: str) -> dict:
     WORKDIR.mkdir(exist_ok=True)
     cmd = [
         "claude", "-p",
@@ -60,8 +65,8 @@ def claude(system: str, prompt: str, schema: dict) -> dict:
         "--no-session-persistence",
         "--append-system-prompt", system,
     ]
-    if MODEL:
-        cmd += ["--model", MODEL]
+    if model:
+        cmd += ["--model", model]
     p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=WORKDIR)
     if p.returncode != 0:
         raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-800:]}")
@@ -75,9 +80,12 @@ def claude(system: str, prompt: str, schema: dict) -> dict:
 def answer(d: dict) -> None:
     started = time.time()
     try:
-        data = claude(d["system"], d["prompt"], d["schema"])
-        body = {"turn": d["turn"], "reply": data["reply"], "brief": data["brief"], "ready": bool(data.get("ready"))}
-        log(f"{d['id']} turn {d['turn']}: answered in {time.time() - started:.0f}s")
+        kind = d.get("kind", "tugas")
+        data = claude(d["system"], d["prompt"], d["schema"], MODELS.get(kind, MODELS["tugas"]))
+        body = {"turn": d["turn"], "reply": data["reply"]}
+        if "brief" in data:
+            body |= {"brief": data["brief"], "ready": bool(data.get("ready"))}
+        log(f"{d['id']} {kind} turn {d['turn']}: answered in {time.time() - started:.0f}s")
     except Exception as e:  # noqa: BLE001 - every failure is reported to the person, not retried
         body = {"turn": d["turn"], "error": str(e)[:2000]}
         log(f"{d['id']} turn {d['turn']}: failed: {e}")

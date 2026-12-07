@@ -334,6 +334,7 @@ describe("talking a TUGAS through", () => {
     expect(discussionCommand(" kirim ")).toBe("send");
     expect(discussionCommand("Batal.")).toBe("cancel");
     expect(discussionCommand("LANJUT")).toBe("resume");
+    expect(discussionCommand("stop")).toBe("cancel");
     expect(discussionCommand("kirim ke klien besok")).toBeNull();
     expect(passesThrough("STANDUP")).toBe(true);
     expect(passesThrough("ubah standup")).toBe(true);

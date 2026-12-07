@@ -4,7 +4,7 @@ import { handleStandupMessage } from "../../standups/engine.js";
 import { handleCheckinMessage } from "../../checkins/engine.js";
 import { handleAdminMessage } from "../admin.js";
 import { isJobKeyword, isNayaKeyword, jobLoginReply, nayaLoginReply } from "../../naya/login.js";
-import { discussionMessageReply, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
+import { discussionMessageReply, diskusiReply, isDiskusiKeyword, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
 import { replyText } from "./send.js";
 import { logger, markProcessed, type BotState, type Socket } from "./state.js";
 
@@ -96,6 +96,7 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
       (employee && isNayaKeyword(body) ? await nayaLoginReply(employee) : null) ??
       (employee && isJobKeyword(body) ? await jobLoginReply(employee) : null) ??
       (employee && isTugasKeyword(body) ? await tugasReply(employee, body) : null) ??
+      (employee && isDiskusiKeyword(body) ? await diskusiReply(employee, body) : null) ??
       // An open TUGAS discussion takes the message ("" = Naya answers in a moment).
       (employee && body.trim() ? await discussionMessageReply(employee, body) : null) ??
       (await handleAdminMessage({ workspaceId, phone, body, employee, roleName })) ??

@@ -8,8 +8,9 @@ import { ensureEmployeeAccount, type EmployeeRef } from "./accounts.js";
 import { hermesConfigured } from "./bridge.js";
 import { createInstruction } from "./instruct.js";
 import { cardPath } from "./notify.js";
-import { brandKey, discussionReply, pickBrand, splitBrand, startDiscussion, type BrandList, type Instructor } from "./discussions.js";
+import { brandKey, discussionReply, pickBrand, splitBrand, startChat, startDiscussion, type BrandList, type Instructor } from "./discussions.js";
 
+// "DISKUSI" over WhatsApp: a free chat with Naya for any member (discussions.ts); STOP ends it.
 // "TUGAS" over WhatsApp: an instruction to Naya from Owner, Admin or PM, the same as the dashboard's
 // "Instruksi ke Naya". It is talked through with Naya first (discussions.ts) and goes to the agents
 // on KIRIM; "TUGAS LANGSUNG" sends it straight away. The first line is the title, the next lines the
@@ -28,6 +29,13 @@ const TITLE_MAX = 200;
 
 export function isTugasKeyword(body: string): boolean {
   return KEYWORD.test(body);
+}
+
+/** "DISKUSI [topik]": a free chat with Naya, for any member. */
+const CHAT_KEYWORD = /^\s*DISKUSI(?=\s|:|$)[\s:]*/i;
+
+export function isDiskusiKeyword(body: string): boolean {
+  return CHAT_KEYWORD.test(body);
 }
 
 export { brandKey };
@@ -130,6 +138,20 @@ export async function tugasReply(employee: EmployeeRef, text: string): Promise<s
     link,
     "Link hanya untuk Anda, sekali pakai, berlaku 12 jam; setelah itu ketik NAYA untuk link baru.",
   ].join("\n");
+}
+
+/**
+ * The reply to "DISKUSI ...": a chat with Naya, open to every member whose account is active. Null
+ * when Naya is not set up here.
+ */
+export async function diskusiReply(employee: EmployeeRef, text: string): Promise<string | null> {
+  if (!appUrl("naya")) return null;
+  // The host daemon answers the operator workspace only.
+  if (!isOperatorWorkspace(employee.workspaceId)) return "Diskusi dengan Naya belum aktif di workspace ini.";
+  const userId = await ensureEmployeeAccount(employee);
+  if (!userId) return "Akun Naya Anda sedang dinonaktifkan. Hubungi admin.";
+  const [user] = await db.select({ name: users.name, role: roles.name }).from(users).leftJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, userId)).limit(1);
+  return startChat(employee, { userId, name: user?.name ?? employee.name, role: user?.role ?? null }, text.replace(CHAT_KEYWORD, ""), await brandsOf(employee.workspaceId));
 }
 
 /** A message for an open discussion (or LANJUT); null when there is none or it is a known command, "" when Naya answers later. */

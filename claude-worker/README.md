@@ -78,7 +78,11 @@ File yang dibuat saat berjalan (tidak masuk git): `worker.log`, `.lock`, dan `wo
 mulai adalah klaim dari run yang mati (deploy, crash) dan dikembalikan ke antrean;
 `hermes kanban` dicoba ulang beberapa kali saat container Hermes sedang di-restart.
 
-## Diskusi TUGAS lewat WhatsApp (`discuss.py`)
+## Diskusi lewat WhatsApp (`discuss.py`)
+
+Semua anggota bisa mengetik `DISKUSI [topik]` untuk mengobrol dengan Naya (tanya jawab, brainstorming,
+merapikan tulisan) sampai `STOP`. Owner, Admin, dan PM bisa membalas `KIRIM` di tengah diskusi; Naya
+lalu menyusun draft brief dari obrolan itu, dan alurnya lanjut seperti `TUGAS` di bawah.
 
 `TUGAS <judul>` di WhatsApp tidak langsung jadi kartu. Naya (Claude Code di host) mendiskusikannya
 dulu: menangkap maksudnya, bertanya paling banyak 3 hal, dan menyusun draft brief. Balasan `KIRIM`
@@ -116,6 +120,11 @@ WantedBy=multi-user.target
 systemctl daemon-reload && systemctl enable --now naya-discuss
 ```
 
-Opsional: `NAYA_DISCUSS_MODEL` (default model Claude Code) dan `NAYA_DISCUSS_PARALLEL` (berapa orang
-dijawab bersamaan, default 2). Kalau layanan ini mati, pesan diskusi tidak dibalas; setelah 2 menit
+Model per jenis percakapan:
+
+- `NAYA_CHAT_MODEL` untuk `DISKUSI`, default `haiku`: murah dan cepat, cukup untuk obrolan.
+- `NAYA_DISCUSS_MODEL` untuk brief `TUGAS`, default `sonnet`: brief menentukan hasil kerja agent.
+
+Isi dengan alias (`haiku`, `sonnet`, `opus`) atau nama model lengkap. `NAYA_DISCUSS_PARALLEL` mengatur
+berapa orang dijawab bersamaan (default 2). Kalau layanan ini mati, pesan diskusi tidak dibalas; setelah 2 menit
 bot memberi tahu orangnya dan menyarankan `TUGAS LANGSUNG`.

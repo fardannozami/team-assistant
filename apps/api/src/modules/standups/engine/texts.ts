@@ -21,6 +21,8 @@ export const EMPLOYEE_MENU = [
   "CHECKOUT MINGGUAN - isi/lanjutkan check-out mingguan",
   "MOOD - isi/lanjutkan ice breaking awal minggu",
   "BANTUAN - tampilkan pesan ini",
+  "",
+  "DISKUSI - ngobrol dengan Naya (asisten AI); STOP untuk mengakhiri",
 ].join("\n");
 
 export const EDIT_HINT = "Untuk mengubah, kirim UBAH STANDUP diikuti bagiannya, contoh: UBAH STANDUP hari ini: lanjut integrasi payment";

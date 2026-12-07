@@ -1,0 +1,1 @@
+ALTER TABLE "naya_discussions" ADD COLUMN "kind" text DEFAULT 'tugas' NOT NULL;
