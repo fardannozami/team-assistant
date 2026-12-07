@@ -199,16 +199,19 @@ describe.skipIf(!url)("tenant isolation", () => {
     expect(await say("BANTUAN")).toContain("UBAH STANDUP");
     expect(await say("UBAH STANDUP kendala: x")).toContain("Kirim STANDUP");
 
-    expect(await say("STANDUP")).toContain("Apa yang kamu kerjakan kemarin?");
-    expect(await say("bikin halaman login")).toContain("Diterima kemarin");
-    expect(await say("hari ini: integrasi API. kendala: tidak ada")).toContain("Standup tercatat");
+    // The morning asks only today's plan; "kemarin" comes from the checkout, blockers at checkout.
+    const opening = await say("STANDUP");
+    expect(opening).toContain("Apa rencanamu hari ini?");
+    expect(opening).not.toContain("kemarin?");
+    const recorded = await say("integrasi API");
+    expect(recorded).toContain("Standup tercatat");
+    expect(recorded).toContain("Rencana hari ini: integrasi API");
 
     // Completed: free text (even with words like "sekarang"/"masalah") is not an edit.
     expect(await say("tolong cek masalah server sekarang")).toBeNull();
     expect(await say("STANDUP")).toContain("sudah tercatat");
-    const edited = await say("ubah standup kendala: menunggu akses server");
-    expect(edited).toContain("Kendala: menunggu akses server");
-    expect(edited).toContain("Hari ini: integrasi API");
+    const edited = await say("ubah standup hari ini: integrasi API dan halaman login");
+    expect(edited).toContain("Rencana hari ini: integrasi API dan halaman login");
   });
 
   test("AI policy: employees off by default, limits apply before any model call", async () => {
@@ -260,21 +263,23 @@ describe.skipIf(!url)("tenant isolation", () => {
     const first = await sendStandupReminders(ws.b.id, { date, send });
     expect(first).toMatchObject({ sent: 1, created: 1 });
     expect(outbox.map((m) => m.to)).toEqual([phone]); // admins are not reminded
-    expect(outbox[0]!.text).toContain("Apa yang kamu kerjakan kemarin?");
+    expect(outbox[0]!.text).toContain("Apa rencanamu hari ini?");
+    expect(outbox[0]!.text).not.toContain("kemarin?");
 
+    // A correction of "kemarin" is kept, but today's plan is still what the reminder asks for.
     await handleStandupMessage({ employee, body: "kemarin: rapat klien", date });
     outbox.length = 0;
     await sendStandupReminders(ws.b.id, { date, send });
-    expect(outbox[0]!.text).toContain("belum lengkap");
+    expect(outbox[0]!.text).toContain("belum mengirim rencana hari ini");
     expect(outbox[0]!.text).not.toContain("kemarin?");
-    expect(outbox[0]!.text).toContain("Apa rencanamu hari ini?");
 
     outbox.length = 0;
     await sendStandupSummary(ws.b.id, { date, send });
     expect(outbox).toHaveLength(1);
     expect(outbox[0]!.to).toBe(admin!.phone);
     expect(outbox[0]!.text).toContain("0 dari 1 sudah mengisi");
-    expect(outbox[0]!.text).toContain("Emp b: kurang hari ini, kendala");
+    // The morning counts only today's plan: without it the standup has not started.
+    expect(outbox[0]!.text).toContain("Emp b: belum mulai");
 
     expect(await closeStandups(ws.b.id, { date })).toMatchObject({ missed: 1 });
     expect(await handleStandupMessage({ employee, body: "hari ini: coding", date })).toBeNull();

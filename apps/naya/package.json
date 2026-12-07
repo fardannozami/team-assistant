@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Naya (naya.digdaya.co): the AI team's 3D office on Hermes, on daily's API. UI adapted from Ruang (MIT, \u00a9 yugienugraha).",
+  "description": "Naya (naya.digdaya.co): the AI team's 3D office on Hermes, on daily's API. UI adapted from Ruang (MIT, © yugienugraha).",
   "scripts": {
     "dev": "vite --port 3001",
     "build": "tsc -p tsconfig.json && vite build",
@@ -31,7 +31,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^16.3.0",
-    "jsdom": "^30.1.1",
+    "happy-dom": "^20.14.6",
     "typescript": "~5.9.2",
     "typescript-eslint": "^8.44.1",
     "vite": "^7.1.7",
