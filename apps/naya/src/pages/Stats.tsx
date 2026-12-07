@@ -31,7 +31,7 @@ export function Stats({ dashboard, pending = false, onNavigate }: { dashboard: D
       <StatTile label="Gateway berjalan" value={`${office.gatewaysReachable} / ${office.gatewaysDeclared}`} detail="Profil Hermes" onClick={go('Agents')}/>
       <StatTile label="Kru aktif" value={`${office.active} / ${office.declared}`} detail={`${office.idle} santai · ${office.offline} offline · ${office.unknown} tidak diketahui`} />
       <StatTile label="Tugas terbuka" value={tasks.availability === 'available' ? formatNumber(openTasks) : 'Tidak tersedia'} detail={tasks.availability === 'available' ? `${formatNumber(tasks.total)} total · ${tasks.byStatus.running ?? 0} dikerjakan` : undefined} onClick={go('Task Board')}/>
-      <StatTile label="Job terjadwal" value={availableCount(calendar)} detail={calendar.availability === 'available' ? `${calendar.active} aktif · ${calendar.paused} dijeda` : undefined} onClick={go('Calendar')}/>
+      <StatTile label="Job terjadwal" value={availableCount(calendar)} detail={calendar.availability === 'available' ? `${calendar.active} aktif · ${calendar.paused} dijeda` : undefined}/>
       <StatTile label="Sesi terbaru" value={availableCount(activity)} detail={channels.activeSessions !== undefined ? `${channels.activeSessions} aktif sekarang` : '20 terakhir'}/>
       <StatTile label="Skill aktif" value={availableCount(knowledge)} detail={knowledge.availability === 'available' ? `${Object.keys(knowledge.byCategory).length} kategori` : undefined}/>
       <StatTile label="Kanal" value={availableCount(channels, 'diatur')} detail={channels.availability === 'available' ? `${channels.connected} terhubung` : undefined} />

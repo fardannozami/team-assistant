@@ -36,7 +36,7 @@ export function Office({ dashboard, dashboardPending = false, onNavigate }: { da
   const [panel, setPanel] = useState<PanelTab | undefined>(() => typeof window === 'undefined' ? undefined : storedPanel())
   const [overlay, setOverlay] = useState<OverlayKind | undefined>()
   const me = useMe()
-  // Kalender and Token only for those who may see those pages; the tasks overlay shows one's own cards.
+  // Kalender and Token only for those who may see them; the tasks overlay shows one's own cards.
   const overlays = (['chat', 'tasks', 'calendar', 'usage'] as const).filter((item) => item === 'calendar' ? me?.can.see.calendar : item === 'usage' ? me?.can.see.usage : true)
   const choosePanel = (next: PanelTab | undefined) => {
     setPanel(next)

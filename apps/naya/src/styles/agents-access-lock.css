@@ -80,8 +80,7 @@
 .usage-bars b { font-weight: 500; text-align: right; }
 .usage-bars small { color: var(--text-muted); text-align: right; }
 .office-panel .usage-sections { grid-template-columns: 1fr; }
-.usage-page { margin-top: 20px; }
-.usage-page .usage-card, .office-overlay .usage-card { margin-bottom: 0; }
+.office-overlay .usage-card { margin-bottom: 0; }
 
 /* Floor switcher of the 3D office: an elevator panel, the upper floor on top */
 .office-3d-floors { display: flex; flex-direction: column; gap: 6px; left: 10px; position: absolute; top: 10px; z-index: 2; }

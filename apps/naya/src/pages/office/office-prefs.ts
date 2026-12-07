@@ -45,4 +45,4 @@ export function leadAgent(chat: readonly string[]): string | undefined {
 }
 
 export type OverlayKind = 'tasks' | 'calendar' | 'usage' | 'chat'
-export const OVERLAYS: Record<OverlayKind, { title: string; page?: Page }> = { tasks: { title: 'Papan tugas', page: 'Task Board' }, calendar: { title: 'Kalender', page: 'Calendar' }, usage: { title: 'Pemakaian token', page: 'Usage' }, chat: { title: 'Tanya Naya' } }
+export const OVERLAYS: Record<OverlayKind, { title: string; page?: Page }> = { tasks: { title: 'Papan tugas', page: 'Task Board' }, calendar: { title: 'Kalender' }, usage: { title: 'Pemakaian token' }, chat: { title: 'Tanya Naya' } }

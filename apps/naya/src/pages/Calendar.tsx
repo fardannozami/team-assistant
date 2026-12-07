@@ -1,14 +1,11 @@
 import { useState } from 'react'
 import { dayKey, monthEntries, type CalendarEntry } from '../cron-calendar.ts'
-import { agentLabel, formatDateTime, statusTone } from '../format.ts'
+import { agentLabel } from '../format.ts'
 import { usePolling } from '../polling.ts'
 import { useAgentName, type AgentName } from '../agent-name.ts'
 import type { CalendarSnapshot, ScheduledJob } from '../types.ts'
-import { EmptyState, LoadingState, PageTitle, SourceStatus, Unavailable } from '../ui.tsx'
+import { LoadingState, Unavailable } from '../ui.tsx'
 
-/** Hermes cron job statuses in Indonesian; the values stay as Hermes sends them. */
-const JOB_STATUS_LABEL: Record<string, string> = { active: 'aktif', scheduled: 'terjadwal', paused: 'dijeda', completed: 'selesai', done: 'selesai', disabled: 'nonaktif', failed: 'gagal', error: 'error' }
-const jobStatusLabel = (status: string) => JOB_STATUS_LABEL[status.toLowerCase()] ?? status
 const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
 const KIND_LABEL: Record<CalendarEntry['kind'], string> = { run: 'Jadwal jalan', interval: 'Berulang sepanjang hari', overdue: 'Terlambat', 'last-ok': 'Terakhir jalan · ok', 'last-failed': 'Terakhir jalan · gagal' }
 
@@ -78,26 +75,5 @@ export function CalendarOverlayView() {
     <Unavailable source={jobs} request={snapshot}/>
     {failed && <FailedProfiles profiles={failed} agentName={agentName}/>}
     {jobs?.availability === 'available' && <MonthView jobs={jobs.data} agentName={agentName}/>}
-  </>
-}
-
-export function Calendar() {
-  const snapshot = usePolling<CalendarSnapshot>('/api/calendar', 30_000)
-  const agentName = useAgentName()
-  const data = snapshot.status === 'ready' ? snapshot.data : undefined
-  const jobs = data?.jobs
-  const sorted = [...(jobs?.data ?? [])].sort((a, b) => (a.nextRun ?? '~').localeCompare(b.nextRun ?? '~'))
-  return <><PageTitle eyebrow="HERMES CRON" title="Kalender">Cron job Hermes terjadwal dari setiap agent (Hermes menyimpan cron per profile), termasuk yang dijeda dan selesai. Acara kalender umum tidak ditampilkan.</PageTitle>
-    <SourceStatus source={jobs} fetchedAt={data?.fetchedAt} request={snapshot}/><Unavailable source={jobs} request={snapshot}/>
-    {data?.failedProfiles && <FailedProfiles profiles={data.failedProfiles} agentName={agentName}/>}
-    {jobs?.availability === 'available' && sorted.length > 0 && <MonthView jobs={jobs.data} agentName={agentName}/>}
-    {jobs?.availability === 'available' && (sorted.length === 0 ? <EmptyState title="Belum ada job terjadwal">Hermes tidak melaporkan cron job apa pun. Minta Naya lewat Tanya Naya untuk menjadwalkan pekerjaan rutin.</EmptyState> : <section className="data-list">{sorted.map((job) => <article key={`${job.agent ?? ''}:${job.id ?? `${job.name}-${job.schedule}`}`}>
-      <div><h2>{job.name}{job.agent && <span className="chip job-agent">{agentName(job.agent)}</span>}</h2><p><code>{job.schedule}</code>{job.repeat && <> · ulang {job.repeat}</>}</p></div>
-      <dl>
-        {job.status && <div><dt>Status</dt><dd><span className={`badge ${statusTone(job.status)}`}>{jobStatusLabel(job.status)}</span></dd></div>}
-        <div><dt>{job.overdue ? 'Terlambat sejak' : 'Jalan berikutnya'}</dt><dd className={job.overdue ? 'text-bad' : ''}>{formatDateTime(job.nextRun)}</dd></div>
-        {job.lastRun && <div><dt>Jalan terakhir</dt><dd>{formatDateTime(job.lastRun)} <span className={`badge ${job.lastRunOk ? 'good' : 'bad'}`}>{job.lastRunOk ? 'ok' : 'gagal'}</span></dd></div>}
-      </dl>
-    </article>)}</section>)}
   </>
 }
