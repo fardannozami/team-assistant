@@ -116,6 +116,15 @@ A finished reel can go straight to Instagram Reels and to a Facebook Page's Reel
 
 **Failures** (both): the reel shows why and a retry button. A post cut off by an API restart is marked failed after 30 minutes. Meta may still have published it, so check Instagram or the Page before you post again. A reel cannot be deleted while it is being posted.
 
+## Job Analyzer
+
+Owner, Admin and PM get a **Job Analyzer** page for freelance job posts (Upwork, Contra and others). It is in their menu, and `JOB` over WhatsApp opens it directly (see *Signing in*). The API refuses everyone else (`NAYA_VIEWS.jobs`).
+
+- **Input:** any mix of the job's link, its page text pasted, up to four screenshots (title and description, job info, client info, competition), and fields typed by hand. The goal picks analysis only, analysis plus a proposal, or also the chance of winning. The job is queued in `naya_job_analyses`, at most 10 per workspace. Screenshots are kept in the API's data volume (`NAYA_JOB_DIR`, default `apps/api/data/jobs`) until the record is deleted.
+- **Engine:** [`job-worker/`](../job-worker/README.md) runs on the host next to `claude-worker` and claims jobs with the internal token. For a link without pasted text it fetches the page through a reader service (`JOB_WORKER_READER_URL`, default Jina Reader). Claude Code runs with no tools; the screenshots travel inside the message. It reads the fields, scores the job on 100 points (skill 25, portfolio 20, budget 15, clarity 15, client 15, long-term 10), decides APPLY, CONSIDER or SKIP, lists red flags and questions for the client, and drafts the proposal. Fields the PM typed win over what Claude read.
+- **Settings:** the page's *Pengaturan* tab holds the profile Claude judges the fit against (experience, rate, portfolio links) and the house rules for a proposal (`naya_job_settings`, one per workspace).
+- **Tracking:** each record keeps the proposal actually sent, its status (Draft, Sent, Viewed, Interview, Hired, Rejected / Ghosted), format (A Problem-First, B Portfolio-Led, C Direct Solution or custom), date sent and a tag. *Proposal & Analytics* shows, per period, how many were sent, the interview and hire rates, the A/B result per format and Claude's decisions. It exports JSON and CSV, and imports the standalone Job Analyzer page's JSON export (a record already imported is updated, not added again).
+
 ## The team in the office
 
 People on the team (daily's standup targets) get an avatar next to the agents, with an ID lanyard. It follows their standup for today (their shift's date), from `GET /naya/team`:
@@ -207,8 +216,10 @@ Clicking the avatar shows today's work as a small kanban: *Dikerjakan* (each lin
 - **daily → Naya:** **Naya ↗** in the dashboard header opens Naya already signed in. It uses a one-time link that is valid for a minute.
 - **Directly:** *Masuk dengan Google* on naya.digdaya.co uses the same Google login as daily.
 - **Phone:** send `NAYA` to the WhatsApp bot to get a one-time link, valid for 10 minutes.
+- **Job Analyzer:** send `JOB` to the WhatsApp bot for a one-time link (10 minutes) straight into Job Analyzer, for Owner, Admin and PM.
 - **From a handover:** every card link in a WhatsApp handover or reminder signs its PIC in and opens that card (`#login=<code>&next=/my-tasks/<board>/<id>`). The link is made for that person, can be used once, and lasts 12 hours. After that, `NAYA` gets a fresh one.
-- **Team members need no invite.** Their WhatsApp number already identifies them. The first time a member gets a link (a handover or `NAYA`), Naya makes them a daily account with the Employee role and links it to their employee record (`employees.user_id`). It has a placeholder email `wa.<number>.<workspace>@naya.invalid` (`apps/api/src/modules/naya/accounts.ts`). An admin can raise the role or deactivate it in Settings › Users, or still invite the member's Google email.
+- **Team members need no invite.** Their WhatsApp number already identifies them. The first time a member gets a link (a handover or `NAYA`), Naya makes them a daily account with the Employee role and links it to their employee record (`employees.user_id`). It has a placeholder email `wa.<number>.<workspace>@naya.invalid` (`apps/api/src/modules/naya/accounts.ts`). A member whose position (*Posisi*) is **PM & Sales** gets the PM role instead, and an account made earlier as Employee is raised to PM on the next link once the position changes. Nothing else moves a role automatically: a role set in Settings › Users, and Google accounts, are left alone. An admin can raise the role or deactivate it in Settings › Users, or still invite the member's Google email.
+- **PM by email:** invite the PM's Google email with the PM role (Settings › Users); they sign in to Naya with Google.
 - **Signing out:** *Keluar* signs this browser out.
   - The session is daily's JWT, which lasts 7 days.
   - Deactivating someone in daily blocks them right away.

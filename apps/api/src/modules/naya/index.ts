@@ -32,6 +32,7 @@ import { boardOf, cardSummaries, continueCard, currentBoard, decideItem, getChec
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyHandoffs } from "./notify.js";
 import { videosApi } from "./videos.js";
+import { jobsApi } from "./jobs.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -315,6 +316,10 @@ nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) =>
 /* ---------- Video Reels (Owner/Admin; rendered by video-worker) ---------- */
 
 nayaApi.route("/videos", videosApi);
+
+/* ---------- Job Analyzer (Owner/Admin/PM; analyzed by job-worker) ---------- */
+
+nayaApi.route("/jobs", jobsApi);
 
 /* ---------- Chat with an agent (SSE) ---------- */
 

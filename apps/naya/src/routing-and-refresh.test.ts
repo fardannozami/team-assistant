@@ -10,7 +10,8 @@ describe('hash routing', () => {
     expect(pageFromHash('#dashboard')).toBe('Office')
     expect(pageFromHash('')).toBe('Office')
     expect(pageFromHash('#/nope')).toBe('Office')
-    expect(navigation).toEqual(['Office', 'My Tasks', 'Task Board', 'Agents', 'Usage', 'Calendar', 'Video', 'Settings'])
+    expect(navigation).toEqual(['Office', 'My Tasks', 'Task Board', 'Agents', 'Usage', 'Calendar', 'Video', 'Jobs', 'Settings'])
+    expect(pageFromHash('#/jobs')).toBe('Jobs')
     // Sign-in data in the address is not a page.
     expect(pageFromHash('#token=abc')).toBe('Office')
   })
@@ -23,11 +24,11 @@ describe('hash routing', () => {
 })
 
 describe('pages by role', () => {
-  it('hides Agent, Kalender, Pemakaian and Video Reels from those who may not see them', () => {
-    const employee = { agents: false, calendar: false, usage: false, videos: false }
+  it('hides Agent, Kalender, Pemakaian, Video Reels and Job Analyzer from those who may not see them', () => {
+    const employee = { agents: false, calendar: false, usage: false, videos: false, jobs: false }
     expect(navigation.filter((page) => canOpen(page, employee))).toEqual(['Office', 'My Tasks', 'Task Board', 'Settings'])
-    expect(navigation.filter((page) => canOpen(page, { agents: true, calendar: true, usage: true, videos: false }))).toEqual(navigation.filter((page) => page !== 'Video'))
-    expect(navigation.filter((page) => canOpen(page, { agents: true, calendar: true, usage: true, videos: true }))).toEqual(navigation)
+    expect(navigation.filter((page) => canOpen(page, { agents: true, calendar: true, usage: true, videos: false, jobs: true }))).toEqual(navigation.filter((page) => page !== 'Video'))
+    expect(navigation.filter((page) => canOpen(page, { agents: true, calendar: true, usage: true, videos: true, jobs: true }))).toEqual(navigation)
     expect(canOpen('Usage', undefined)).toBe(false)
   })
 })
