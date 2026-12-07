@@ -66,6 +66,19 @@ jobs:
           source: docker-compose.prod.yml
           target: ${{ vars.DEPLOY_PATH || '~/team-assistant' }}
 
+      # The workers run on the host (cron, and systemd for discuss.py), outside the images:
+      # without this they keep their old code after a deploy. Runtime files (logs, .lock, work/)
+      # are not in the repo and stay as they are.
+      - name: Copy host workers to VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: claude-worker/worker.py,claude-worker/discuss.py,claude-worker/README.md,job-worker/worker.py,job-worker/README.md,video-worker/worker.py,video-worker/tts.py,video-worker/README.md,packages/shared/src/naya-roster.json
+          target: ${{ vars.DEPLOY_PATH || '~/team-assistant' }}
+
       - name: Pull images and recreate containers
         uses: appleboy/ssh-action@v1.2.0
         env:
@@ -98,5 +111,8 @@ jobs:
             $compose run --rm --no-deps -w /app/packages/database api bunx drizzle-kit migrate
             $compose run --rm --no-deps -w /app/packages/database api bun run src/seed.ts
             $compose up -d --remove-orphans
+            # claude-worker reads its agent roster next to it; discuss.py runs all the time, so it restarts.
+            install -m 644 packages/shared/src/naya-roster.json claude-worker/roster.json
+            if systemctl is-enabled --quiet naya-discuss 2>/dev/null; then systemctl restart naya-discuss; fi
             docker logout ghcr.io
             docker image prune -f

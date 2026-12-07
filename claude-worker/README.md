@@ -53,6 +53,11 @@ akses kode, shell, maupun internet.
 
 ## Pasang di VPS
 
+Setiap deploy (`.github/workflows/deploy.yml`) menyalin `worker.py`, `discuss.py`, dan roster
+(`roster.json`) ke folder ini, begitu juga file `job-worker/` dan `video-worker/`, lalu me-restart
+`naya-discuss` bila terpasang. Crontab, unit systemd, dan login Claude Code tetap dipasang sekali
+dengan tangan seperti di bawah.
+
 Prasyarat: Claude Code terpasang dan sudah login untuk `root` (`/root/.local/bin/claude`),
 dan folder ini berada di sebelah `docker-compose.prod.yml` (mis.
 `/root/team-assistant/claude-worker/`).
