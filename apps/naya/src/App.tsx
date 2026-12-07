@@ -5,6 +5,7 @@ import { Office } from './pages/Office.tsx'
 import { Settings } from './pages/Settings.tsx'
 import { Content } from './pages/Content.tsx'
 import { Jobs } from './pages/Jobs.tsx'
+import { Brands } from './pages/Brands.tsx'
 import { TaskBoard } from './pages/TaskBoard.tsx'
 import { MyTasks } from './pages/MyTasks.tsx'
 import { LOCKED_EVENT, loadMe, MeContext, type Me } from './access.ts'
@@ -76,7 +77,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     onSignedOut()
   }
 
-  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <TaskBoard/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : <Settings/>
+  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <TaskBoard/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Brands' ? <Brands/> : <Settings/>
 
   return <div className={`app${page === 'Office' ? ' app-office' : ''}`}>
     {menuOpen && <div className="drawer-backdrop" onClick={closeMenu} aria-hidden="true"/>}

@@ -135,6 +135,14 @@ Owner, Admin and PM get a **Job Analyzer** page for freelance job posts (Upwork,
 - **Settings:** the page's *Pengaturan* tab holds the profile Claude judges the fit against (experience, rate, portfolio links) and the house rules for a proposal (`naya_job_settings`, one per workspace).
 - **Tracking:** each record keeps the proposal actually sent, its status (Draft, Sent, Viewed, Interview, Hired, Rejected / Ghosted), format (A Problem-First, B Portfolio-Led, C Direct Solution or custom), date sent and a tag. *Proposal & Analytics* shows, per period, how many were sent, the interview and hire rates, the A/B result per format and Claude's decisions. It exports JSON and CSV, and imports the standalone Job Analyzer page's JSON export (a record already imported is updated, not added again).
 
+## Brand Bible
+
+A workspace keeps any number of brands in `naya_brands` (its own, and its clients'), on the **Brand Bible** page. Owner and Admin edit them; Manager and PM read them (`NAYA_VIEWS.brands`). Each brand has the sections of the design (*13 · Pengaturan — Brand Bible*): identity (legal name, brand name, tagline, positioning), voice (formal–santai, teknis–awam, hangat–lugas, default language, how clients are addressed, a sample of writing the brand likes), services and industries, required and banned words, claims with their source and status (*Boleh dipakai*, *Butuh bukti*, *Per klien*), visual assets (colours, fonts, logo link, notes), and links to legal papers and the portfolio. The page shows how complete a brand is and what is missing, and *Pratinjau prompt AI* shows exactly what the agents read. One brand can be the default.
+
+- **Instruksi ke Naya:** pick a brand (the default is preselected). The API adds a line `Brand: <name> [brand:<id>]` to the task. `claude-worker` reads it, fetches the bible from `GET /naya/brands/<id>/prompt` with the internal token, and puts it in the system prompt. Subtasks get the same line when a task is split, and a card continued to design or development finds it on the card it continues.
+- **Konten:** pick a brand for a blog, post or reel (`naya_videos.brand_id`). The claim hands the bible to `video-worker`, which adds it to Claude's prompt.
+- **What the bible enforces:** the brand's voice and words; only claims marked *Boleh dipakai* (with none, no numbers, client names or testimonials); its colours, fonts and notes in designed images and reels. The workers have no internet, so a logo link is passed on as text, not fetched.
+
 ## The team in the office
 
 People on the team (daily's standup targets) get an avatar next to the agents, with an ID lanyard. It follows their standup for today (their shift's date), from `GET /naya/team`:

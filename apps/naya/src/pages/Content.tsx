@@ -5,6 +5,7 @@ import { EmptyState, LoadingState, PageTitle } from '../ui.tsx'
 import { VideoItem } from './videos/VideoItem.tsx'
 import { VoiceSettings } from './videos/VoiceSettings.tsx'
 import { PostingSettings } from './videos/PostingSettings.tsx'
+import { BrandSelect } from './brands/BrandSelect.tsx'
 import { DURATIONS, KINDS, PROVIDERS, voiceReady, type ContentKind, type Video, type VideoSettings } from './videos/video-model.ts'
 
 // Konten (Owner/Admin): a topic for a blog article, a social post or a reel goes into one queue;
@@ -21,6 +22,8 @@ export function Content() {
   const [durationSec, setDurationSec] = useState<typeof DURATIONS[number]>(30)
   const [notes, setNotes] = useState('')
   const [wantsVoiceover, setWantsVoiceover] = useState(true)
+  // Written and designed in this brand's style ('' none); starts on the default brand.
+  const [brandId, setBrandId] = useState('auto')
   const settingsRequest = usePolling<VideoSettings>('/api/videos/settings', 0)
   const [savedSettings, setSavedSettings] = useState<VideoSettings>()
   const settings = savedSettings ?? (settingsRequest.status === 'ready' ? settingsRequest.data : undefined)
@@ -35,7 +38,7 @@ export function Content() {
     event.preventDefault()
     setBusy(true)
     setMessage(undefined)
-    const result = await apiPost<{ id: string }>('/api/videos', { kind, topic, ...(reel ? { durationSec, voiceover } : {}), ...(notes.trim() ? { notes } : {}) })
+    const result = await apiPost<{ id: string }>('/api/videos', { kind, topic, ...(reel ? { durationSec, voiceover } : {}), ...(notes.trim() ? { notes } : {}), ...(brandId && brandId !== 'auto' ? { brandId } : {}) })
     setBusy(false)
     if (!result.ok) {
       setMessage({ ok: false, text: result.message })
@@ -57,6 +60,7 @@ export function Content() {
       <form className="instruction-form" onSubmit={submit}>
         <label className="field-label" htmlFor="video-topic">Topik</label>
         <textarea id="video-topic" value={topic} onChange={(event) => setTopic(event.target.value)} minLength={3} maxLength={500} placeholder={KINDS[kind].placeholder} required autoFocus/>
+        <BrandSelect value={brandId} onChange={setBrandId}/>
         {reel && <>
           <label className="select-label">Durasi <select value={durationSec} onChange={(event) => setDurationSec(Number(event.target.value) as typeof durationSec)}>{DURATIONS.map((seconds) => <option key={seconds} value={seconds}>{seconds} detik</option>)}</select></label>
           <label className="check-label"><input type="checkbox" checked={voiceover} disabled={noKey} onChange={(event) => setWantsVoiceover(event.target.checked)}/> Dengan voiceover bahasa Indonesia</label>

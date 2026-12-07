@@ -7,6 +7,7 @@ import {
   nayaChecklistDecisionSchema,
   nayaContinueSchema,
   nayaGroupOf,
+  nayaBrandMarker,
   nayaInstructionSchema,
   nayaNextSchema,
   nayaPicSchema,
@@ -33,6 +34,7 @@ import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyHandoffs } from "./notify.js";
 import { videosApi } from "./videos.js";
 import { jobsApi } from "./jobs.js";
+import { brandsApi, findBrand } from "./brands.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -154,7 +156,16 @@ nayaApi.post("/tasks", ...team, async (c) => {
   allow(c, "instruct");
   const input = parseWith(nayaInstructionSchema, await c.req.json());
   const actor = await actorOf(c);
-  const { pic, next, ...instruction } = input;
+  const { pic, next, brandId, ...instruction } = input;
+  if (brandId) {
+    // The brand rides along as a marker line; claude-worker reads it back and puts the Brand Bible in the prompt.
+    const brand = await findBrand(getWorkspaceId(c), brandId);
+    if (!brand) throw new HttpError(400, "Brand tidak ditemukan.");
+    const marker = nayaBrandMarker(brand);
+    const body = instruction.body?.trim() ? `${instruction.body.trim()}\n\n${marker}` : marker;
+    if (body.length > 4000) throw new HttpError(400, `Detail terlalu panjang untuk ditambah brand; maksimal ${4000 - marker.length - 2} karakter.`);
+    instruction.body = body;
+  }
   const created = await bridge.instruct(instruction, actor);
   // Who reviews the result: a chosen member, a whole team (all designers or developers), or
   // "auto": the most available sales/PM member when the AI hands it over.
@@ -167,6 +178,7 @@ nayaApi.post("/tasks", ...team, async (c) => {
     assignee: input.assignee,
     pic,
     next,
+    brandId,
   });
   return c.json({ ...created, board }, 201);
 });
@@ -320,6 +332,10 @@ nayaApi.route("/videos", videosApi);
 /* ---------- Job Analyzer (Owner/Admin/PM; analyzed by job-worker) ---------- */
 
 nayaApi.route("/jobs", jobsApi);
+
+/* ---------- Brand Bible (Owner/Admin edit; Manager/PM read and pick one when instructing) ---------- */
+
+nayaApi.route("/brands", brandsApi);
 
 /* ---------- Chat with an agent (SSE) ---------- */
 

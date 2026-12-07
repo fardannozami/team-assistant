@@ -6,6 +6,7 @@ import { EMPLOYEE_LEADS, FEE_GROUPS, type EmployeeLead } from "./fees.js";
 export * from "./fees.js";
 export * from "./naya-roster.js";
 export * from "./naya-jobs.js";
+export * from "./naya-brands.js";
 
 export const DEFAULT_TIMEZONE = "Asia/Jakarta";
 export const CORE_STANDUP_ELEMENTS = [
@@ -422,6 +423,8 @@ export const NAYA_VIEWS = {
   videos: ["Owner", "Admin"],
   /** Job Analyzer: Claude Code scores freelance job posts and drafts proposals. */
   jobs: ["Owner", "Admin", "PM"],
+  /** Brand Bible: every brand's voice, claims and visuals (only Owner and Admin change them). */
+  brands: ["Owner", "Admin", "Manager", "PM"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;
 export type NayaView = keyof typeof NAYA_VIEWS;
 
@@ -485,6 +488,8 @@ export const nayaVideoSchema = z.object({
   durationSec: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30),
   notes: z.string().trim().max(1000).optional(),
   voiceover: z.boolean().default(true),
+  /** Written and designed in this brand's voice and style (its Brand Bible). */
+  brandId: z.string().uuid().optional(),
 });
 
 /**
@@ -543,6 +548,8 @@ export const nayaInstructionSchema = z.object({
   pic: z.union([z.literal("auto"), z.enum(NAYA_PIC_GROUPS), z.string().uuid()]).default("auto"),
   /** Where it goes after review; omitted: suggested from the agent and title when the AI is done. */
   next: z.enum(NAYA_NEXT_STEPS).optional(),
+  /** The brand the work is for: its Brand Bible goes into the agents' prompt. */
+  brandId: z.string().uuid().optional(),
 });
 
 export const nayaReviewSchema = z.object({

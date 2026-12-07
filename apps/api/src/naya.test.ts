@@ -2,6 +2,7 @@
  * Naya: single sign-on helpers and the MCP endpoint Hermes agents call.
  */
 import { describe, expect, test } from "bun:test";
+import { nayaBrandCompleteness, nayaBrandIdIn, nayaBrandMarker, nayaBrandPrompt, nayaBrandSchema, nayaInstructionSchema } from "@repo/shared";
 import { createApiTokenSchema, nayaJobCategory, nayaJobFinishSchema, nayaJobSchema, nayaJobUpdateSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
 import { apiPublicUrl, InstagramError, publishImage, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
 import { FacebookError, facebookPage, publishPagePhoto, publishPageReel } from "./modules/naya/facebook.js";
@@ -451,8 +452,8 @@ describe("naya permissions", () => {
   test("roles decide instructing, reviewing, commenting and chatting", () => {
     expect(nayaPermissions("PM", agents)).toMatchObject({ instruct: true, review: true, comment: true, manageAgents: false, chat: ["sales"] });
     expect(nayaPermissions("Manager", agents)).toMatchObject({ instruct: false, review: true, comment: true, chat: [] });
-    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false } });
-    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false, jobs: true });
+    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false } });
+    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false, jobs: true, brands: true });
     expect(nayaPermissions("Manager", agents).see.jobs).toBe(false);
     expect(nayaPermissions("Admin", agents).see.videos).toBe(true);
     expect(nayaPermissions("Owner", agents).see.videos).toBe(true);
@@ -603,5 +604,53 @@ describe("operator workspace", () => {
     expect(isOperatorWorkspace(operator, { NODE_ENV: "production" })).toBe(false);
     expect(isOperatorWorkspace(operator, { NODE_ENV: "production", OPERATOR_WORKSPACE_ID: " " })).toBe(false);
     expect(isOperatorWorkspace(operator, { NODE_ENV: "development" })).toBe(true);
+  });
+});
+
+describe("brand bible", () => {
+  const brand = nayaBrandSchema.parse({
+    name: "Digdaya",
+    legalName: "PT Digdaya Inovasi Gemilang",
+    tagline: "Orchestrating Visionary Solutions",
+    toneFormal: 2,
+    toneTechnical: 8,
+    requiredWords: ["Ajakan konsultasi di penutup"],
+    bannedWords: ["termurah"],
+    claims: [
+      { claim: "20.000+ pengguna produk Digdaya", source: "digdaya.co", status: "allowed" },
+      { claim: "Waktu rekap order turun 60%", status: "needs_proof" },
+    ],
+    colors: ["#1F6FEB"],
+    fonts: "Urbanist",
+  });
+
+  test("the prompt carries voice, words, only the allowed claims, and visuals", () => {
+    const prompt = nayaBrandPrompt(brand);
+    expect(prompt).toContain("BRAND BIBLE: Digdaya");
+    expect(prompt).toContain("cenderung formal");
+    expect(prompt).toContain("cenderung awam");
+    expect(prompt).toContain("WAJIB: Ajakan konsultasi di penutup");
+    expect(prompt).toContain("DILARANG: termurah");
+    expect(prompt).toContain("Boleh dipakai: 20.000+ pengguna produk Digdaya (sumber: digdaya.co)");
+    expect(prompt).not.toContain("rekap order");
+    expect(prompt).toContain("#1F6FEB");
+    expect(nayaBrandCompleteness(brand)).toBeGreaterThan(0);
+    expect(nayaBrandCompleteness(brand)).toBeLessThan(100);
+  });
+
+  test("a task names its brand with a marker line the worker reads back", () => {
+    const id = "0b7c6f1e-2d3a-4b5c-8d9e-0f1a2b3c4d5e";
+    const marker = nayaBrandMarker({ id, name: "Klien [A]" });
+    expect(marker).toBe(`Brand: Klien  A  [brand:${id}]`);
+    expect(nayaBrandIdIn(`Buat landing page\n\n${marker}`)).toBe(id);
+    expect(nayaBrandIdIn("no brand here")).toBeNull();
+    expect(nayaInstructionSchema.safeParse({ title: "x", brandId: "nope" }).success).toBe(false);
+  });
+
+  test("the bible is validated", () => {
+    expect(nayaBrandSchema.safeParse({ name: "" }).success).toBe(false);
+    expect(nayaBrandSchema.safeParse({ name: "A", colors: ["blue"] }).success).toBe(false);
+    expect(nayaBrandSchema.safeParse({ name: "A", logoUrl: "javascript:alert(1)" }).success).toBe(false);
+    expect(nayaBrandSchema.safeParse({ name: "A", toneWarm: 11 }).success).toBe(false);
   });
 });

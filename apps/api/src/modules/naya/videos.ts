@@ -1,7 +1,7 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
-import { NAYA_SOCIAL_PLATFORMS, type NayaContentKind, NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaSocialPlatform, type NayaVoiceProvider } from "@repo/shared";
+import { NAYA_SOCIAL_PLATFORMS, type NayaContentKind, nayaBrandPrompt, NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaSocialPlatform, type NayaVoiceProvider } from "@repo/shared";
 import { createDbClient, nayaVideos, nayaVideoSettings, users, workspaceAiSettings } from "@repo/database";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
@@ -11,6 +11,7 @@ import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
 import { apiPublicUrl, instagramAccount, InstagramError, publishImage, publishReel, refreshInstagramToken, signedVideoUrl, validVideoSignature } from "./instagram.js";
 import { FacebookError, facebookPage, publishPagePhoto, publishPageReel } from "./facebook.js";
+import { findBrand } from "./brands.js";
 
 // Konten: Owner/Admin queue a topic for a blog article, a social post or a reel; video-worker (Claude
 // Code on the host, see video-worker/README.md) claims jobs with the internal token, makes them, and
@@ -254,7 +255,7 @@ videosApi.delete("/settings/keys/:provider", requireRole(), canMake, async (c) =
 videosApi.get("/", requireRole(), canMake, async (c) => {
   const rows = await db
     .select({
-      id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover,
+      id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover, brandId: nayaVideos.brandId,
       status: nayaVideos.status, title: nayaVideos.title, caption: nayaVideos.caption, body: nayaVideos.body, hashtags: nayaVideos.hashtags, error: nayaVideos.error,
       fileBytes: nayaVideos.fileBytes, createdAt: nayaVideos.createdAt, startedAt: nayaVideos.startedAt,
       finishedAt: nayaVideos.finishedAt, createdBy: users.name,
@@ -281,6 +282,7 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
   const voiceover = reel && input.voiceover;
   // Without the provider's key the voiceover would only fail after minutes of Claude; the form offers "Tanpa suara" instead.
   if (voiceover && !(await voiceOf(workspaceId))) throw new HttpError(409, "Isi API key penyedia suara yang dipilih dulu, pilih Edge TTS (gratis), atau buat video tanpa suara.");
+  if (input.brandId && !(await findBrand(workspaceId, input.brandId))) throw new HttpError(400, "Brand tidak ditemukan.");
   const row = await db.transaction(async (tx) => {
     // Serializes count + insert per workspace, so concurrent requests cannot pass the cap together.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`naya-video:${workspaceId}`}))`);
@@ -291,11 +293,11 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
     if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} konten dalam antrean. Tunggu sampai ada yang selesai.`);
     const [created] = await tx
       .insert(nayaVideos)
-      .values({ workspaceId, kind: input.kind, topic: input.topic, durationSec, notes: input.notes || null, voiceover, createdBy: actorId })
+      .values({ workspaceId, kind: input.kind, topic: input.topic, durationSec, notes: input.notes || null, voiceover, brandId: input.brandId ?? null, createdBy: actorId })
       .returning({ id: nayaVideos.id });
     return created;
   });
-  await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { kind: input.kind, topic: input.topic, durationSec, voiceover });
+  await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { kind: input.kind, topic: input.topic, durationSec, voiceover, brandId: input.brandId });
   return c.json({ id: row!.id }, 201);
 });
 
@@ -495,10 +497,13 @@ videosApi.post("/claim", ...worker, async (c) => {
       .update(nayaVideos)
       .set({ status: "running", startedAt: new Date() })
       .where(eq(nayaVideos.id, next.id))
-      .returning({ id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover });
+      .returning({ id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, durationSec: nayaVideos.durationSec, notes: nayaVideos.notes, voiceover: nayaVideos.voiceover, brandId: nayaVideos.brandId });
     return claimed ?? null;
   });
-  return c.json({ job: job && { ...job, voice: job.voiceover ? await voiceOf(workspaceId) : null } });
+  if (!job) return c.json({ job: null });
+  // The Brand Bible, when the content names a brand: the worker puts it in Claude's prompt.
+  const brand = job.brandId ? await findBrand(workspaceId, job.brandId) : null;
+  return c.json({ job: { ...job, voice: job.voiceover ? await voiceOf(workspaceId) : null, brand: brand && { name: brand.name, prompt: nayaBrandPrompt(brand) } } });
 });
 
 /** The finished file as the raw request body: the MP4 of a reel, the JPEG of a blog or a post. */

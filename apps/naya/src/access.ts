@@ -11,7 +11,7 @@ export { LOCKED_EVENT }
  */
 export interface SessionUser { id: string; name: string; email: string; role: string | null; employeeId?: string | null; lead?: 'design' | 'development' | null }
 /** `see`: the pages a role may open (blueprint v3 access matrix); the API enforces the same. */
-export interface Permissions { instruct: boolean; review: boolean; comment: boolean; manageAgents: boolean; chat: string[]; see: { allTasks: boolean; agents: boolean; calendar: boolean; usage: boolean; videos: boolean; jobs: boolean } }
+export interface Permissions { instruct: boolean; review: boolean; comment: boolean; manageAgents: boolean; chat: string[]; see: { allTasks: boolean; agents: boolean; calendar: boolean; usage: boolean; videos: boolean; jobs: boolean; brands: boolean } }
 export interface NayaAgent { profile: string; displayName: string; description: string | null; chatRoles: string[]; isLead: boolean; hasKey: boolean }
 export interface Me { user: SessionUser; can: Permissions; agents: NayaAgent[]; hermes: boolean }
 

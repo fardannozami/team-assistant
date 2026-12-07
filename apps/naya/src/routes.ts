@@ -1,4 +1,4 @@
-export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Settings'] as const
+export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Brands', 'Settings'] as const
 export type Page = typeof navigation[number]
 
 /** The page shown when the address names no page (or an unknown one). */
@@ -12,14 +12,15 @@ const LABELS: Record<Page, string> = {
   'Task Board': 'Papan Tugas',
   Content: 'Konten',
   Jobs: 'Job Analyzer',
+  Brands: 'Brand Bible',
   Settings: 'Pengaturan',
 }
 
-type View = 'agents' | 'videos' | 'jobs'
+type View = 'agents' | 'videos' | 'jobs' | 'brands'
 export type Views = Record<View, boolean>
 
-/** Pages only some roles see: Agent, Konten and Job Analyzer. */
-const VIEW_OF: Partial<Record<Page, View>> = { Agents: 'agents', Content: 'videos', Jobs: 'jobs' }
+/** Pages only some roles see: Agent, Konten, Job Analyzer and Brand Bible. */
+const VIEW_OF: Partial<Record<Page, View>> = { Agents: 'agents', Content: 'videos', Jobs: 'jobs', Brands: 'brands' }
 
 /** Whether a person with these views may open the page (everyone sees the others). */
 export function canOpen(page: Page, see: Views | undefined): boolean {

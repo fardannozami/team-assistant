@@ -163,6 +163,7 @@ export const nayaVideos = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     workspaceId: workspaceRef(),
+    brandId: uuid("brand_id").references(() => nayaBrands.id, { onDelete: "set null" }), // its Brand Bible goes into the prompt
     kind: text("kind").notNull().default("reel"), // blog | post | reel
     topic: text("topic").notNull(),
     durationSec: integer("duration_sec").notNull(), // 0 for a blog or a post
@@ -286,3 +287,24 @@ export const nayaJobSettings = pgTable("naya_job_settings", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Brand Bible: a brand the AI team writes and designs for (the workspace's own, or a client's). An
+ * instruction or a piece of content can name one; the workers put its bible in Claude's prompt.
+ */
+export const nayaBrands = pgTable(
+  "naya_brands",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    name: text("name").notNull(),
+    /** NayaBrandInput without name and isDefault: identity, voice, words, claims, visuals, documents. */
+    bible: jsonb("bible").notNull().default({}),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("naya_brands_workspace_name_idx").on(t.workspaceId, t.name)],
+);
