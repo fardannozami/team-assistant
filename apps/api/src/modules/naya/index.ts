@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import {
   createApiTokenSchema,
   nayaAgentSchema,
+  nayaBrandIdIn,
   nayaCan,
   nayaChatSchema,
   nayaChecklistDecisionSchema,
@@ -33,10 +34,11 @@ import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyCreators, notifyHandoffs } from "./notify.js";
 import { videosApi } from "./videos.js";
 import { jobsApi } from "./jobs.js";
-import { brandsApi } from "./brands.js";
+import { brandsApi, findBrand } from "./brands.js";
 import { createInstruction } from "./instruct.js";
 import { discussionsApi } from "./discussions.js";
 import { CONTENT_TYPES, deliverableMarkdown, EXPORT_FORMATS, fileName, markdownTables, spreadsheet, wordDocument, wordHtml, type ExportFormat } from "./export.js";
+import { deckOf, presentation, themeOf, withoutDeck } from "./deck.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -138,21 +140,34 @@ nayaApi.get("/tasks/:id/attachments/:attachment", ...ownCard, async (c) => {
     },
   });
 });
-// The agent's result as a file (Word, Excel, CSV); without ?format, what can be downloaded.
+/** The brand a card was made for (its "[brand:<id>]" line), for the colours of its slides. */
+async function cardBrand(workspaceId: string, id: string, board: string | undefined) {
+  const detail = (await bridge.task(id, board).catch(() => null)) as { task?: { availability?: string; data?: { body?: string } | null } } | null;
+  const brandId = nayaBrandIdIn(detail?.task?.data?.body);
+  return brandId ? findBrand(workspaceId, brandId) : null;
+}
+
+// The agent's result as a file (Word, Excel, CSV, PowerPoint); without ?format, what can be downloaded.
 nayaApi.get("/tasks/:id/export", ...ownCard, async (c) => {
   const id = c.req.param("id");
   const board = c.req.query("board") || undefined;
   const format = c.req.query("format");
   const deliverable = await bridge.deliverable(id, board);
-  const markdown = deliverableMarkdown(deliverable.body);
+  const full = deliverableMarkdown(deliverable.body);
+  // The deck's JSON is for slides only; Word and Excel get the readable part.
+  const markdown = withoutDeck(full);
   const tables = markdownTables(markdown);
-  if (!format) return c.json({ title: deliverable.title, author: deliverable.author, createdAt: deliverable.createdAt ?? null, tables: tables.length });
+  const slides = deckOf(full, deliverable.title);
+  if (!format) return c.json({ title: deliverable.title, author: deliverable.author, createdAt: deliverable.createdAt ?? null, tables: tables.length, slides: slides?.deck.slides.length ?? 0, deckSource: slides?.source ?? null });
   if (!(EXPORT_FORMATS as readonly string[]).includes(format)) throw new HttpError(400, "Format tidak dikenal.");
   const kind = format as ExportFormat;
   let file: Buffer;
   if (kind === "docx") file = await wordDocument(deliverable.title, markdown);
   else if (kind === "doc") file = wordHtml(deliverable.title, markdown);
-  else if (!tables.length) throw new HttpError(409, "Hasil ini tidak punya tabel untuk dijadikan Excel atau CSV.");
+  else if (kind === "pptx") {
+    if (!slides) throw new HttpError(409, "Hasil ini belum berbentuk slide. Minta revisi lewat Feedback: \"jadikan pitch deck\".");
+    file = await presentation(slides.deck, themeOf(await cardBrand(getWorkspaceId(c), id, board)));
+  } else if (!tables.length) throw new HttpError(409, "Hasil ini tidak punya tabel untuk dijadikan Excel atau CSV.");
   else file = spreadsheet(tables, kind);
   const name = fileName(deliverable.title, kind);
   return new Response(new Uint8Array(file), {

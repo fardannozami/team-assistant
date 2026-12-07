@@ -19,9 +19,10 @@ import * as XLSX from "xlsx";
 
 // Downloads of an agent's result (Markdown) as office files, made here on request: the agents
 // only write text and keep no tools. Word as .docx, and as .doc (HTML that Word opens, for old
-// versions); every Markdown table as a sheet in .xlsx or .xls (Excel 97-2003), or as .csv.
+// versions); every Markdown table as a sheet in .xlsx or .xls (Excel 97-2003), or as .csv;
+// PowerPoint (.pptx) from the slides in it (deck.ts).
 
-export const EXPORT_FORMATS = ["docx", "doc", "xlsx", "xls", "csv"] as const;
+export const EXPORT_FORMATS = ["docx", "doc", "xlsx", "xls", "csv", "pptx"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const CONTENT_TYPES: Record<ExportFormat, string> = {
@@ -30,6 +31,7 @@ export const CONTENT_TYPES: Record<ExportFormat, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   xls: "application/vnd.ms-excel",
   csv: "text/csv; charset=utf-8",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
 const marked = new Marked({ gfm: true });

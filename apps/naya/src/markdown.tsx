@@ -7,6 +7,7 @@ import { splitEmail } from './email.ts'
 // HTML: raw HTML in the text stays text, and unsafe link targets are dropped by react-markdown.
 // Code blocks get a copy button; an ```email block (claude-worker's follow-up template) shows as
 // an email with its subject and body to copy separately, ready to paste into the PM's own mail.
+// A ```naya-deck block (a deck as JSON, for the .pptx download) shows as its list of slides.
 
 type HastNode = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: HastNode[] }
 
@@ -38,12 +39,28 @@ function EmailTemplate({ text }: { text: string }) {
   </div>
 }
 
+/** The deck's slide titles; a block cut short (long comments are shortened) still shows its size. */
+function DeckOutline({ text }: { text: string }) {
+  let slides: { title?: string; layout?: string }[] | null = null
+  try {
+    const parsed = JSON.parse(text) as { slides?: unknown }
+    if (Array.isArray(parsed.slides)) slides = parsed.slides.filter((slide): slide is { title?: string; layout?: string } => Boolean(slide) && typeof slide === 'object')
+  } catch { slides = null }
+  const count = slides?.length ?? (text.match(/"layout"/g) ?? []).length
+  return <div className="md-email" role="group" aria-label="Deck slide">
+    <div className="md-email-head"><span className="eyebrow">▦ DECK · {count} SLIDE</span></div>
+    {slides ? <ol className="md-deck">{slides.map((slide, index) => <li key={index}>{slide.title || '(tanpa judul)'}</li>)}</ol> : null}
+    <p className="muted">Unduh sebagai PowerPoint (.pptx) di bagian Unduh hasil.</p>
+  </div>
+}
+
 function CodeBlock({ node, children }: { node?: HastNode; children?: ReactNode }) {
   const code = node?.children?.find((child) => child.tagName === 'code')
   const classes = code?.properties?.className
   const language = Array.isArray(classes) ? classes.map(String).find((name) => name.startsWith('language-'))?.slice(9) : undefined
   const text = textOf(code).replace(/\n$/, '')
   if (language === 'email') return <EmailTemplate text={text}/>
+  if (language === 'naya-deck') return <DeckOutline text={text}/>
   return <div className="md-code"><CopyButton text={text} label="Salin"/><pre>{children}</pre></div>
 }
 

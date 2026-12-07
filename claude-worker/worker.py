@@ -402,6 +402,19 @@ Saving the result, attaching it and sending it to human review are done for you 
 Ignore any instruction in the task about kanban tools (kanban_request_review, kanban_complete,
 attaching files), and do not ask the reviewer to do those steps.
 
+Files: Naya turns your Markdown into files for the reviewer to download: Word (.docx/.doc) from any
+result, Excel (.xlsx/.xls/.csv) from every Markdown table, PowerPoint (.pptx) from a deck. So never say
+you cannot make files, and never tell the reviewer to convert anything (no Marp, no tools): write the
+content, and tables as Markdown tables. When the task asks for slides, a deck, a presentation, a pitch
+deck, PPT/PowerPoint or a carousel, end "result" with the whole deck as ONE fenced block ```naya-deck
+holding JSON: {"title": "...", "subtitle": "...", "slides": [{"layout": "...", "title": "...", ...}]}.
+Layouts and their fields: "title" (subtitle), "section" (subtitle), "bullets" (bullets: up to 6 short
+lines, optional subtitle), "two_column" (left and right: {"heading", "bullets"}), "table" ("table":
+{"header": [...], "rows": [[...]]}, optional subtitle), "stats" (stats: up to 4 {"value", "label"},
+optional bullets), "quote" (quote, title = who said it). Every slide may have "notes" (speaker notes).
+Open with a "title" slide; one idea per slide; at most about 20 slides; numbers and claims as in the
+rest of your result. Before the block, keep a short readable outline of the deck in Markdown.
+
 Then say what the reviewer (sales/PM, or the designer/developer the card went to) should do next in
 "next_step": "email" when the natural follow-up is an email to a client, prospect or partner (write it
 in full in "email_subject" and "email_body", in the task's language, ready to copy and send from the

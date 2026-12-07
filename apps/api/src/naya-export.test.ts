@@ -100,3 +100,70 @@ describe("the agent's result as files", () => {
     expect(doc).toContain("&lt;script&gt;");
   });
 });
+
+describe("PowerPoint from the agent's result", () => {
+  const deckJson = {
+    title: "Pitch Toko Maju Jaya",
+    slides: [
+      { layout: "title", title: "Satu Sistem Kasir", subtitle: "Proposal POS" },
+      { layout: "bullets", title: "Masalah", bullets: ["Stok tidak terlihat", "Laporan manual"], notes: "Tekankan kerugian stok" },
+      { layout: "stats", title: "Investasi", stats: [{ value: "Rp100 jt", label: "Opsi Utama" }, { value: "12 mg", label: "Sampai live" }] },
+      { layout: "table", title: "Fase", table: { header: ["Fase", "Minggu"], rows: [["Discovery", "1-2"], ["Build", "3-9"]] } },
+      { layout: "two_column", title: "Termasuk", left: { heading: "Ya", bullets: ["Training"] }, right: { heading: "Tidak", bullets: ["Hardware"] } },
+      { layout: "sparkles", title: "Layout tak dikenal", bullets: ["jadi bullets"] },
+    ],
+  };
+  const withDeck = `# Pitch\n\nRingkasan deck.\n\n\`\`\`naya-deck\n${JSON.stringify(deckJson)}\n\`\`\``;
+
+  test("a naya-deck block is the deck; Word and Excel leave it out", async () => {
+    const { deckOf, withoutDeck } = await import("./modules/naya/deck.js");
+    const found = deckOf(withDeck, "Kartu")!;
+    expect(found.source).toBe("deck");
+    expect(found.deck.slides.map((slide) => slide.layout)).toEqual(["title", "bullets", "stats", "table", "two_column", "bullets"]);
+    expect(found.deck.slides[1]!.notes).toBe("Tekankan kerugian stok");
+    expect(withoutDeck(withDeck)).toBe("# Pitch\n\nRingkasan deck.");
+    // A block cut short is skipped; without other slides there is no deck.
+    expect(deckOf("```naya-deck\n{\"slides\": [\n```", "Kartu")).toBeNull();
+  });
+
+  test("Marp slide code and plain headings also make slides", async () => {
+    const { deckOf } = await import("./modules/naya/deck.js");
+    const marp = "Bahan:\n\n```markdown\n---\nmarp: true\ntheme: default\n---\n\n# Satu Sistem Kasir\n\nProposal POS\n\n---\n\n## Timeline\n\nGo-live minggu 11.\n\n| Fase | Minggu |\n|---|---|\n| Build | 3-9 |\n\n<!-- Jelaskan fase build -->\n\n---\n\n<!-- _class: lead -->\n## Langkah berikutnya\n\n- Presentasi\n- Tanda tangan\n```";
+    const fromMarp = deckOf(marp, "Kartu")!;
+    expect(fromMarp.source).toBe("marp");
+    expect(fromMarp.deck.slides).toEqual([
+      { layout: "title", title: "Satu Sistem Kasir", subtitle: "Proposal POS", notes: undefined },
+      { layout: "table", title: "Timeline", subtitle: "Go-live minggu 11.", table: { header: ["Fase", "Minggu"], rows: [["Build", "3-9"]] }, notes: "Jelaskan fase build" },
+      { layout: "bullets", title: "Langkah berikutnya", bullets: ["Presentasi", "Tanda tangan"], notes: undefined },
+    ]);
+
+    const fromHeadings = deckOf("# Proposal\n\nUntuk Toko Maju Jaya.\n\n## Masalah\n\n- A\n- B\n\n## Solusi\n\nSatu sistem.", "Kartu")!;
+    expect(fromHeadings.source).toBe("headings");
+    expect(fromHeadings.deck.slides.map((slide) => [slide.layout, slide.title])).toEqual([["title", "Proposal"], ["bullets", "Masalah"], ["bullets", "Solusi"]]);
+    expect(deckOf("# Satu bagian\n\nTeks saja.", "Kartu")).toBeNull();
+  });
+
+  test("the .pptx has every slide, the brand's colour and font, and speaker notes", async () => {
+    const { deckOf, presentation, themeOf } = await import("./modules/naya/deck.js");
+    expect(themeOf(null)).toMatchObject({ primary: "1F6FEB", font: "Calibri" });
+    const theme = themeOf({ name: "Klien Retail", colors: ["#E11D48", "#111827"], fonts: "Poppins (judul), Inter" });
+    expect(theme).toEqual({ primary: "E11D48", secondary: "111827", font: "Poppins", brand: "Klien Retail" });
+
+    const pptx = await presentation(deckOf(withDeck, "Kartu")!.deck, theme);
+    const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+    const dir = await mkdtemp(`${(await import("node:os")).tmpdir()}/naya-pptx-`);
+    await writeFile(`${dir}/d.pptx`, pptx);
+    const list = Bun.spawnSync(["unzip", "-l", `${dir}/d.pptx`]).stdout.toString();
+    const slides = [1, 2, 3, 4].map((n) => Bun.spawnSync(["unzip", "-p", `${dir}/d.pptx`, `ppt/slides/slide${n}.xml`]).stdout.toString());
+    const slide = (n: number) => slides[n - 1]!;
+    const notes = Bun.spawnSync(["unzip", "-p", `${dir}/d.pptx`, "ppt/notesSlides/notesSlide2.xml"]).stdout.toString();
+    await rm(dir, { recursive: true, force: true });
+    expect(list.match(/ppt\/slides\/slide\d+\.xml/g)).toHaveLength(6);
+    expect(slide(1)).toContain("Satu Sistem Kasir");
+    expect(slide(1)).toContain('val="E11D48"');
+    expect(slide(2)).toContain('typeface="Poppins"');
+    expect(slide(3)).toContain("Rp100 jt");
+    expect(slide(4)).toContain("Discovery");
+    expect(notes).toContain("Tekankan kerugian stok");
+  });
+});
