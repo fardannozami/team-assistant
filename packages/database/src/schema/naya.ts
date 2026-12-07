@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { workspaceRef } from "./workspaces.js";
 import { users } from "./auth.js";
 import { employees } from "./employees.js";
@@ -227,6 +227,62 @@ export const nayaVideoSettings = pgTable("naya_video_settings", {
   facebookPageName: text("facebook_page_name"),
   /** Post every finished reel to the Facebook Page right away, with its caption. */
   facebookAutoPost: boolean("facebook_auto_post").default(false).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Job Analyzer: a freelance job post a PM (or Owner/Admin) wants judged. job-worker (Claude Code on
+ * the host, see job-worker/README.md) reads the link, page text and screenshots, scores the job and
+ * drafts a proposal; the PM then tracks the proposal they sent (status, format, date) for the A/B results.
+ */
+export const nayaJobAnalyses = pgTable(
+  "naya_job_analyses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    platform: text("platform").notNull().default("Upwork"), // Upwork | Contra | another platform's name
+    jobUrl: text("job_url"),
+    pageText: text("page_text"), // the job page's text, pasted
+    fields: jsonb("fields").notNull().default({}), // NayaJobFields: typed in, then merged with what Claude read
+    extra: text("extra"),
+    goal: integer("goal").notNull().default(2), // 1 analysis | 2 + proposal | 3 + chance of winning
+    imageSections: text("image_sections").array().notNull().default([]), // screenshots on disk: <id>-<section>.<ext>
+    status: text("status").notNull().default("queued"), // queued | running | done | failed
+    error: text("error"),
+    title: text("title"),
+    score: integer("score"), // 0-100
+    decision: text("decision"), // APPLY | CONSIDER | SKIP
+    winChance: text("win_chance"), // rendah | sedang | tinggi (goal 3)
+    /** { criteria: [{ name, score, max, reason }], redFlags: string[], questions: string[], sourceNote? } */
+    result: jsonb("result"),
+    analysis: text("analysis"), // Markdown
+    /** The proposal: Claude's draft first, then the text the PM actually sent. */
+    proposalText: text("proposal_text"),
+    proposalStatus: text("proposal_status").notNull().default("Draft"), // NAYA_PROPOSAL_STATUSES
+    proposalFormat: text("proposal_format"),
+    sentDate: text("sent_date"), // YYYY-MM-DD
+    tag: text("tag"),
+    /** The record's id in the standalone page's export, so importing the same file twice adds nothing. */
+    externalId: text("external_id"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("naya_job_analyses_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    uniqueIndex("naya_job_analyses_external_idx").on(t.workspaceId, t.externalId),
+  ],
+);
+
+/** Per workspace: who Job Analyzer writes proposals for (profile, rate, portfolio links) and the house rules. */
+export const nayaJobSettings = pgTable("naya_job_settings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  workspaceId: workspaceRef().unique(),
+  profile: text("profile"),
+  proposalRules: text("proposal_rules"), // null: the built-in rules
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

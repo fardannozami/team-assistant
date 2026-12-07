@@ -4,6 +4,7 @@ import { Agents } from './pages/Agents.tsx'
 import { Office } from './pages/Office.tsx'
 import { Settings } from './pages/Settings.tsx'
 import { Content } from './pages/Content.tsx'
+import { Jobs } from './pages/Jobs.tsx'
 import { TaskBoard } from './pages/TaskBoard.tsx'
 import { MyTasks } from './pages/MyTasks.tsx'
 import { LOCKED_EVENT, loadMe, MeContext, type Me } from './access.ts'
@@ -19,7 +20,7 @@ function currentPage(): Page {
 }
 
 function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
-  // Pages a role may not open (Agent, Konten) are left out of the menu, and an address
+  // Pages a role may not open (Agent, Konten, Job Analyzer) are left out of the menu, and an address
   // naming one opens the office instead.
   const allowed = (next: Page) => canOpen(next, me.can.see)
   const [requested, setPage] = useState<Page>(currentPage)
@@ -75,7 +76,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     onSignedOut()
   }
 
-  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <TaskBoard/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : <Settings/>
+  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <TaskBoard/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : <Settings/>
 
   return <div className={`app${page === 'Office' ? ' app-office' : ''}`}>
     {menuOpen && <div className="drawer-backdrop" onClick={closeMenu} aria-hidden="true"/>}

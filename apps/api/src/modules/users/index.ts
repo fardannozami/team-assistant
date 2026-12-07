@@ -1,12 +1,14 @@
 import { Hono } from "hono";
-import { inviteUserSchema, updateWebUserSchema } from "@repo/shared";
+import { inviteUserSchema, linkUserEmployeeSchema, updateWebUserSchema } from "@repo/shared";
 import { audit, requireRole } from "../auth/index.js";
 import { parseWith } from "../../lib/validate.js";
-import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
+import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
 import {
   createInvite,
   getInviteInfo,
+  linkUserEmployee,
   listInvites,
+  listLinkableMembers,
   listWebUsers,
   revokeInvite,
   updateWebUser,
@@ -20,14 +22,22 @@ const WEB_URL = (process.env.WEB_URL ?? "http://localhost:3000").replace(/\/$/, 
 
 usersApi.get("/", canManage, async (c) => {
   const ws = getWorkspaceId(c);
-  const [users, invites] = await Promise.all([listWebUsers(ws), listInvites(ws)]);
-  return c.json({ users, invites });
+  const [users, invites, members] = await Promise.all([listWebUsers(ws), listInvites(ws), listLinkableMembers(ws)]);
+  return c.json({ users, invites, members });
 });
 
 usersApi.patch("/:id", canManage, async (c) => {
   const input = parseWith(updateWebUserSchema, await c.req.json());
   const user = await updateWebUser(getWorkspaceId(c), c.req.param("id"), input, getActorId(c));
   await audit(getWorkspaceId(c), getActorId(c), "user.update", "users", user.id, input);
+  return c.json(user);
+});
+
+/** The team member (WhatsApp number) this account belongs to; WhatsApp links then sign into it. */
+usersApi.put("/:id/employee", canManage, async (c) => {
+  const { employeeId } = parseWith(linkUserEmployeeSchema, await c.req.json());
+  const { user, replaced } = await linkUserEmployee(getWorkspaceId(c), c.req.param("id"), employeeId, { id: getActorId(c), role: getActorRole(c) });
+  await audit(getWorkspaceId(c), getActorId(c), "user.employee.link", "users", user.id, { employeeId, deactivated: replaced });
   return c.json(user);
 });
 

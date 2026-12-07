@@ -236,8 +236,15 @@
     {
       "idx": 33,
       "version": "7",
-      "when": 1796617003393,
-      "tag": "0033_naya_content_kinds",
+      "when": 1796620215979,
+      "tag": "0033_naya_job_analyzer",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796624408845,
+      "tag": "0034_naya_content_kinds",
       "breakpoints": true
     }
   ]

@@ -11,7 +11,7 @@ export { LOCKED_EVENT }
  */
 export interface SessionUser { id: string; name: string; email: string; role: string | null; employeeId?: string | null; lead?: 'design' | 'development' | null }
 /** `see`: the pages a role may open (blueprint v3 access matrix); the API enforces the same. */
-export interface Permissions { instruct: boolean; review: boolean; comment: boolean; manageAgents: boolean; chat: string[]; see: { allTasks: boolean; agents: boolean; calendar: boolean; usage: boolean; videos: boolean } }
+export interface Permissions { instruct: boolean; review: boolean; comment: boolean; manageAgents: boolean; chat: string[]; see: { allTasks: boolean; agents: boolean; calendar: boolean; usage: boolean; videos: boolean; jobs: boolean } }
 export interface NayaAgent { profile: string; displayName: string; description: string | null; chatRoles: string[]; isLead: boolean; hasKey: boolean }
 export interface Me { user: SessionUser; can: Permissions; agents: NayaAgent[]; hermes: boolean }
 
@@ -44,7 +44,7 @@ export async function apiPost<T = { ok: true }>(path: string, body: Record<strin
 
 /** Messages for the `#auth_error=` daily sends back. */
 export const AUTH_ERRORS: Record<string, string> = {
-  invalid_code: 'Link masuk sudah kedaluwarsa atau sudah dipakai. Minta link baru (ketik NAYA ke bot WhatsApp) atau masuk dengan Google.',
+  invalid_code: 'Link masuk sudah kedaluwarsa atau sudah dipakai. Minta link baru (ketik NAYA, atau JOB untuk Job Analyzer, ke bot WhatsApp) atau masuk dengan Google.',
   not_registered: 'Akun Google ini belum terdaftar di daily. Minta admin mengundang email Anda.',
   unverified_email: 'Email Google Anda belum terverifikasi.',
   cancelled: 'Masuk dibatalkan.',

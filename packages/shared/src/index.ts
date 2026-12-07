@@ -5,6 +5,7 @@ import { EMPLOYEE_LEADS, FEE_GROUPS, type EmployeeLead } from "./fees.js";
 
 export * from "./fees.js";
 export * from "./naya-roster.js";
+export * from "./naya-jobs.js";
 
 export const DEFAULT_TIMEZONE = "Asia/Jakarta";
 export const CORE_STANDUP_ELEMENTS = [
@@ -261,6 +262,9 @@ export const updateWebUserSchema = z
   })
   .refine((v) => v.role !== undefined || v.isActive !== undefined, "Nothing to update");
 
+/** The team member (WhatsApp number) a dashboard account belongs to; null unlinks it. */
+export const linkUserEmployeeSchema = z.object({ employeeId: z.string().uuid().nullable() });
+
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
 
 // ---- Projects & fee splits (PM) ----
@@ -416,6 +420,8 @@ export const NAYA_VIEWS = {
   usage: ["Owner", "Admin", "Manager", "PM"],
   /** Video Reels: Claude Code renders reels from a topic (costs Claude and TTS credits). */
   videos: ["Owner", "Admin"],
+  /** Job Analyzer: Claude Code scores freelance job posts and drafts proposals. */
+  jobs: ["Owner", "Admin", "PM"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;
 export type NayaView = keyof typeof NAYA_VIEWS;
 

@@ -13,7 +13,8 @@ describe('hash routing', () => {
     expect(pageFromHash('#/usage')).toBe('Office')
     expect(pageFromHash('#/calendar')).toBe('Office')
     expect(pageFromHash('#/video')).toBe('Content')
-    expect(navigation).toEqual(['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Settings'])
+    expect(navigation).toEqual(['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Settings'])
+    expect(pageFromHash('#/jobs')).toBe('Jobs')
     // Sign-in data in the address is not a page.
     expect(pageFromHash('#token=abc')).toBe('Office')
   })
@@ -26,11 +27,12 @@ describe('hash routing', () => {
 })
 
 describe('pages by role', () => {
-  it('hides Agent and Konten from those who may not see them', () => {
-    const employee = { agents: false, videos: false }
+  it('hides Agent, Konten and Job Analyzer from those who may not see them', () => {
+    const employee = { agents: false, videos: false, jobs: false }
     expect(navigation.filter((page) => canOpen(page, employee))).toEqual(['Office', 'My Tasks', 'Task Board', 'Settings'])
-    expect(navigation.filter((page) => canOpen(page, { agents: true, videos: false }))).toEqual(navigation.filter((page) => page !== 'Content'))
-    expect(navigation.filter((page) => canOpen(page, { agents: true, videos: true }))).toEqual(navigation)
+    expect(navigation.filter((page) => canOpen(page, { agents: true, videos: false, jobs: true }))).toEqual(navigation.filter((page) => page !== 'Content'))
+    expect(navigation.filter((page) => canOpen(page, { agents: true, videos: true, jobs: false }))).toEqual(navigation.filter((page) => page !== 'Jobs'))
+    expect(navigation.filter((page) => canOpen(page, { agents: true, videos: true, jobs: true }))).toEqual(navigation)
     expect(canOpen('Agents', undefined)).toBe(false)
   })
 })
