@@ -1,5 +1,5 @@
 import { createDbClient, employeeIntegrations, employees, githubInstallations, githubRepoAccess, trackedRepositories } from "@repo/database";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { GithubRepoChoice } from "@repo/shared";
 import { HttpError } from "../../lib/http-error.js";
 import { normalizePhoneNumber, sendText } from "../whatsapp/service.js";
@@ -29,14 +29,26 @@ export async function listWorkspaceRepos(workspaceId: string) {
     .orderBy(asc(trackedRepositories.fullName));
 }
 
-async function activeInstallation(workspaceId: string) {
-  const [installation] = await db
+/**
+ * The installation to work through: the one that has the repo, else an organization's (where new
+ * repos are made), else any. A workspace may link several, e.g. a personal account and an org.
+ */
+async function activeInstallation(workspaceId: string, fullName?: string) {
+  const installations = await db
     .select()
     .from(githubInstallations)
-    .where(and(eq(githubInstallations.workspaceId, workspaceId), eq(githubInstallations.isActive, true)))
-    .limit(1);
-  if (!installation) throw new HttpError(409, "GitHub belum terhubung ke workspace ini (Pengaturan › GitHub).");
-  return installation;
+    .where(and(eq(githubInstallations.workspaceId, workspaceId), eq(githubInstallations.isActive, true)));
+  if (!installations.length) throw new HttpError(409, "GitHub belum terhubung ke workspace ini (Pengaturan › GitHub).");
+  if (fullName) {
+    const [tracked] = await db
+      .select({ installationId: trackedRepositories.installationId })
+      .from(trackedRepositories)
+      .where(and(eq(trackedRepositories.workspaceId, workspaceId), sql`lower(${trackedRepositories.fullName}) = ${fullName.toLowerCase()}`))
+      .limit(1);
+    const owner = installations.find((installation) => installation.id === tracked?.installationId);
+    if (owner) return owner;
+  }
+  return installations.find((installation) => installation.accountType === "Organization") ?? installations[0]!;
 }
 
 /** "Website Toko Budi!" → "website-toko-budi". */
@@ -58,7 +70,7 @@ export function repoName(title: string): string {
  * number when the name is taken), or a tracked one. Throws an HttpError a person can act on.
  */
 export async function resolveRepo(workspaceId: string, choice: GithubRepoChoice, title: string): Promise<{ fullName: string; created: boolean }> {
-  const installation = await activeInstallation(workspaceId);
+  const installation = await activeInstallation(workspaceId, choice === "new" ? undefined : choice);
   if (choice !== "new") {
     const known = (await listWorkspaceRepos(workspaceId)).some((repo) => repo.fullName.toLowerCase() === choice.toLowerCase());
     if (!known) throw new HttpError(400, `Repo ${choice} tidak ada di GitHub yang terhubung ke workspace ini.`);
@@ -129,7 +141,7 @@ export async function grantRepo(workspaceId: string, fullName: string, employeeI
   const pending = ids.filter((id) => earlier.get(id) !== "invited");
   if (!pending.length) return result;
 
-  const installation = await activeInstallation(workspaceId);
+  const installation = await activeInstallation(workspaceId, fullName);
   const people = await db
     .select({ id: employees.id, name: employees.name, phone: employees.phone, isActive: employees.isActive, login: employeeIntegrations.externalId })
     .from(employees)

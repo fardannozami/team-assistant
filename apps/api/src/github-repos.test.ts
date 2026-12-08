@@ -149,6 +149,10 @@ describe.skipIf(!url)("repos for development work", () => {
     expect(await syncProjectRepo(workspaceId, design.id, "new")).toBeNull();
 
     const { eq } = await import("drizzle-orm");
+    // A personal account linked too: new repos still go to the organization's installation.
+    const [personal] = await db.insert(schema.githubInstallations).values({ workspaceId, installationId: `personal-${workspaceId}`, accountLogin: "repodigithub", accountType: "User" }).returning();
+    expect(await resolveRepo(workspaceId, "new", "Dari Org")).toMatchObject({ fullName: "acme/dari-org", created: true });
+    await db.update(schema.githubInstallations).set({ isActive: false }).where(eq(schema.githubInstallations.id, personal.id));
     await db.update(schema.githubInstallations).set({ accountType: "User", accountLogin: "repodigithub" }).where(eq(schema.githubInstallations.id, installationRow));
     await expect(resolveRepo(workspaceId, "new", "Toko Baru")).rejects.toThrow("akun pribadi @repodigithub");
     // An existing repo still works from a personal account.
