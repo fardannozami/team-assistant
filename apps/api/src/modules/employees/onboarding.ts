@@ -58,8 +58,18 @@ const STANDUP = [
 ];
 
 const NAYA_LINK = "• NAYA – link masuk dashboard Naya (berlaku 10 menit)";
-const NAYA_CHAT = "• DISKUSI – ngobrol bebas dengan Naya, ketik STOP untuk mengakhiri";
-const NAYA_TUGAS = "• TUGAS <judul> – diskusikan tugas dengan Naya, lalu KIRIM ke tim AI";
+/** How a DISKUSI starts and ends; `canSend`: KIRIM turns it into a task (Owner, Admin, PM). */
+function nayaChat(canSend: boolean): string[] {
+  return [
+    "*Diskusi dengan Naya*",
+    "• Mulai: ketik DISKUSI, atau langsung dengan topiknya, mis. _DISKUSI ide konten bulan ini_",
+    "• Selama diskusi berjalan, semua pesanmu dijawab Naya",
+    ...(canSend ? ["• Mau dijadikan tugas? Ketik KIRIM: Naya merangkum obrolannya dan mengirimnya ke Kanban"] : []),
+    "• Selesai: ketik STOP",
+    "• Diskusi tutup sendiri setelah 30 menit tanpa pesan; ketik LANJUT untuk membukanya lagi (paling lama 24 jam)",
+  ];
+}
+const NAYA_TUGAS = "• TUGAS <judul> – bahas tugas langsung dengan Naya, lalu ketik KIRIM untuk mengirimnya ke Kanban atau BATAL untuk membatalkan";
 
 function section(title: string, lines: string[]): string[] {
   return lines.length ? ["", title, ...lines] : [];
@@ -74,6 +84,7 @@ export function onboardingText(name: string, roleName: string | null, features: 
   const head = [`Halo ${name} 👋`, `Kamu terdaftar sebagai *${role}*${position} di Team Assistant. Ini yang bisa kamu lakukan lewat WhatsApp ini:`];
   // Admins run the team; their own standup is left out of their onboarding.
   const standup = ["", ...STANDUP];
+  const chat = (canSend: boolean) => (naya ? ["", ...nayaChat(canSend)] : []);
 
   if (group === "admin") {
     return [
@@ -87,9 +98,9 @@ export function onboardingText(name: string, roleName: string | null, features: 
       ...section("*Tim AI Naya*", naya ? [
         ...(ai ? ["• Brainstorm dengan asisten AI di sini, lalu bilang \"jadikan tugas\" (masuk Kanban Naya) atau \"buatkan kontennya\" (masuk menu Konten: post, blog, reel)"] : []),
         NAYA_TUGAS,
-        NAYA_CHAT,
         NAYA_LINK,
       ] : []),
+      ...chat(true),
       "",
       `Panduan lengkap di dashboard web: ${web}/?page=guide`,
     ].join("\n");
@@ -102,10 +113,10 @@ export function onboardingText(name: string, roleName: string | null, features: 
       ...section("*Tim AI Naya*", naya ? [
         ...(ai ? ["• Brainstorm dengan asisten AI di sini, lalu bilang \"jadikan tugas\" untuk mengirimnya ke Kanban Naya"] : []),
         NAYA_TUGAS,
-        NAYA_CHAT,
         "• JOB – buka Job Analyzer (nilai lowongan freelance & draft proposal)",
         NAYA_LINK,
       ] : []),
+      ...chat(true),
     ].join("\n");
   }
 
@@ -113,7 +124,8 @@ export function onboardingText(name: string, roleName: string | null, features: 
     ...head,
     ...standup,
     ...(ai && features.aiForEmployees ? ["• Atau tanya asisten AI soal standup-mu sendiri, jadwal, dan hari libur"] : []),
-    ...section("*Tim AI Naya*", naya ? [...(positionLines(lead).length ? positionLines(lead) : ["• Tugas dari tim AI yang kamu pegang muncul di Tugas Saya"]), NAYA_CHAT, NAYA_LINK] : []),
+    ...section("*Tim AI Naya*", naya ? [...(positionLines(lead).length ? positionLines(lead) : ["• Tugas dari tim AI yang kamu pegang muncul di Tugas Saya"]), NAYA_LINK] : []),
+    ...chat(false),
   ].join("\n");
 }
 

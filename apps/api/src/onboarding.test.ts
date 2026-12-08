@@ -47,6 +47,11 @@ describe("onboarding messages", () => {
     expect(employee).toContain("STANDUP");
     expect(employee).not.toContain("TUGAS");
     expect(employee).toContain("Tugas Saya");
+    // Everyone is told how a DISKUSI starts and stops; only who may instruct hears of KIRIM.
+    expect(employee).toContain("Mulai: ketik DISKUSI");
+    expect(employee).toContain("Selesai: ketik STOP");
+    expect(employee).not.toContain("KIRIM");
+    expect(onboardingText("Pia", "PM", all)).toContain("Ketik KIRIM: Naya merangkum");
   });
 
   test("positions: PM & Sales gets the PM message; designers, developers and leads hear what reaches them", () => {
