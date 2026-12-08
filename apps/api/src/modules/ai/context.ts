@@ -8,6 +8,7 @@ import {
   teams,
 } from "@repo/database";
 import { dateInTimezone } from "@repo/shared";
+import { appUrl } from "../auth/login-links.js";
 import { listUpcomingHolidays } from "../holidays/service.js";
 import { listSchedules } from "../schedules/service.js";
 import { getStandupSession } from "../standups/engine.js";
@@ -33,6 +34,7 @@ export type AgentEmployee = {
   roleId: string | null;
   isActive: boolean;
   userId?: string | null;
+  lead?: string | null;
 };
 
 export type AgentArgs = {
@@ -89,7 +91,7 @@ export async function buildAgentContext(args: AgentArgs): Promise<string> {
 
   const teamName = profile?.teamName ?? null;
   const resolvedRole = roleName ?? profile?.roleName ?? null;
-  const lines = identityLines(employee, resolvedRole, teamName);
+  const lines = identityLines(employee, resolvedRole, teamName, appUrl("naya") !== null);
 
   const history = await recentStandups(employee.id, 5);
   if (history.length > 0) {

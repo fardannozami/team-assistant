@@ -272,10 +272,11 @@ videosApi.get("/", requireRole(), canMake, async (c) => {
   return c.json({ videos: rows, fetchedAt: new Date().toISOString() });
 });
 
-videosApi.post("/", requireRole(), canMake, async (c) => {
-  const input = parseWith(nayaVideoSchema, await c.req.json());
-  const workspaceId = getWorkspaceId(c);
-  const actorId = getActorId(c);
+/**
+ * Queues a piece of content for video-worker, from the Konten page or from the AI assistant on
+ * WhatsApp. Throws an HttpError a person can read: no voice key, an unknown brand, a full queue.
+ */
+export async function queueContent(workspaceId: string, input: ReturnType<typeof nayaVideoSchema.parse>, actorId: string | null): Promise<string> {
   const reel = input.kind === "reel";
   // Length and voice belong to a reel only.
   const durationSec = reel ? input.durationSec : 0;
@@ -298,7 +299,12 @@ videosApi.post("/", requireRole(), canMake, async (c) => {
     return created;
   });
   await audit(workspaceId, actorId, "naya.video.create", "naya_video", row!.id, { kind: input.kind, topic: input.topic, durationSec, voiceover, brandId: input.brandId });
-  return c.json({ id: row!.id }, 201);
+  return row!.id;
+}
+
+videosApi.post("/", requireRole(), canMake, async (c) => {
+  const input = parseWith(nayaVideoSchema, await c.req.json());
+  return c.json({ id: await queueContent(getWorkspaceId(c), input, getActorId(c)) }, 201);
 });
 
 videosApi.get("/:id/file", requireRole(), canMake, async (c) => {

@@ -1,3 +1,4 @@
+import { nayaCan } from "@repo/shared";
 import type { AgentEmployee } from "./context.js";
 
 /** Employees see only themselves; Owner/Admin/Manager may view others. */
@@ -11,12 +12,14 @@ export function formatWeekdays(days: unknown): string {
   return (days as number[]).map((d) => names[d] ?? String(d)).join(", ");
 }
 
-/** The fixed part of the system prompt: style, rules and who is asking. */
+/** The fixed part of the system prompt: style, rules and who is asking. `naya`: Naya runs here. */
 export function identityLines(
   employee: AgentEmployee,
   resolvedRole: string | null,
   teamName: string | null,
+  naya = false,
 ): string[] {
+  const instructsNaya = naya && nayaCan(resolvedRole, "instruct");
   const lines: string[] = [
     "You are Team Assistant, a friendly AI helper for a small Indonesian team.",
     "Style: reply in short, WhatsApp-style messages. Match the user's language (Bahasa Indonesia or English).",
@@ -32,7 +35,12 @@ export function identityLines(
       ? "This user may look up any employee's profile and standup history, and see team activity and reports."
       : "This user may only access their own profile and standup history (tools enforce this).",
   ];
-  if (!canViewOthers(resolvedRole)) {
+  if (!canViewOthers(resolvedRole) && instructsNaya) {
+    lines.push(
+      "This user is a PM: besides their own standup (schedule, holidays) they may brainstorm work with you and hand it to Naya as a task.",
+      "Politely decline anything else in one short sentence and mention they can type STANDUP or BANTUAN.",
+    );
+  } else if (!canViewOthers(resolvedRole)) {
     lines.push(
       "This user is a regular employee and this assistant is only for their daily standup: recording or checking their own standup, the standup schedule and holidays.",
       "Politely decline anything else in one short sentence and mention they can type STANDUP or BANTUAN.",
@@ -42,6 +50,21 @@ export function identityLines(
     lines.push(
       "This user is an admin: they may manage employees (add, rename, change WhatsApp number, team or role, deactivate), teams, schedules, calendar exceptions, and send standup prompts or reminders now.",
       "For any change, call the matching tool right away with what the user said (names are fine; the tool resolves them). The system then asks the user to confirm with YA/TIDAK, so do not ask for confirmation yourself. If a required detail is missing, ask for it briefly.",
+    );
+  }
+  if (instructsNaya) {
+    const content = resolvedRole === "Owner" || resolvedRole === "Admin";
+    lines.push(
+      "",
+      "Naya is this company's AI team: agents working a Kanban board" + (content ? ", and a Konten page where AI makes social posts, blog articles and reels." : "."),
+      "When the user wants what you discussed handed over (e.g. \"jadikan tugas\", \"kirim TUGAS\", \"masukin ke kanban\"), call send_naya_task with a clear title and full details written from the conversation (goal, audience, platform, the agreed draft or outline).",
+      ...(content
+        ? [
+            "When they want the content itself produced (\"buatkan kontennya\", \"jadikan konten\"), call create_naya_content: post for an Instagram/social post (a carousel idea becomes a post with the slides in the notes), blog for an article, reel for a short video.",
+            "If it is unclear whether they mean a Kanban task or content, ask in one short question.",
+          ]
+        : []),
+      "After brainstorming ideas, briefly offer to hand them over. Never say that tasks or content are not supported.",
     );
   }
   return lines;

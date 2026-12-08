@@ -74,18 +74,24 @@ const HELP = [
   "Tanpa baris #, dipakai brand default; tulis #tanpa untuk tanpa brand.",
 ];
 
-/** Who may instruct Naya from this number: their account, or why not. */
-async function instructorFor(employee: EmployeeRef): Promise<Instructor | string> {
-  if (!hermesConfigured() || !isOperatorWorkspace(employee.workspaceId)) return "Tim AI Naya belum aktif di workspace ini.";
+/** The Naya account behind this number, with its web role (which decides what it may do there), or why there is none. */
+export async function nayaAccountOf(employee: EmployeeRef): Promise<Instructor | string> {
   const userId = await ensureEmployeeAccount(employee);
   if (!userId) return "Akun Naya Anda sedang dinonaktifkan. Hubungi admin.";
   const [user] = await db.select({ name: users.name, role: roles.name }).from(users).leftJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, userId)).limit(1);
-  const role = user?.role ?? null;
-  if (!nayaCan(role, "instruct")) return "Instruksi ke Naya hanya untuk Owner, Admin, dan PM.";
-  return { userId, name: user?.name ?? employee.name, role };
+  return { userId, name: user?.name ?? employee.name, role: user?.role ?? null };
 }
 
-const brandsOf = (workspaceId: string): Promise<BrandList> =>
+/** Who may instruct Naya from this number: their account, or why not. */
+export async function instructorFor(employee: EmployeeRef): Promise<Instructor | string> {
+  if (!hermesConfigured() || !isOperatorWorkspace(employee.workspaceId)) return "Tim AI Naya belum aktif di workspace ini.";
+  const who = await nayaAccountOf(employee);
+  if (typeof who === "string") return who;
+  if (!nayaCan(who.role, "instruct")) return "Instruksi ke Naya hanya untuk Owner, Admin, dan PM.";
+  return who;
+}
+
+export const brandsOf = (workspaceId: string): Promise<BrandList> =>
   db
     .select({ id: nayaBrands.id, name: nayaBrands.name, isDefault: nayaBrands.isDefault })
     .from(nayaBrands)
@@ -148,10 +154,9 @@ export async function diskusiReply(employee: EmployeeRef, text: string): Promise
   if (!appUrl("naya")) return null;
   // The host daemon answers the operator workspace only.
   if (!isOperatorWorkspace(employee.workspaceId)) return "Diskusi dengan Naya belum aktif di workspace ini.";
-  const userId = await ensureEmployeeAccount(employee);
-  if (!userId) return "Akun Naya Anda sedang dinonaktifkan. Hubungi admin.";
-  const [user] = await db.select({ name: users.name, role: roles.name }).from(users).leftJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, userId)).limit(1);
-  return startChat(employee, { userId, name: user?.name ?? employee.name, role: user?.role ?? null }, text.replace(CHAT_KEYWORD, ""), await brandsOf(employee.workspaceId));
+  const who = await nayaAccountOf(employee);
+  if (typeof who === "string") return who;
+  return startChat(employee, who, text.replace(CHAT_KEYWORD, ""), await brandsOf(employee.workspaceId));
 }
 
 /** A message for an open discussion (or LANJUT); null when there is none or it is a known command, "" when Naya answers later. */

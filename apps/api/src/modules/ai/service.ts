@@ -1,4 +1,5 @@
-import { AiProviderError, type ChatMessage } from "./client.js";
+import { nayaCan } from "@repo/shared";
+import { AiProviderError, type ChatMessage, type ToolSpec } from "./client.js";
 import { resolveAiConfig } from "./settings.js";
 import {
   countAiUsageToday,
@@ -12,7 +13,8 @@ import { getConversationHistory } from "./conversation.js";
 import { runAgentLoop, type LoopState } from "./loop.js";
 import { runPendingConfirmation, type ToolContextInput } from "./pending.js";
 import { logger, logUsage, persistExchange } from "./persistence.js";
-import { AI_TOOLS } from "./tools.js";
+import { AI_TOOLS, NAYA_TOOL_NAMES } from "./tools.js";
+import { appUrl } from "../auth/login-links.js";
 import { HttpError } from "../../lib/http-error.js";
 
 export { isPendingConfirmationReply, type ToolContextInput } from "./pending.js";
@@ -23,6 +25,18 @@ export type AiMessageArgs = ToolContextInput & {
   isAdmin?: boolean;
   channel?: string;
 };
+
+/**
+ * The tools this person gets: staff all of them, other members their own standup, and whoever may
+ * instruct Naya (a PM too) its Kanban. Naya's tools only where Naya runs.
+ */
+function toolsFor(staff: boolean, instructsNaya: boolean): ToolSpec[] {
+  const naya = appUrl("naya") !== null;
+  return AI_TOOLS.filter(({ function: { name } }) => {
+    if (NAYA_TOOL_NAMES.has(name)) return naya && (staff || (instructsNaya && name === "send_naya_task"));
+    return staff || EMPLOYEE_TOOL_NAMES.has(name);
+  });
+}
 
 /**
  * Handles an inbound message with the AI agent. Returns the reply text, or
@@ -46,11 +60,13 @@ export async function handleAiMessage(
 
   // Employees are for standups: without AI access they get the keywords.
   const staff = isStaffRole(args.roleName);
+  // A PM hands work to Naya from a chat too, even with the assistant off for employees.
+  const instructsNaya = nayaCan(args.roleName, "instruct") && appUrl("naya") !== null;
   const policy = await getAiPolicy(args.workspaceId);
-  if (!staff && !policy.allowEmployees) return null;
+  if (!staff && !instructsNaya && !policy.allowEmployees) return null;
 
   const channel = args.channel ?? "whatsapp";
-  const tools = staff ? AI_TOOLS : AI_TOOLS.filter((t) => EMPLOYEE_TOOL_NAMES.has(t.function.name));
+  const tools = toolsFor(staff, instructsNaya);
   const state: LoopState = { modelCalled: false, model: config.model, usage: null };
   let usageLogged = false;
 

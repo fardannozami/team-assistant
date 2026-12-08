@@ -2,6 +2,7 @@ import { HttpError } from "../../lib/http-error.js";
 import { withAuditContext } from "../../lib/audit-context.js";
 import type { ToolSpec } from "./client.js";
 import { ADMIN_TOOLS } from "./tools/exec-admin.js";
+import { NAYA_SPECS, NAYA_TOOL_NAMES, NAYA_TOOLS, PREPARE_NAYA_TOOLS } from "./tools/naya.js";
 import { LIST_TOOLS } from "./tools/exec-lists.js";
 import { SCHEDULE_TOOLS } from "./tools/exec-schedules.js";
 import { SELF_TOOLS } from "./tools/exec-self.js";
@@ -24,7 +25,8 @@ export type { PreparedAction, ToolContext, ToolResult } from "./tools/shared.js"
 export type { EmployeeLookup } from "./tools/lookup.js";
 export type { StandupCollector } from "../standups/engine.js";
 
-export const AI_TOOLS: ToolSpec[] = [...EMPLOYEE_SPECS, ...STANDUP_SPECS, ...WORKSPACE_SPECS];
+export const AI_TOOLS: ToolSpec[] = [...EMPLOYEE_SPECS, ...STANDUP_SPECS, ...WORKSPACE_SPECS, ...NAYA_SPECS];
+export { NAYA_TOOL_NAMES };
 
 /** Tools that change data: they are prepared, confirmed with YES, then run. */
 export const MUTATING_TOOLS = new Set([
@@ -43,11 +45,13 @@ export const MUTATING_TOOLS = new Set([
   "send_standup_reminder",
   "add_calendar_exception",
   "delete_calendar_exception",
+  ...NAYA_TOOL_NAMES,
 ]);
 
 const PREPARE_HANDLERS: Record<string, PrepareHandler> = {
   ...PREPARE_EMPLOYEE_TOOLS,
   ...PREPARE_WORKSPACE_TOOLS,
+  ...PREPARE_NAYA_TOOLS,
 };
 
 const TOOL_HANDLERS: Record<string, ToolHandler> = {
@@ -55,6 +59,7 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
   ...SCHEDULE_TOOLS,
   ...LIST_TOOLS,
   ...ADMIN_TOOLS,
+  ...NAYA_TOOLS,
 };
 
 const CONFIRM = "Balas YA untuk melanjutkan atau TIDAK untuk membatalkan.";
@@ -71,7 +76,8 @@ export async function prepareTool(
 ): Promise<PreparedAction | null> {
   const adminTools = MUTATING_TOOLS.has(name) && !["create_standup", "create_schedule", "update_schedule"].includes(name);
   if (!adminTools) return null;
-  if (!ownerOrAdmin(ctx.roleName)) return { ok: false, error: ADMIN_ONLY };
+  // Naya tools check the member's Naya account themselves (PM may instruct too).
+  if (!NAYA_TOOL_NAMES.has(name) && !ownerOrAdmin(ctx.roleName)) return { ok: false, error: ADMIN_ONLY };
 
   const handler = Object.hasOwn(PREPARE_HANDLERS, name) ? PREPARE_HANDLERS[name] : undefined;
   if (!handler) return null;
