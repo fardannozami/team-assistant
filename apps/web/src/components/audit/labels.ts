@@ -79,6 +79,7 @@ const ACTION_LABEL: Record<string, string> = {
   "project.create": "membuat project",
   "project.update": "mengubah project",
   "project.delete": "menghapus project",
+  "project.repo": "membuat repo GitHub / mengundang developer",
   "fee.statement.send": "mengirim rekap fee",
   "fee.statement.finalize": "memfinalisasi fee",
   "fee.payout.undo": "membatalkan pembayaran fee",

@@ -67,6 +67,8 @@ async function call<T>(path: string, token: string, init: RequestInit = {}): Pro
   if (!response.ok) {
     throw new GitHubApiError(response.status, `GitHub ${init.method ?? "GET"} ${path} failed: ${response.status}`);
   }
+  // 204 No Content (e.g. adding someone who already is a collaborator).
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -115,6 +117,25 @@ export async function listInstallationRepos(installationId: string) {
     if (repos.length >= res.total_count || res.repositories.length === 0) break;
   }
   return repos;
+}
+
+/**
+ * A private repo in the installation's organization, with a first commit so it can be cloned. Needs
+ * the App's "Administration: write" permission; GitHub Apps cannot create repos on a personal account.
+ */
+export async function createOrgRepo(installationId: string, org: string, name: string, description: string) {
+  return call<GitHubRepo>(`/orgs/${encodeURIComponent(org)}/repos`, await installationToken(installationId), {
+    method: "POST",
+    body: JSON.stringify({ name, description, private: true, auto_init: true }),
+  });
+}
+
+/** Invites a login to push to a repo; GitHub sends the invitation (none if they already have access). */
+export async function addCollaborator(installationId: string, fullName: string, login: string) {
+  await call<unknown>(`/repos/${fullName}/collaborators/${encodeURIComponent(login)}`, await installationToken(installationId), {
+    method: "PUT",
+    body: JSON.stringify({ permission: "push" }),
+  });
 }
 
 /** The account behind a login, or null when it does not exist. */

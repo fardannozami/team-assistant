@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { AUTO } from './checklist-pic.ts'
 import { PicSelect } from './checklist-pic-select.tsx'
 import { NEXT_LABEL, POOL_LABEL, PRESENCE_LABEL } from './format.ts'
+import { loadSnapshot } from './request-state.ts'
 import type { Checklist, Member, NayaPool, NextPlan } from './types.ts'
 
 /**
@@ -36,10 +37,41 @@ export function NextPlanBox({ next, people: list, canPlan, isLead, onChange }: {
   </div>
 }
 
+/** '' for no repo, 'new' for a new private one, else "owner/name". */
+type RepoChoice = string
+
+/**
+ * The GitHub repo a development card works in: a new private repo (default), one the workspace has,
+ * or none. Its developer is invited once the card reaches them.
+ */
+function RepoSelect({ value, onChange }: { value: RepoChoice; onChange: (value: RepoChoice) => void }) {
+  const [repos, setRepos] = useState<{ fullName: string }[] | null>(null)
+  const [failed, setFailed] = useState<string>()
+  useEffect(() => {
+    let active = true
+    void loadSnapshot<{ repos: { fullName: string }[] }>('/api/github/repos').then((next) => {
+      if (!active) return
+      if (next.status === 'ready') setRepos(next.data.repos)
+      else if (next.status === 'failed') setFailed(next.message)
+    })
+    return () => { active = false }
+  }, [])
+  return <>
+    <label className="field-label" htmlFor="continue-repo">Repo GitHub</label>
+    <select id="continue-repo" value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="new">Buat repo private baru</option>
+      {repos?.map((repo) => <option key={repo.fullName} value={repo.fullName}>Lanjut di {repo.fullName}</option>)}
+      <option value="">Tanpa repo</option>
+    </select>
+    <p className="small-note">{failed ? `Daftar repo belum bisa dimuat: ${failed}` : 'Developer yang menerima kartu ini diundang ke repo tersebut dan dikabari alamatnya lewat WhatsApp.'}</p>
+  </>
+}
+
 /** After review: send the card on to design or development (an AI agent drafts the requirement first). */
-export function ContinueActions({ checklist, onContinue }: { checklist: Checklist; onContinue: (step: Exclude<NayaPool, 'review'>, note: string) => Promise<boolean> }) {
+export function ContinueActions({ checklist, onContinue }: { checklist: Checklist; onContinue: (step: Exclude<NayaPool, 'review'>, note: string, repo: RepoChoice) => Promise<boolean> }) {
   const [step, setStep] = useState<Exclude<NayaPool, 'review'> | undefined>(checklist.next?.step === 'none' ? undefined : checklist.next?.step)
   const [note, setNote] = useState('')
+  const [repo, setRepo] = useState<RepoChoice>('new')
   const [busy, setBusy] = useState(false)
   if (checklist.continuedTo) {
     return <p className="file-notice">Dilanjutkan ke <b>{POOL_LABEL[checklist.continuedStep ?? 'design']}</b> sebagai kartu <span className="mono">#{checklist.continuedTo}</span>. AI menyusun {checklist.continuedStep === 'development' ? 'PRD' : 'design requirement'} dari hasil ini, lalu {POOL_LABEL[checklist.continuedStep ?? 'design'].toLowerCase()} yang paling tersedia menerimanya.</p>
@@ -48,7 +80,7 @@ export function ContinueActions({ checklist, onContinue }: { checklist: Checklis
     event.preventDefault()
     if (!step) return
     setBusy(true)
-    if (await onContinue(step, note)) { setStep(undefined); setNote('') }
+    if (await onContinue(step, note, step === 'development' ? repo : '')) { setStep(undefined); setNote(''); setRepo('new') }
     setBusy(false)
   }
   return <div className="continue-box">
@@ -61,6 +93,7 @@ export function ContinueActions({ checklist, onContinue }: { checklist: Checklis
     {step && <form className="review-form" onSubmit={submit}>
       <label className="field-label" htmlFor="continue-note">Catatan untuk {POOL_LABEL[step].toLowerCase()} (opsional)</label>
       <textarea id="continue-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} placeholder={step === 'design' ? 'mis. Fokus versi mobile, ikuti warna brand klien' : 'mis. Pakai stack yang sama dengan proyek X'}/>
+      {step === 'development' && <RepoSelect value={repo} onChange={setRepo}/>}
       <div className="review-actions"><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Membuat kartu…' : `Buat kartu untuk ${POOL_LABEL[step]}`}</button><button type="button" className="secondary-button" onClick={() => setStep(undefined)}>Batal</button></div>
     </form>}
   </div>

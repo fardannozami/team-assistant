@@ -44,6 +44,17 @@
 
       <ProjectMembersFields v-model="form" :people="people" :base="preview.base" />
 
+      <label v-if="form.type === 'development'" class="mt-6 block">
+        <span :class="labelClass">Repo GitHub</span>
+        <select v-model="form.githubRepo" :class="inputClass" class="w-full">
+          <option v-if="!editingId || !savedRepo" value="new">Buat repo private baru</option>
+          <option v-if="savedRepo && !repos.some((r) => r.fullName === savedRepo)" :value="savedRepo">{{ savedRepo }}</option>
+          <option v-for="r in repos" :key="r.fullName" :value="r.fullName">{{ r.fullName }}</option>
+          <option value="">Tanpa repo</option>
+        </select>
+        <span class="mt-1.5 block text-xs text-text-muted">Developer di project ini diundang ke repo tersebut dan dikabari alamatnya lewat WhatsApp.</span>
+      </label>
+
       <label class="mt-6 block">
         <span :class="labelClass">Catatan</span>
         <textarea v-model="form.notes" rows="2" maxlength="2000" :class="inputClass" class="w-full py-3"></textarea>
@@ -59,7 +70,8 @@
 </template>
 
 <script setup lang="ts">
-import type { ProjectPerson } from "../../api";
+import { onMounted, ref } from "vue";
+import { projectsApi, type ProjectPerson } from "../../api";
 import { PAYMENT_TYPE_LABEL, PROJECT_TYPE_LABEL, inputClass, labelClass } from "./constants";
 import { trapTabIn } from "./dialog";
 import ProjectFeeFields from "./ProjectFeeFields.vue";
@@ -68,7 +80,13 @@ import { useProjectForm } from "./useProjectForm";
 
 const props = defineProps<{ people: ProjectPerson[]; platforms: string[]; reload: () => Promise<void> }>();
 
-const { form, formEl, editingId, saving, triedSave, openEditor, closeEditor, preview, totalFeeTooHigh, save } = useProjectForm(() => props.reload());
+const { form, formEl, editingId, savedRepo, saving, triedSave, openEditor, closeEditor, preview, totalFeeTooHigh, save } = useProjectForm(() => props.reload());
+
+// Repos a development project may continue in; none when GitHub is not connected.
+const repos = ref<{ fullName: string }[]>([]);
+onMounted(() => {
+  projectsApi.repos().then((list) => (repos.value = list)).catch(() => undefined);
+});
 
 defineExpose({ open: openEditor });
 </script>

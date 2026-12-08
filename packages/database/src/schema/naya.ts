@@ -93,6 +93,8 @@ export const nayaCards = pgTable(
      * null when there is nothing to tell yet, "off" for cards from before these notices.
      */
     creatorNotice: text("creator_notice"),
+    /** A development card's GitHub repo ("owner/name"): its developers are invited when it reaches them. */
+    githubRepo: text("github_repo"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

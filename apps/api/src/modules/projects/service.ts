@@ -1,7 +1,8 @@
 import { createDbClient, employees, feePayoutItems, feePayouts, projectMembers, projects } from "@repo/database";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import type { ProjectInput } from "@repo/shared";
+import type { GithubRepoChoice, ProjectInput } from "@repo/shared";
 import { HttpError } from "../../lib/http-error.js";
+import { grantRepo, repoUrl, resolveRepo, type RepoGrant } from "../github/repos.js";
 
 const db = createDbClient(
   process.env.DATABASE_URL ??
@@ -116,6 +117,7 @@ export async function listProjects(workspaceId: string) {
       splitBase: fees.splitBase,
       paymentStatus: p.paymentStatus,
       notes: p.notes,
+      githubRepo: p.githubRepo,
       updatedAt: p.updatedAt,
       members: own.map((m, i) => ({
         ...m,
@@ -216,4 +218,37 @@ export async function deleteProject(workspaceId: string, id: string) {
     .limit(1);
   if (!found) throw new HttpError(404, "Project tidak ditemukan");
   throw new HttpError(409, "Project ini sudah pernah dibayarkan fee-nya; tidak bisa dihapus agar riwayat pembayaran tetap utuh.");
+}
+
+export type ProjectRepoResult = { fullName: string; url: string; created: boolean; grant: RepoGrant } | { error: string };
+
+/**
+ * After a development project is saved: makes or sets its repo as chosen (omitted: as it was), then
+ * invites its developers. GitHub failing never undoes the save; the error comes back to show.
+ */
+export async function syncProjectRepo(workspaceId: string, id: string, choice: GithubRepoChoice | null | undefined): Promise<ProjectRepoResult | null> {
+  const project = await getProject(workspaceId, id);
+  if (project.type !== "development") return null;
+  let fullName = project.githubRepo;
+  let created = false;
+  try {
+    if (choice === null && fullName) {
+      await db.update(projects).set({ githubRepo: null }).where(eq(projects.id, id));
+      return null;
+    }
+    const changes = choice === "new" ? !fullName : !!choice && choice.toLowerCase() !== fullName?.toLowerCase();
+    if (choice && changes) {
+      const repo = await resolveRepo(workspaceId, choice, project.name);
+      ({ fullName, created } = repo);
+      await db.update(projects).set({ githubRepo: fullName }).where(eq(projects.id, id));
+    }
+    if (!fullName) return null;
+    const developers = project.members.filter((member) => member.role === "developer").map((member) => member.employeeId);
+    const grant = await grantRepo(workspaceId, fullName, developers, { title: project.name, created });
+    return { fullName, url: repoUrl(fullName), created, grant };
+  } catch (error) {
+    if (error instanceof HttpError) return { error: error.message };
+    console.error("GitHub repo for project failed", id, error);
+    return { error: "GitHub sedang bermasalah; repo belum dibuat atau developer belum diundang. Simpan ulang project untuk mencoba lagi." };
+  }
 }

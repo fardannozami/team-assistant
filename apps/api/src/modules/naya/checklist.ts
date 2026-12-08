@@ -1,7 +1,9 @@
 import { createDbClient, nayaCards, nayaChecklistItems, nayaLearnedRules } from "@repo/database";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { NAYA_POOLS, nayaNextStep, type ChecklistStatus, type NayaGroup, type NayaNext, type NayaPool } from "@repo/shared";
+import type { GithubRepoChoice } from "@repo/shared";
 import { HttpError } from "../../lib/http-error.js";
+import { repoUrl, resolveRepo } from "../github/repos.js";
 import { bridge, type Actor } from "./bridge.js";
 import { assertMember, listMembers, memberNames, memberPools, mostAvailable, pickAvailable, type Member } from "./members.js";
 
@@ -399,8 +401,8 @@ export async function cardSummaries(workspaceId: string) {
 }
 
 /** What the AI agent is asked to make when a reviewed card continues to design or development. */
-export function continuation(step: Exclude<NayaPool, "review">, title: string, note?: string): { title: string; body: string; assignee: string } {
-  const extra = note ? `\n\nCatatan dari reviewer: ${note}` : "";
+export function continuation(step: Exclude<NayaPool, "review">, title: string, note?: string, repo?: string): { title: string; body: string; assignee: string } {
+  const extra = (note ? `\n\nCatatan dari reviewer: ${note}` : "") + (repo ? `\n\nRepo GitHub proyek ini: ${repoUrl(repo)} (developer diundang ke repo ini).` : "");
   if (step === "design") {
     return {
       title: `Design requirement: ${title}`.slice(0, 200),
@@ -420,24 +422,27 @@ export function continuation(step: Exclude<NayaPool, "review">, title: string, n
  * design requirement) that waits on this one, so it reads its full approved result, and goes to
  * the most available designer or developer once the agent is done. Once per card.
  */
-export async function continueCard(workspaceId: string, board: string | undefined, taskId: string, step: Exclude<NayaPool, "review">, note: string | undefined, actor: Actor) {
+export async function continueCard(workspaceId: string, board: string | undefined, taskId: string, step: Exclude<NayaPool, "review">, note: string | undefined, actor: Actor, githubRepo?: GithubRepoChoice) {
   const key = boardOf(board);
   const task = await findTask(key, taskId, true);
   if (task.status !== "done") throw new HttpError(409, "Kartu bisa dilanjutkan setelah semua item checklist Selesai.");
   await ensureCard(workspaceId, key, taskId);
+  const [existing] = await db.select({ continuedTo: nayaCards.continuedTo }).from(nayaCards).where(cardWhere(workspaceId, key, taskId)).limit(1);
+  // The repo is settled first (outside the lock, GitHub may take a while), so a refusal leaves no card behind.
+  const repo = step === "development" && githubRepo && !existing?.continuedTo ? (await resolveRepo(workspaceId, githubRepo, task.title)).fullName : null;
   return db.transaction(async (tx) => {
     const [card] = await tx.select().from(nayaCards).where(cardWhere(workspaceId, key, taskId)).for("update");
     // The member chosen during review takes it; otherwise the most available at handover.
     const chosen = card?.nextStep === step ? card.nextPicEmployeeId : null;
     if (card?.continuedTo) throw new HttpError(409, `Kartu ini sudah dilanjutkan ke ${NAYA_POOLS[card.continuedStep as NayaPool]?.label ?? card.continuedStep} (#${card.continuedTo}).`);
-    const next = continuation(step, task.title, note);
+    const next = continuation(step, task.title, note, repo ?? undefined);
     const created = await bridge.instruct({ ...next, board: key, parent: taskId, idempotencyKey: `naya-continue-${taskId}-${step}` }, actor);
     await tx.update(nayaCards).set({ continuedTo: created.id, continuedStep: step, updatedAt: new Date() }).where(cardWhere(workspaceId, key, taskId));
     await tx
       .insert(nayaCards)
-      .values({ workspaceId, board: key, taskId: created.id, picEmployeeId: chosen, picPool: step, continuesFrom: taskId, createdBy: actor.id })
+      .values({ workspaceId, board: key, taskId: created.id, picEmployeeId: chosen, picPool: step, continuesFrom: taskId, createdBy: actor.id, githubRepo: repo })
       .onConflictDoNothing();
-    return { id: created.id, board: key, step };
+    return { id: created.id, board: key, step, githubRepo: repo };
   });
 }
 

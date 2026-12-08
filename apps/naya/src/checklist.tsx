@@ -86,7 +86,7 @@ export function ChecklistPanel({ taskId, board, version, onDone }: { taskId: str
       isLead={!!me.user.lead && me.user.lead === checklist.next.step}
       onChange={(body) => void post('next', body)}
     />}
-    {status === 'done' && mayAssign && !checklist.continuesFrom && checklist.next?.step !== 'none' && <ContinueActions checklist={checklist} onContinue={(step, note) => post('continue', { step, ...(note.trim() ? { note } : {}) }, `Kartu baru dibuat untuk ${POOL_LABEL[step]}. AI menyusun requirement-nya dulu.`)}/>}
+    {status === 'done' && mayAssign && !checklist.continuesFrom && checklist.next?.step !== 'none' && <ContinueActions checklist={checklist} onContinue={(step, note, repo) => post('continue', { step, ...(note.trim() ? { note } : {}), ...(repo ? { githubRepo: repo } : {}) }, `Kartu baru dibuat untuk ${POOL_LABEL[step]}. AI menyusun requirement-nya dulu.${repo ? ' Developer-nya diundang ke repo GitHub saat kartu sampai ke dia.' : ''}`)}/>}
     {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
   </section>
 }

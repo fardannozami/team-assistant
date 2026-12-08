@@ -34,6 +34,8 @@ export interface Project {
   splitBase: number;
   paymentStatus: PaymentStatus;
   notes: string | null;
+  /** A development project's GitHub repo, "owner/name". */
+  githubRepo: string | null;
   updatedAt: string;
   members: ProjectMember[];
   /** Lead bonuses already finalized for this project. */
@@ -54,8 +56,17 @@ export interface ProjectInput {
   totalFee: number | null;
   paymentStatus: PaymentStatus;
   notes: string | null;
+  /** "new", "owner/name" or null (none); omitted: unchanged. */
+  githubRepo?: string | null;
   members: { employeeId: string; role: ProjectMemberRole; sharePercent: number }[];
 }
+
+/** How the repo of a saved development project went: made or set and who was invited, or why not. */
+export type ProjectRepoResult =
+  | { fullName: string; url: string; created: boolean; grant: { invited: string[]; noLogin: string[]; failed: string[] } }
+  | { error: string };
+
+export type SavedProject = Project & { github: ProjectRepoResult | null };
 
 export interface ProjectPerson {
   id: string;
@@ -67,9 +78,10 @@ export interface ProjectPerson {
 export const projectsApi = {
   list: () => request<{ projects: Project[] }>("/projects").then((r) => r.projects),
   people: () => request<{ people: ProjectPerson[] }>("/projects/people").then((r) => r.people),
+  repos: () => request<{ repos: { fullName: string; isPrivate: boolean }[] }>("/projects/repos").then((r) => r.repos),
   create: (input: ProjectInput) =>
-    request<Project>("/projects", { method: "POST", body: JSON.stringify(input) }),
+    request<SavedProject>("/projects", { method: "POST", body: JSON.stringify(input) }),
   update: (id: string, input: ProjectInput) =>
-    request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+    request<SavedProject>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   remove: (id: string) => request<{ deleted: boolean }>(`/projects/${id}`, { method: "DELETE" }),
 };

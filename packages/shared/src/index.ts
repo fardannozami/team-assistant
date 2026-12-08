@@ -324,6 +324,16 @@ const isoDate = z.string().refine(isRealIsoDate, "Tanggal harus YYYY-MM-DD yang 
 const money = z.number().finite().min(0).max(1_000_000_000);
 const percent = z.number().finite().min(0).max(100);
 
+/**
+ * The GitHub repo of development work: "new" makes a private repo for it, "owner/name" picks one the
+ * workspace's GitHub installation already has, null none.
+ */
+export const githubRepoChoiceSchema = z.union([
+  z.literal("new"),
+  z.string().trim().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/, "Repo GitHub harus berformat owner/nama"),
+]);
+export type GithubRepoChoice = z.infer<typeof githubRepoChoiceSchema>;
+
 export const projectInputSchema = z
   .object({
     platform: z.string().trim().min(1, "Platform wajib diisi").max(100),
@@ -339,6 +349,8 @@ export const projectInputSchema = z
     totalFee: money.nullish(),
     paymentStatus: z.enum(PAYMENT_STATUSES),
     notes: z.string().trim().max(2000).nullish(),
+    /** Development only; omitted on an update: the repo stays as it is. */
+    githubRepo: githubRepoChoiceSchema.nullish(),
     members: z
       .array(
         z.object({
@@ -705,6 +717,8 @@ export const nayaContinueSchema = z.object({
   step: z.enum(["design", "development"]),
   note: z.string().trim().max(2000).optional(),
   board: z.string().max(64).optional(),
+  /** Development only: the repo its developer is invited to. */
+  githubRepo: githubRepoChoiceSchema.optional(),
 });
 
 export const nayaChatSchema = z.object({

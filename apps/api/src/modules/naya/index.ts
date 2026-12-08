@@ -29,6 +29,7 @@ import { bridge, hermesConfigured, type Actor } from "./bridge.js";
 import { chatKey, deleteNayaAgent, listNayaAgents, nayaPermissions, saveNayaAgent } from "./agents.js";
 import { proxyChat } from "./chat.js";
 import { teamToday, withOwnTasks } from "./team.js";
+import { listWorkspaceRepos } from "../github/repos.js";
 import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyCreators, notifyHandoffs } from "./notify.js";
@@ -330,14 +331,20 @@ nayaApi.post("/tasks/:id/next", ...team, async (c) => {
   return c.json({ ok: true });
 });
 
+/** The repos a card continued to development may use (the workspace's GitHub). */
+nayaApi.get("/github/repos", ...team, async (c) => {
+  canAssign(c);
+  return c.json({ repos: await listWorkspaceRepos(getWorkspaceId(c)) });
+});
+
 /** A reviewed card goes on to design or development: an AI agent drafts the requirement, then the most available designer or developer gets it. */
 nayaApi.post("/tasks/:id/continue", ...team, async (c) => {
   canAssign(c);
   const input = parseWith(nayaContinueSchema, await c.req.json());
   const actor = await actorOf(c);
   const id = c.req.param("id");
-  const created = await continueCard(getWorkspaceId(c), input.board, id, input.step, input.note, actor);
-  await audit(getWorkspaceId(c), actor.id, "naya.continue", "kanban_task", id, { board: input.board, step: input.step, to: created.id });
+  const created = await continueCard(getWorkspaceId(c), input.board, id, input.step, input.note, actor, input.githubRepo);
+  await audit(getWorkspaceId(c), actor.id, "naya.continue", "kanban_task", id, { board: input.board, step: input.step, to: created.id, githubRepo: created.githubRepo });
   return c.json(created, 201);
 });
 

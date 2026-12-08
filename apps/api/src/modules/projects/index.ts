@@ -8,8 +8,10 @@ import {
   deleteProject,
   listProjectPeople,
   listProjects,
+  syncProjectRepo,
   updateProject,
 } from "./service.js";
+import { listWorkspaceRepos } from "../github/repos.js";
 
 // Projects and fee splits. Fees are sensitive: PMs, Admins and the Owner only.
 export const projectsApi = new Hono();
@@ -25,18 +27,32 @@ projectsApi.get("/people", canManage, async (c) => {
   return c.json({ people: await listProjectPeople(getWorkspaceId(c)) });
 });
 
+// The repos a development project may use, for its form (PMs cannot open GitHub settings).
+projectsApi.get("/repos", canManage, async (c) => {
+  return c.json({ repos: await listWorkspaceRepos(getWorkspaceId(c)) });
+});
+
+// A development project's repo is made or set after the save, and its developers invited; `github` says how it went.
 projectsApi.post("/", canManage, async (c) => {
   const input = parseWith(projectInputSchema, await c.req.json());
-  const project = await createProject(getWorkspaceId(c), input, getActorId(c));
-  await audit(getWorkspaceId(c), getActorId(c), "project.create", "projects", project.id, { name: project.name });
-  return c.json(project, 201);
+  const created = await createProject(getWorkspaceId(c), input, getActorId(c));
+  await audit(getWorkspaceId(c), getActorId(c), "project.create", "projects", created.id, { name: created.name });
+  const github = await syncProjectRepo(getWorkspaceId(c), created.id, input.githubRepo);
+  if (github && "fullName" in github) await audit(getWorkspaceId(c), getActorId(c), "project.repo", "projects", created.id, { repo: github.fullName, created: github.created, invited: github.grant.invited });
+  const project = (await listProjects(getWorkspaceId(c))).find((p) => p.id === created.id)!;
+  return c.json({ ...project, github }, 201);
 });
 
 projectsApi.put("/:id", canManage, async (c) => {
   const input = parseWith(projectInputSchema, await c.req.json());
-  const project = await updateProject(getWorkspaceId(c), c.req.param("id"), input);
-  await audit(getWorkspaceId(c), getActorId(c), "project.update", "projects", project.id, { name: project.name });
-  return c.json(project);
+  const updated = await updateProject(getWorkspaceId(c), c.req.param("id"), input);
+  await audit(getWorkspaceId(c), getActorId(c), "project.update", "projects", updated.id, { name: updated.name });
+  const github = await syncProjectRepo(getWorkspaceId(c), updated.id, input.githubRepo);
+  if (github && "fullName" in github && (github.created || github.grant.invited.length)) {
+    await audit(getWorkspaceId(c), getActorId(c), "project.repo", "projects", updated.id, { repo: github.fullName, created: github.created, invited: github.grant.invited });
+  }
+  const project = (await listProjects(getWorkspaceId(c))).find((p) => p.id === updated.id)!;
+  return c.json({ ...project, github });
 });
 
 projectsApi.delete("/:id", canManage, async (c) => {

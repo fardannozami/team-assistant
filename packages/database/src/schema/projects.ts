@@ -25,6 +25,8 @@ export const projects = pgTable(
     totalFee: numeric("total_fee", { precision: 14, scale: 2 }),
     paymentStatus: text("payment_status").notNull().default("pending"), // pending | accepted | paid
     notes: text("notes"),
+    /** A development project's GitHub repo ("owner/name"): its developers are invited to it. */
+    githubRepo: text("github_repo"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

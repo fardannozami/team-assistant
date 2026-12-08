@@ -5,6 +5,7 @@ import { appUrl, createLoginLink, HANDOVER_LINK_TTL_MS } from "../auth/login-lin
 import { ensureEmployeeAccount, employeeRef } from "./accounts.js";
 import { boardOf, boardSnapshot, seedChecklist, STALE_MS } from "./checklist.js";
 import { memberPools } from "./members.js";
+import { grantRepo } from "../github/repos.js";
 
 // WhatsApp for the hybrid flow (run by the worker every 10 minutes): when the AI hands a card
 // over, its PIC gets a message with a link straight to the card; work left waiting longer than
@@ -147,6 +148,7 @@ export async function notifyHandoffs(workspaceId: string, now = Date.now()) {
     else unreachable += 1;
     await db.update(nayaChecklistItems).set({ handedAt: at }).where(and(inArray(nayaChecklistItems.id, entry.ids), isNull(nayaChecklistItems.handedAt)));
   }
+  await grantCardRepos(workspaceId, plan.handoff);
   for (const entry of plan.reminder) {
     const jid = jidOf(entry.pic);
     if (!jid) continue;
@@ -154,6 +156,23 @@ export async function notifyHandoffs(workspaceId: string, now = Date.now()) {
     await db.update(nayaChecklistItems).set({ remindedAt: at }).where(inArray(nayaChecklistItems.id, entry.ids));
   }
   return { handoffs: plan.handoff.length, reminders: plan.reminder.length, unreachable };
+}
+
+/** A development card with a repo, handed to its developer(s): they are invited to it and told where it is. */
+async function grantCardRepos(workspaceId: string, handoffs: { pic: string; cards: CardNotice[] }[]) {
+  const taskIds = [...new Set(handoffs.flatMap((entry) => entry.cards.map((card) => card.taskId)))];
+  if (!taskIds.length) return;
+  const withRepo = await db
+    .select({ board: nayaCards.board, taskId: nayaCards.taskId, githubRepo: nayaCards.githubRepo })
+    .from(nayaCards)
+    .where(and(eq(nayaCards.workspaceId, workspaceId), inArray(nayaCards.taskId, taskIds), isNotNull(nayaCards.githubRepo)));
+  for (const entry of handoffs) {
+    for (const card of entry.cards) {
+      const repo = withRepo.find((row) => row.board === card.board && row.taskId === card.taskId)?.githubRepo;
+      if (!repo) continue;
+      await grantRepo(workspaceId, repo, [entry.pic], { title: card.title }).catch((error) => console.error("Repo invite for card failed", card.taskId, error));
+    }
+  }
 }
 
 /* ---------- The instructor hears back: AI done (in review), then approved ---------- */

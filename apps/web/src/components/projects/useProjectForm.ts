@@ -1,8 +1,19 @@
 import { computed, nextTick, ref } from "vue";
-import { projectsApi, showToast, type Project, type ProjectInput } from "../../api";
+import { projectsApi, showToast, type Project, type ProjectInput, type ProjectRepoResult } from "../../api";
 import { localIsoDate } from "../../dates";
 import { invalidField } from "./dialog";
 import { message } from "./format";
+
+/** What happened to the repo after a save, for a toast. */
+export function repoMessage(result: ProjectRepoResult): string {
+  if ("error" in result) return `Repo GitHub: ${result.error}`;
+  const { invited, noLogin, failed } = result.grant;
+  const parts = [result.created ? `Repo ${result.fullName} dibuat.` : `Repo: ${result.fullName}.`];
+  if (invited.length) parts.push(`Diundang: ${invited.join(", ")}.`);
+  if (noLogin.length) parts.push(`Belum punya username GitHub (hanya dikabari alamatnya): ${noLogin.join(", ")}.`);
+  if (failed.length) parts.push(`Gagal diundang: ${failed.join(", ")}.`);
+  return parts.join(" ");
+}
 
 // ---- Editor ----
 
@@ -10,6 +21,8 @@ export function useProjectForm(reload: () => Promise<void>) {
   const form = ref<ProjectInput | null>(null);
   const formEl = ref<HTMLFormElement | null>(null);
   const editingId = ref<string | null>(null);
+  /** The repo the project being edited already has. */
+  const savedRepo = ref<string | null>(null);
   const saving = ref(false);
   // Highlights invalid fields only once the user has tried to save.
   const triedSave = ref(false);
@@ -20,6 +33,7 @@ export function useProjectForm(reload: () => Promise<void>) {
   function openEditor(p: Project | null) {
     editorOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     editingId.value = p?.id ?? null;
+    savedRepo.value = p?.githubRepo ?? null;
     triedSave.value = false;
     form.value = p
       ? {
@@ -36,6 +50,7 @@ export function useProjectForm(reload: () => Promise<void>) {
           totalFee: p.totalFee,
           paymentStatus: p.paymentStatus,
           notes: p.notes,
+          githubRepo: p.githubRepo ?? "",
           members: p.members.map((m) => ({ employeeId: m.employeeId, role: m.role, sharePercent: m.sharePercent })),
         }
       : {
@@ -53,6 +68,7 @@ export function useProjectForm(reload: () => Promise<void>) {
           totalFee: null,
           paymentStatus: "pending",
           notes: null,
+          githubRepo: "new",
           members: [],
         };
     // Move focus into the dialog: the first field (the name).
@@ -94,10 +110,12 @@ export function useProjectForm(reload: () => Promise<void>) {
         startDate: form.value.startDate || null,
         endDate: form.value.endDate || null,
         notes: form.value.notes?.trim() || null,
+        // Only a development project has a repo; "" in the form is none.
+        githubRepo: form.value.type === "development" ? form.value.githubRepo || null : undefined,
       };
-      if (editingId.value) await projectsApi.update(editingId.value, input);
-      else await projectsApi.create(input);
+      const saved = editingId.value ? await projectsApi.update(editingId.value, input) : await projectsApi.create(input);
       showToast("Project disimpan.", "success");
+      if (saved.github) showToast(repoMessage(saved.github), "error" in saved.github || saved.github.grant.failed.length ? "error" : "info");
       closeEditor();
       await reload();
     } catch (err) {
@@ -107,5 +125,5 @@ export function useProjectForm(reload: () => Promise<void>) {
     }
   }
 
-  return { form, formEl, editingId, saving, triedSave, openEditor, closeEditor, preview, totalFeeTooHigh, save };
+  return { form, formEl, editingId, savedRepo, saving, triedSave, openEditor, closeEditor, preview, totalFeeTooHigh, save };
 }

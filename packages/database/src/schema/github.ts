@@ -1,4 +1,5 @@
 import { pgTable, text, timestamp, uuid, boolean, unique } from "drizzle-orm/pg-core";
+import { employees } from "./employees.js";
 import { workspaceRef } from "./workspaces.js";
 
 // One GitHub App for the platform; each workspace links its own installation.
@@ -42,4 +43,27 @@ export const webhookDeliveries = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [unique("webhook_deliveries_provider_delivery_uq").on(t.provider, t.deliveryId)],
+);
+
+/**
+ * A member given a repo for their work (a development project or a Naya card): invited as a
+ * collaborator when they have a GitHub login, and told its address on WhatsApp. Once per repo and
+ * member, so saving a project again or a second card on the same repo does not repeat it.
+ */
+export const githubRepoAccess = pgTable(
+  "github_repo_access",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    repoFullName: text("repo_full_name").notNull(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    login: text("login"),
+    status: text("status").notNull(), // invited | no_login | failed
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [unique("github_repo_access_repo_employee_uq").on(t.workspaceId, t.repoFullName, t.employeeId)],
 );
