@@ -2,7 +2,9 @@
 """Naya's side of WhatsApp conversations, answered by Claude Code on the host.
 
 TUGAS: before a task reaches the agents, Naya talks it through and keeps a draft brief, which KIRIM
-sends to the Kanban. DISKUSI: any member chats with Naya until STOP. This daemon runs all the time
+sends to the Kanban. DISKUSI: any member chats with Naya until STOP. Fallback: when the workspace's AI
+provider (e.g. Gemini) keeps failing, the WhatsApp assistant's turn comes here instead; Claude answers
+with a reply or one tool to call, and the API runs the tool and carries on. This daemon runs all the time
 (systemd, not cron) and long-polls daily's API for the next message waiting for Naya, so a reply
 starts the moment the person writes. For each turn the API hands over the system prompt, the
 conversation and the JSON schema; Claude answers with a WhatsApp reply and the updated brief, and the
@@ -21,7 +23,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Thread
 
 HERE = Path(__file__).resolve().parent
 WORKDIR = HERE / "work-discuss"      # Claude's cwd: empty, no CLAUDE.md
@@ -35,6 +37,10 @@ MODELS = {
     "diskusi": os.environ.get("NAYA_CHAT_MODEL", "haiku"),
 }
 PARALLEL = max(1, int(os.environ.get("NAYA_DISCUSS_PARALLEL", "2")))  # people answered at once
+# The assistant's fallback picks tools for admins, so it gets the stronger model by default.
+FALLBACK_MODEL = os.environ.get("NAYA_AI_FALLBACK_MODEL", "sonnet")
+FALLBACK_PARALLEL = max(1, int(os.environ.get("NAYA_AI_FALLBACK_PARALLEL", "2")))
+FALLBACK_TIMEOUT = 100                # the API gives up on a fallback turn after 120 s
 CLAUDE_TIMEOUT = 180                 # the API gives a turn to another poll after 5 minutes
 WAIT_S = 8                           # the API holds a poll at most 8 s
 
@@ -43,9 +49,9 @@ def log(msg: str) -> None:
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", flush=True)
 
 
-def api(method: str, path: str, body: dict | None = None, timeout: float = 30) -> dict:
+def api(method: str, path: str, body: dict | None = None, timeout: float = 30, base: str = "/naya/discussions") -> dict:
     req = urllib.request.Request(
-        f"{API_URL}/naya/discussions{path}",
+        f"{API_URL}{base}{path}",
         data=None if body is None else json.dumps(body).encode(),
         method=method,
         headers={"content-type": "application/json", "x-internal-token": INTERNAL_TOKEN, "x-workspace-id": WORKSPACE_ID},
@@ -54,7 +60,7 @@ def api(method: str, path: str, body: dict | None = None, timeout: float = 30) -
         return json.loads(res.read() or b"{}")
 
 
-def claude(system: str, prompt: str, schema: dict, model: str) -> dict:
+def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = CLAUDE_TIMEOUT) -> dict:
     WORKDIR.mkdir(exist_ok=True)
     cmd = [
         "claude", "-p",
@@ -67,7 +73,7 @@ def claude(system: str, prompt: str, schema: dict, model: str) -> dict:
     ]
     if model:
         cmd += ["--model", model]
-    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=WORKDIR)
+    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=WORKDIR)
     if p.returncode != 0:
         raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-800:]}")
     out = json.loads(p.stdout)
@@ -95,32 +101,53 @@ def answer(d: dict) -> None:
         log(f"{d['id']}: could not post the answer (the turn is given out again in 5 minutes): {e}")
 
 
-def main() -> None:
-    if not (INTERNAL_TOKEN and WORKSPACE_ID):
-        sys.exit("INTERNAL_API_TOKEN and NAYA_WORKSPACE_ID are required")
-    log(f"discuss: polling {API_URL}, {PARALLEL} at once")
-    slots = BoundedSemaphore(PARALLEL)
-    pool = ThreadPoolExecutor(PARALLEL)
+def answer_fallback(t: dict) -> None:
+    started = time.time()
+    try:
+        body = {"answer": claude(t["system"], t["prompt"], t["schema"], FALLBACK_MODEL, FALLBACK_TIMEOUT)}
+        log(f"fallback {t['id']}: answered in {time.time() - started:.0f}s")
+    except Exception as e:  # noqa: BLE001 - the API tells the person
+        body = {"error": str(e)[:2000]}
+        log(f"fallback {t['id']}: failed: {e}")
+    try:
+        api("POST", f"/{t['id']}/answer", body, base="/ai/fallback")
+    except Exception as e:  # noqa: BLE001
+        log(f"fallback {t['id']}: could not post the answer: {e}")
+
+
+def poll(base: str, key: str, parallel: int, handle) -> None:
+    """Long-polls `base`/next for work, handling up to `parallel` at once."""
+    slots = BoundedSemaphore(parallel)
+    pool = ThreadPoolExecutor(parallel)
 
     def run(d: dict) -> None:
         try:
-            answer(d)
+            handle(d)
         finally:
             slots.release()
 
     while True:
-        slots.acquire()  # poll only with a free slot, so a claimed turn starts at once
+        slots.acquire()  # poll only with a free slot, so claimed work starts at once
         try:
-            d = api("GET", f"/next?wait={WAIT_S}", timeout=WAIT_S + 20).get("discussion")
+            d = api("GET", f"/next?wait={WAIT_S}", timeout=WAIT_S + 20, base=base).get(key)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
             slots.release()
-            log(f"poll failed: {e}")
+            log(f"poll {base} failed: {e}")
             time.sleep(5)
             continue
         if not d:
             slots.release()
             continue
         pool.submit(run, d)
+
+
+def main() -> None:
+    if not (INTERNAL_TOKEN and WORKSPACE_ID):
+        sys.exit("INTERNAL_API_TOKEN and NAYA_WORKSPACE_ID are required")
+    log(f"discuss: polling {API_URL}, {PARALLEL} at once; assistant fallback {FALLBACK_PARALLEL} at once ({FALLBACK_MODEL})")
+    # Polling also tells the API the fallback is there; without it the assistant keeps its provider's errors.
+    Thread(target=poll, args=("/ai/fallback", "turn", FALLBACK_PARALLEL, answer_fallback), daemon=True).start()
+    poll("/naya/discussions", "discussion", PARALLEL, answer)
 
 
 if __name__ == "__main__":

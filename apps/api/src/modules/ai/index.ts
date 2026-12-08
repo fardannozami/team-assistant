@@ -4,6 +4,7 @@ import { createDbClient, employees } from "@repo/database";
 import { requireRole, getRoleName } from "../auth/index.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
+import { claudeFallbackApi } from "./claude-fallback.js";
 import { handleAiMessage } from "./service.js";
 import { deleteAiSettings, getAiSettings, saveAiSettings, type SaveAiSettingsInput } from "./settings.js";
 import { getAiPolicy, getAiUsageSummary, updateAiPolicy, type AiPolicy } from "./policy.js";
@@ -14,6 +15,9 @@ const db = createDbClient(
 );
 
 export const aiApi = new Hono();
+
+// Claude Code on the host takes the turns the provider could not answer (internal token only).
+aiApi.route("/fallback", claudeFallbackApi);
 
 const canChat = requireRole("Owner", "Admin", "Employee");
 

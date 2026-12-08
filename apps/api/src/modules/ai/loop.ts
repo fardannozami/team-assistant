@@ -1,5 +1,6 @@
-import { chatWithTools, type AiConfig, type ChatMessage, type ToolSpec } from "./client.js";
+import type { AiConfig, ChatMessage, ToolSpec } from "./client.js";
 import { pendingSummary } from "./pending-summary.js";
+import { chatResilient } from "./resilient.js";
 import { setPendingAction, toolContext, type ToolContextInput } from "./pending.js";
 import type { Usage } from "./persistence.js";
 import { confirmationText, executeTool, MUTATING_TOOLS, prepareTool } from "./tools.js";
@@ -36,7 +37,7 @@ export async function runAgentLoop(
 ): Promise<string | null> {
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     state.modelCalled = true;
-    const result = await chatWithTools(config, messages, tools);
+    const result = await chatResilient(config, messages, tools, ctx.workspaceId);
     state.model = result.model;
     state.usage = result.usage ?? state.usage;
     messages.push(result.message);

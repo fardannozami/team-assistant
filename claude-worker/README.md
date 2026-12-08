@@ -133,3 +133,18 @@ Model per jenis percakapan:
 Isi dengan alias (`haiku`, `sonnet`, `opus`) atau nama model lengkap. `NAYA_DISCUSS_PARALLEL` mengatur
 berapa orang dijawab bersamaan (default 2). Kalau layanan ini mati, pesan diskusi tidak dibalas; setelah 2 menit
 bot memberi tahu orangnya dan menyarankan `TUGAS LANGSUNG`.
+
+### Cadangan asisten AI
+
+Daemon yang sama juga menjadi cadangan asisten AI WhatsApp (workspace operator saja). Kalau penyedia AI
+workspace (mis. Gemini) gagal, API mencobanya lagi dua kali (jeda 1 dan 3 detik, `AI_RETRY_DELAYS_MS`
+di API). Kalau masih gagal, giliran itu diserahkan ke `discuss.py` lewat `GET /ai/fallback/next`: Claude
+menerima percakapan dan daftar tool, lalu menjawab dengan balasan atau satu panggilan tool, yang
+dijalankan API seperti biasa (perubahan data tetap dikonfirmasi YA/TIDAK). Selama 3 menit setelah
+penyedia gagal, giliran berikutnya langsung ke Claude.
+
+- `NAYA_AI_FALLBACK_MODEL`, default `sonnet`: memilih tool untuk admin, jadi pakai model yang kuat.
+- `NAYA_AI_FALLBACK_PARALLEL`, default 2.
+
+Cadangan hanya aktif selama daemon ini polling (API menganggapnya ada bila ada poll dalam 30 detik
+terakhir). Tanpa daemon, orangnya mendapat pesan bahwa asisten sedang sibuk.

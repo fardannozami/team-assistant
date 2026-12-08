@@ -11,6 +11,7 @@ import {
 import { buildAgentContext } from "./context.js";
 import { getConversationHistory } from "./conversation.js";
 import { runAgentLoop, type LoopState } from "./loop.js";
+import { isTransient } from "./resilient.js";
 import { runPendingConfirmation, type ToolContextInput } from "./pending.js";
 import { logger, logUsage, persistExchange } from "./persistence.js";
 import { AI_TOOLS, NAYA_TOOL_NAMES } from "./tools.js";
@@ -116,7 +117,7 @@ export async function handleAiMessage(
 
     const finalText =
       (await runAgentLoop(config, messages, tools, args, phone, state)) ??
-      "I could not finish that request. Please try again.";
+      "Permintaan itu belum bisa saya selesaikan. Coba ulangi dengan kalimat lain.";
 
     await logUsage(args.workspaceId, args.employee.id, state.model, state.usage);
     usageLogged = true;
@@ -146,6 +147,9 @@ export async function handleAiMessage(
     if (error instanceof AiProviderError && (error.isKeyRejected || error.status === 429)) {
       return "Asisten AI sedang tidak tersedia: API key workspace ini ditolak atau kuotanya habis. Admin dapat memperbaruinya di Pengaturan → AI.";
     }
-    return "Sorry, something went wrong on my side. Please try again later.";
+    if (isTransient(error)) {
+      return "Asisten AI sedang sibuk (server penyedia AI penuh). Coba kirim lagi dalam beberapa menit.";
+    }
+    return "Maaf, asisten AI sedang bermasalah. Coba kirim lagi sebentar lagi.";
   }
 }
