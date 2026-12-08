@@ -5,7 +5,7 @@ import {
   updateEmployeePhoneSchema,
   updateEmployeeSchema,
 } from "@repo/shared";
-import { requireRole } from "../auth/index.js";
+import { auditByPerson, requireRole } from "../auth/index.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
 import { parseWith } from "../../lib/validate.js";
@@ -19,6 +19,7 @@ import {
   updateEmployeePhone,
   type EmployeeRecord,
 } from "./service.js";
+import { sendOnboarding } from "./onboarding.js";
 import { applyGithubLogin, resolveGithubLogin } from "../github/service.js";
 import { buildAdminWelcomeText } from "../whatsapp/admin.js";
 import { sendText } from "../whatsapp/service.js";
@@ -68,6 +69,13 @@ employeesApi.post("/", canManage, async (c) => {
   if (github && employee) await applyGithubLogin(getWorkspaceId(c), employee.id, github, getActorId(c));
   welcomeNewAdmin(getWorkspaceId(c), null, employee);
   return c.json(employee, 201);
+});
+
+// Each active member gets, on WhatsApp, what their role can do; sent by hand, 5 s apart.
+employeesApi.post("/onboarding", canManage, async (c) => {
+  const result = await sendOnboarding(getWorkspaceId(c));
+  await auditByPerson(c, "employee.onboarding", "employee", undefined, { queued: result.queued, groups: result.groups });
+  return c.json(result, 202);
 });
 
 employeesApi.get("/:id/standups", canView, async (c) => {

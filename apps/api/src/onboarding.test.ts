@@ -1,0 +1,98 @@
+/**
+ * Onboarding over WhatsApp: what each role is told, and the sending, one member after another.
+ * The sending needs a migrated, disposable database:
+ *
+ *   TEST_DATABASE_URL=postgres://.../ta_test bun test src/onboarding.test.ts
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { onboardingGroup, onboardingText, type OnboardingFeatures } from "./modules/employees/onboarding.js";
+
+const url = process.env.TEST_DATABASE_URL;
+if (url) process.env.DATABASE_URL = url;
+process.env.WHATSAPP_SEND_GAP_MS = "0";
+
+const all: OnboardingFeatures = { ai: true, aiForEmployees: true, naya: true, webUrl: "https://app.test/" };
+
+describe("onboarding messages", () => {
+  test("each role gets its own group", () => {
+    expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map(onboardingGroup)).toEqual(["admin", "admin", "manager", "pm", "employee", "employee"]);
+  });
+
+  test("an admin hears about managing the team and handing chats to Naya", () => {
+    const text = onboardingText("Rois", "Admin", all);
+    expect(text).toContain("Halo Rois");
+    expect(text).toContain("*Admin*");
+    expect(text).toContain("MENU");
+    expect(text).toContain("\"jadikan tugas\"");
+    expect(text).toContain("\"buatkan kontennya\"");
+    expect(text).toContain("https://app.test/?page=guide");
+  });
+
+  test("a PM may send tasks and open Job Analyzer, but not make content", () => {
+    const text = onboardingText("Pia", "PM", all);
+    expect(text).toContain("TUGAS <judul>");
+    expect(text).toContain("JOB");
+    expect(text).not.toContain("Konten");
+    expect(text).not.toContain("MENU");
+  });
+
+  test("a manager follows the team; an employee only their standup", () => {
+    expect(onboardingText("Mira", "Manager", all)).toContain("laporan harian");
+    const employee = onboardingText("Eko", "Employee", all);
+    expect(employee).toContain("STANDUP");
+    expect(employee).not.toContain("TUGAS");
+    expect(employee).toContain("Tugas Saya");
+  });
+
+  test("what is not running here is left out", () => {
+    const off = { ...all, ai: false, aiForEmployees: false, naya: false };
+    const admin = onboardingText("Rois", "Owner", off);
+    expect(admin).not.toContain("Naya");
+    expect(admin).not.toContain("asisten AI");
+    expect(onboardingText("Pia", "PM", off)).not.toContain("Tim AI Naya");
+    expect(onboardingText("Eko", "Employee", { ...all, aiForEmployees: false })).not.toContain("asisten AI");
+  });
+});
+
+describe.skipIf(!url)("sending the onboarding", () => {
+  let db: any;
+  let schema: typeof import("@repo/database");
+  let workspaceId: string;
+  const sent: { jid: string; text: string }[] = [];
+
+  beforeAll(async () => {
+    schema = await import("@repo/database");
+    db = schema.createDbClient(url!);
+    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
+    workspaceId = (await schema.createWorkspace(db, { name: "Onboarding test" })).id;
+    const { bots } = await import("./modules/whatsapp/bot/state.js");
+    bots.set(workspaceId, { workspaceId, sock: { user: { id: "6280000000000:1@s.whatsapp.net" }, sendMessage: async (jid: string, message: { text: string }) => { sent.push({ jid, text: message.text }); } } } as never);
+  });
+
+  afterAll(async () => {
+    const { bots } = await import("./modules/whatsapp/bot/state.js");
+    bots.delete(workspaceId);
+    const { eq } = await import("drizzle-orm");
+    if (db && workspaceId) await db.delete(schema.workspaces).where(eq(schema.workspaces.id, workspaceId));
+  });
+
+  test("every active member gets their role's message, once at a time", async () => {
+    const { eq } = await import("drizzle-orm");
+    const role = async (name: string) => (await db.select().from(schema.roles).where(eq(schema.roles.name, name)))[0].id;
+    await db.insert(schema.employees).values([
+      { workspaceId, name: "Rois", phone: "6281600000001", roleId: await role("Admin") },
+      { workspaceId, name: "Pia", phone: "6281600000002", roleId: await role("PM") },
+      { workspaceId, name: "Eko", phone: "6281600000003", roleId: await role("Employee") },
+      { workspaceId, name: "Lama", phone: "6281600000004", roleId: await role("Employee"), isActive: false },
+    ]);
+    const { sendOnboarding } = await import("./modules/employees/onboarding.js");
+    const result = await sendOnboarding(workspaceId, 0);
+    expect(result).toEqual({ queued: 3, groups: { admin: 1, manager: 0, pm: 1, employee: 1 }, seconds: 0 });
+    await expect(sendOnboarding(workspaceId, 0)).rejects.toThrow("Onboarding masih dikirim");
+
+    for (let i = 0; i < 50 && sent.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent.map((message) => message.jid)).toEqual(["6281600000003@s.whatsapp.net", "6281600000002@s.whatsapp.net", "6281600000001@s.whatsapp.net"]);
+    expect(sent[2]!.text).toContain("*Admin*");
+    expect(sent[1]!.text).toContain("*PM*");
+  });
+});

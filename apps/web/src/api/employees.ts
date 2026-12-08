@@ -95,7 +95,17 @@ export const employeesApi = {
 
   remove: (id: string) =>
     request<{ deleted: boolean }>(`/employees/${id}`, { method: "DELETE" }),
+
+  sendOnboarding: () =>
+    request<OnboardingResult>("/employees/onboarding", { method: "POST" }),
 };
+
+export interface OnboardingResult {
+  queued: number;
+  groups: Record<"admin" | "manager" | "pm" | "employee", number>;
+  /** Roughly how long the sending takes, one person every 5 s. */
+  seconds: number;
+}
 
 export const teamsApi = {
   list: () => request<{ teams: Team[] }>("/teams").then((r) => r.teams),

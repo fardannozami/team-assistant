@@ -6,14 +6,22 @@
         Daftar anggota tim dan nomor WhatsApp mereka.
       </p>
     </div>
+    <div v-if="isAdmin" class="flex items-center gap-2 flex-wrap">
     <button
-      v-if="isAdmin"
+      :disabled="loading || sendingOnboarding"
+      class="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl text-[13px] font-extrabold tracking-tight border border-border bg-panel text-text transition-all duration-200 ease-in hover:bg-panel-hover disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+      @click="sendOnboarding"
+    >
+      {{ sendingOnboarding ? "Mengirim…" : "Kirim onboarding" }}
+    </button>
+    <button
       :disabled="loading"
       class="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl text-[13px] font-extrabold tracking-tight bg-accent text-white shadow-accent transition-all duration-200 ease-in hover:bg-accent-hover hover:shadow-[0_0_0_12px_rgba(63,68,226,0.45)] active:bg-accent-hover disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
       @click="addForm?.openAddForm()"
     >
       Tambah anggota
     </button>
+    </div>
   </header>
 
   <div v-if="error" class="mb-5 px-4 py-3.5 rounded-xl border border-danger/30 bg-danger/5 text-danger text-[12px] font-extrabold slide-in">{{ error }}</div>
@@ -64,8 +72,10 @@
 </template>
 
 <script setup lang="ts">
-import { useTemplateRef } from "vue";
+import { ref, useTemplateRef } from "vue";
 import { isAdmin } from "../session";
+import { employeesApi } from "../api/employees";
+import { showToast } from "../api/toast";
 import EmployeeFilters from "../components/employees/EmployeeFilters.vue";
 import EmployeeCardList from "../components/employees/EmployeeCardList.vue";
 import EmployeeTable from "../components/employees/EmployeeTable.vue";
@@ -95,4 +105,27 @@ const {
 const { editingId, draft, savingEditId, startEdit, saveEdit } = useEmployeeEdit({ roles, error, defaultRoleId, loadTeams, loadEmployees });
 
 const addForm = useTemplateRef("addForm");
+
+const sendingOnboarding = ref(false);
+
+async function sendOnboarding() {
+  const confirmed = window.confirm(
+    "Kirim pesan onboarding lewat WhatsApp ke semua anggota aktif? Isinya sesuai role masing-masing, dikirim satu per satu dengan jeda 5 detik."
+  );
+  if (!confirmed) return;
+  sendingOnboarding.value = true;
+  error.value = "";
+  try {
+    const r = await employeesApi.sendOnboarding();
+    const g = r.groups;
+    showToast(
+      `Onboarding dikirim ke ${r.queued} anggota (Admin/Owner ${g.admin}, Manager ${g.manager}, PM ${g.pm}, Employee ${g.employee}); selesai sekitar ${Math.ceil(r.seconds / 60)} menit.`,
+      "success"
+    );
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Gagal mengirim onboarding.";
+  } finally {
+    sendingOnboarding.value = false;
+  }
+}
 </script>

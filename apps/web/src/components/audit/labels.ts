@@ -49,6 +49,7 @@ const ACTION_LABEL: Record<string, string> = {
   "employee.activate": "mengaktifkan anggota",
   "employee.deactivate": "menonaktifkan anggota",
   "employee.update_phone": "mengganti nomor WhatsApp anggota",
+  "employee.onboarding": "mengirim pesan onboarding",
   "employee.delete": "menghapus anggota",
   "team.create": "membuat tim",
   "team.update": "mengubah tim",
