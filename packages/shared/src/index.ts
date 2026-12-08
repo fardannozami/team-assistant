@@ -281,6 +281,7 @@ export const AUDIT_AREAS = {
   calendar: { label: "Hari libur", prefixes: ["calendar.", "holiday."] },
   project: { label: "Project", prefixes: ["project."] },
   fee: { label: "Fee", prefixes: ["fee."] },
+  whatsapp: { label: "WhatsApp", prefixes: ["whatsapp."] },
   ai: { label: "AI", prefixes: ["ai_settings.", "ai_policy."] },
   integration: { label: "GitHub & Figma", prefixes: ["github.", "figma."] },
   naya: { label: "Naya", prefixes: ["naya."] },

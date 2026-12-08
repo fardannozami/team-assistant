@@ -2,7 +2,7 @@
 
 An exploration ahead of **T-M10-12 Audit log viewer**. It maps which actions write to `audit_logs`, which do not, what the table can and cannot answer, and the smallest viewer worth building.
 
-**Status:** step 1 of "Suggested order" is built: the index (migration `0039`), `GET /audit-logs` (`apps/api/src/modules/audit`), and Settings → Log aktivitas (`apps/web/src/views/AuditView.vue`), with the per-record history as a "Riwayat" filter on each row. Steps 2–5 are still open.
+**Status:** steps 1 and 2 of "Suggested order" are built. Step 1: the index (migration `0039`), `GET /audit-logs` (`apps/api/src/modules/audit`), and Settings → Log aktivitas (`apps/web/src/views/AuditView.vue`), with the per-record history as a "Riwayat" filter on each row. Step 2: `whatsapp.pair` / `start` / `stop` / `send` (recipient and text length, never the text), `fee.settings.update` (with the previous start date) and `fee.statement.download`. Failed sign-ins moved to step 4 (see below). Steps 3–5 are still open.
 
 ## How logging works today
 
@@ -49,7 +49,7 @@ Ranked by what an Owner would want answered after an incident.
 | `POST /whatsapp/send` | Sends arbitrary text to any JID as the company bot. The most abusable route in the API, and it leaves no trace. Log at least `jid` and text length (not the text). |
 | `PUT /fees/settings` (`fees/service.ts` `saveFeeSettings`) | Changes the fee start date, which changes every statement. The service does not even take an `actorId`. |
 | `POST /fees/statement/pdf` | Exports an employee's earnings. Downloads of personal financial data are usually expected in an audit trail. |
-| Failed sign-ins (`auth/index.ts`) | Only successes are logged. A burst of failed Google / link redemptions is invisible. Overlaps with T-M11-07. |
+| Failed sign-ins (`auth/index.ts`) | Only successes are logged. A burst of failed Google / link redemptions is invisible. **Deferred to step 4:** a failed sign-in has no workspace, so the row would be global (invisible in the viewer), and anyone on the internet could write rows. It needs rate limiting first (T-M11-01/07), or should go to structured logs (T-M11-04) instead of `audit_logs`. |
 
 ### P2: operational actions run by hand
 
@@ -116,7 +116,7 @@ None today. Pair with T-M11-03: keep a year, then delete in the existing schedul
 ## Suggested order
 
 1. Index + `GET /audit-logs` + Settings tab (closes T-M10-12).
-2. P1 gaps: WhatsApp pair/start/stop/send, fee settings, statement PDF.
+2. P1 gaps: WhatsApp pair/start/stop/send, fee settings, statement PDF. (Done.)
 3. `source` in metadata, employee id for unlinked WhatsApp senders.
 4. P2 manual triggers, failed sign-ins (with T-M11-07), retention (with T-M11-03).
 5. Settle `actor_id` delete behaviour before any user-deletion feature lands.

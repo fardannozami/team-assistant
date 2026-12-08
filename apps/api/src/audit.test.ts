@@ -122,6 +122,27 @@ describe.skipIf(!url)("audit log viewer", () => {
     expect(new Set(seen).size).toBe(5);
   });
 
+  test("fee start date and stopping the bot are logged with who did it", async () => {
+    const put = (startDate: string | null) =>
+      app.request("/fees/settings", {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: `Bearer ${ws.b.owner}` },
+        body: JSON.stringify({ startDate }),
+      });
+    expect((await put("2026-01-01")).status).toBe(200);
+    expect((await put("2026-02-01")).status).toBe(200);
+    const fees = (await get(ws.b.owner, "?area=fee")).body.entries;
+    expect(fees.map((e: any) => e.metadata)).toEqual([
+      { startDate: "2026-02-01", previous: "2026-01-01" },
+      { startDate: "2026-01-01", previous: null },
+    ]);
+    expect(fees[0].actor.id).toBe(ws.b.ownerId);
+
+    const stop = await app.request("/whatsapp/stop", { method: "POST", headers: { authorization: `Bearer ${ws.b.owner}` } });
+    expect(stop.status).toBe(200);
+    expect((await get(ws.b.owner, "?area=whatsapp")).body.entries).toMatchObject([{ action: "whatsapp.stop", actor: { id: ws.b.ownerId } }]);
+  });
+
   test("bad filters are a 400", async () => {
     expect((await get(ws.a.owner, "?area=nope")).status).toBe(400);
     expect((await get(ws.a.owner, "?from=2026-03-05&to=2026-03-01")).status).toBe(400);

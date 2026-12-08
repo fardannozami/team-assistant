@@ -30,8 +30,13 @@ feesApi.get("/", canManage, async (c) => {
 feesApi.get("/settings", canManage, async (c) => c.json(await getFeeSettings(getWorkspaceId(c))));
 
 feesApi.put("/settings", canManage, async (c) => {
+  const ws = getWorkspaceId(c);
   const input = parseWith(feeSettingsSchema, await c.req.json());
-  return c.json(await saveFeeSettings(getWorkspaceId(c), input.startDate));
+  const before = await getFeeSettings(ws);
+  const saved = await saveFeeSettings(ws, input.startDate);
+  // The start date decides which projects count, so every statement after it changes.
+  await audit(ws, getActorId(c), "fee.settings.update", "fee_settings", ws, { startDate: saved.startDate, previous: before.startDate });
+  return c.json(saved);
 });
 
 const fileName = (name: string, from: string, to: string) => `Fee ${periodLabel(from, to)} - ${name}.pdf`;
@@ -40,6 +45,7 @@ feesApi.post("/statement/pdf", canManage, async (c) => {
   const input = parseWith(feeStatementInputSchema, await c.req.json());
   const { employee, statement } = await statementFor(getWorkspaceId(c), input);
   const pdf = await statementPdf({ name: employee.name, from: input.from, to: input.to, statement, rate: await usdToIdr() });
+  await audit(getWorkspaceId(c), getActorId(c), "fee.statement.download", "employee", employee.id, { from: input.from, to: input.to });
   return new Response(new Uint8Array(pdf), {
     headers: {
       "content-type": "application/pdf",
