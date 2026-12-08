@@ -15,7 +15,12 @@ const all: OnboardingFeatures = { ai: true, aiForEmployees: true, naya: true, we
 
 describe("onboarding messages", () => {
   test("each role gets its own group", () => {
-    expect(["Owner", "Admin", "PM", "Employee", null].map(onboardingGroup)).toEqual(["admin", "admin", "pm", "employee", "employee"]);
+    expect(["Owner", "Admin", "PM", "Employee", null].map((role) => onboardingGroup(role))).toEqual(["admin", "admin", "pm", "employee", "employee"]);
+    // PM & Sales makes an Employee a PM; Owner and Admin stay admins.
+    expect(onboardingGroup("Employee", "pm_sales")).toBe("pm");
+    expect(onboardingGroup(null, "pm_sales")).toBe("pm");
+    expect(onboardingGroup("Admin", "pm_sales")).toBe("admin");
+    expect(onboardingGroup("Employee", "design")).toBe("employee");
   });
 
   test("an admin hears about managing the team and handing chats to Naya", () => {
@@ -42,6 +47,23 @@ describe("onboarding messages", () => {
     expect(employee).toContain("STANDUP");
     expect(employee).not.toContain("TUGAS");
     expect(employee).toContain("Tugas Saya");
+  });
+
+  test("positions: PM & Sales gets the PM message; designers, developers and leads hear what reaches them", () => {
+    const pm = onboardingText("Sari", "Employee", all, "pm_sales");
+    expect(pm).toContain("*PM*, posisi *PM & Sales*");
+    expect(pm).toContain("TUGAS <judul>");
+
+    const designer = onboardingText("Dina", "Employee", all, "designer");
+    expect(designer).toContain("posisi *Designer*");
+    expect(designer).toContain("Kartu lanjutan desain");
+    expect(designer).not.toContain("mengatur siapa");
+
+    const lead = onboardingText("Lutfi", "Employee", all, "development");
+    expect(lead).toContain("posisi *Lead Development*");
+    expect(lead).toContain("Kartu lanjutan development");
+    expect(lead).toContain("Sebagai Lead Development, kamu bisa mengatur siapa anggota tim development");
+    expect(onboardingText("Lutfi", "Employee", { ...all, naya: false }, "development")).not.toContain("Kartu lanjutan");
   });
 
   test("what is not running here is left out", () => {

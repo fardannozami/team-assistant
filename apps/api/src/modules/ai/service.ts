@@ -1,4 +1,4 @@
-import { nayaCan } from "@repo/shared";
+import { memberRole, nayaCan } from "@repo/shared";
 import { AiProviderError, type ChatMessage, type ToolSpec } from "./client.js";
 import { resolveAiConfig } from "./settings.js";
 import {
@@ -44,8 +44,10 @@ function toolsFor(staff: boolean, instructsNaya: boolean): ToolSpec[] {
  * behavior).
  */
 export async function handleAiMessage(
-  args: AiMessageArgs,
+  input: AiMessageArgs,
 ): Promise<string | null> {
+  // A PM & Sales member acts as a PM here, as their Naya account does.
+  const args: AiMessageArgs = { ...input, roleName: memberRole(input.roleName, input.employee?.lead) };
   if (process.env.AI_ENABLED === "false") return null;
   const body = (args.body ?? "").trim();
   if (!body) return null;

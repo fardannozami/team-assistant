@@ -1,3 +1,4 @@
+import { memberRole, type EmployeeLead } from "@repo/shared";
 import { appUrl } from "../auth/login-links.js";
 import { getAiPolicy } from "../ai/policy.js";
 import { resolveAiConfig } from "../ai/settings.js";
@@ -9,8 +10,9 @@ import { listEmployees } from "./service.js";
 
 // Onboarding over WhatsApp: a new member gets it once added (from the dashboard, the AI assistant or
 // ADD EMPLOYEE), and an admin can send it to everyone by hand: each active member gets what their
-// role can do here, one person every few seconds. The role is the member's own (Anggota tim), the
-// one the AI assistant follows too.
+// role can do here, one person every few seconds. The role is the member's own (Anggota tim), with
+// PM & Sales counted as PM (memberRole), as the AI assistant does; other positions add what reaches
+// them from Naya.
 
 export type OnboardingGroup = "admin" | "pm" | "employee";
 
@@ -28,10 +30,24 @@ export interface OnboardingFeatures {
 /** Between two people, on top of the bot's own pacing. */
 export const ONBOARDING_GAP_MS = 5_000;
 
-export function onboardingGroup(roleName: string | null): OnboardingGroup {
-  if (roleName === "Owner" || roleName === "Admin") return "admin";
-  if (roleName === "PM") return "pm";
+export function onboardingGroup(roleName: string | null, lead?: string | null): OnboardingGroup {
+  const role = memberRole(roleName, lead);
+  if (role === "Owner" || role === "Admin") return "admin";
+  if (role === "PM") return "pm";
   return "employee";
+}
+
+const POSITION_LABEL: Record<EmployeeLead, string> = { design: "Lead Design", development: "Lead Development", developer: "Developer", designer: "Designer", pm_sales: "PM & Sales" };
+
+/** What reaches a designer, developer or lead from Naya once the AI hands a card on. */
+function positionLines(lead: string | null | undefined): string[] {
+  const team = lead === "design" || lead === "designer" ? "desain" : lead === "development" || lead === "developer" ? "development" : null;
+  if (!team) return [];
+  const lines = [`• Kartu lanjutan ${team} dari tim AI bisa diberikan ke kamu: muncul di Tugas Saya dan kamu dikabari di sini`];
+  if (lead === "design" || lead === "development") {
+    lines.push(`• Sebagai ${POSITION_LABEL[lead]}, kamu bisa mengatur siapa anggota tim ${team} yang melanjutkan sebuah kartu di Naya`);
+  }
+  return lines;
 }
 
 const STANDUP = [
@@ -49,11 +65,13 @@ function section(title: string, lines: string[]): string[] {
   return lines.length ? ["", title, ...lines] : [];
 }
 
-export function onboardingText(name: string, roleName: string | null, features: OnboardingFeatures): string {
-  const group = onboardingGroup(roleName);
+export function onboardingText(name: string, roleName: string | null, features: OnboardingFeatures, lead?: string | null): string {
+  const group = onboardingGroup(roleName, lead);
+  const role = memberRole(roleName, lead) ?? "Employee";
+  const position = lead && lead in POSITION_LABEL && POSITION_LABEL[lead as EmployeeLead] !== role ? `, posisi *${POSITION_LABEL[lead as EmployeeLead]}*` : "";
   const { ai, naya } = features;
   const web = features.webUrl.replace(/\/$/, "");
-  const head = [`Halo ${name} 👋`, `Kamu terdaftar sebagai *${roleName ?? "Employee"}* di Team Assistant. Ini yang bisa kamu lakukan lewat WhatsApp ini:`];
+  const head = [`Halo ${name} 👋`, `Kamu terdaftar sebagai *${role}*${position} di Team Assistant. Ini yang bisa kamu lakukan lewat WhatsApp ini:`];
   // Admins run the team; their own standup is left out of their onboarding.
   const standup = ["", ...STANDUP];
 
@@ -95,7 +113,7 @@ export function onboardingText(name: string, roleName: string | null, features: 
     ...head,
     ...standup,
     ...(ai && features.aiForEmployees ? ["• Atau tanya asisten AI soal standup-mu sendiri, jadwal, dan hari libur"] : []),
-    ...section("*Tim AI Naya*", naya ? ["• Tugas dari tim AI yang kamu pegang muncul di Tugas Saya", NAYA_CHAT, NAYA_LINK] : []),
+    ...section("*Tim AI Naya*", naya ? [...(positionLines(lead).length ? positionLines(lead) : ["• Tugas dari tim AI yang kamu pegang muncul di Tugas Saya"]), NAYA_CHAT, NAYA_LINK] : []),
   ].join("\n");
 }
 
@@ -113,10 +131,10 @@ async function featuresOf(workspaceId: string): Promise<OnboardingFeatures> {
  * The onboarding for a member just added, sent in the background: a bot that is not connected, or a
  * failed send, never fails adding them. Whether it is on its way.
  */
-export function onboardNewMember(workspaceId: string, member: { name: string; phone: string; roleName: string | null; isActive: boolean } | null | undefined): boolean {
+export function onboardNewMember(workspaceId: string, member: { name: string; phone: string; roleName: string | null; lead?: string | null; isActive: boolean } | null | undefined): boolean {
   if (!member?.isActive || !getWhatsAppStatus(workspaceId).connected) return false;
   void featuresOf(workspaceId)
-    .then((features) => sendText(workspaceId, `${member.phone}@s.whatsapp.net`, onboardingText(member.name, member.roleName, features)))
+    .then((features) => sendText(workspaceId, `${member.phone}@s.whatsapp.net`, onboardingText(member.name, member.roleName, features, member.lead)))
     .catch((error) => console.error("Failed to send onboarding to", member.phone, error));
   return true;
 }
@@ -134,14 +152,14 @@ export async function sendOnboarding(workspaceId: string, gapMs = ONBOARDING_GAP
   const members = await listEmployees(workspaceId, { active: true });
   const features = await featuresOf(workspaceId);
   const groups: Record<OnboardingGroup, number> = { admin: 0, pm: 0, employee: 0 };
-  for (const member of members) groups[onboardingGroup(member.roleName)] += 1;
+  for (const member of members) groups[onboardingGroup(member.roleName, member.lead)] += 1;
 
   sending.add(workspaceId);
   void (async () => {
     try {
       for (const [index, member] of members.entries()) {
         if (index > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
-        await sendText(workspaceId, `${member.phone}@s.whatsapp.net`, onboardingText(member.name, member.roleName, features)).catch((error) =>
+        await sendText(workspaceId, `${member.phone}@s.whatsapp.net`, onboardingText(member.name, member.roleName, features, member.lead)).catch((error) =>
           console.error("Failed to send onboarding to", member.phone, error),
         );
       }

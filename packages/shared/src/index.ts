@@ -450,6 +450,14 @@ export function nayaCan(role: string | null | undefined, action: NayaAction): bo
 }
 
 /**
+ * The role a member acts with on WhatsApp: their own, except that the PM & Sales position makes an
+ * Employee a PM (as their Naya account becomes one). Owner and Admin stay what they are.
+ */
+export function memberRole(roleName: string | null, lead: string | null | undefined): string | null {
+  return lead === "pm_sales" && (roleName === null || roleName === "Employee") ? "PM" : roleName;
+}
+
+/**
  * What each role may see in Naya (blueprint v3 access matrix). The office, Tugas Saya and settings
  * are for everyone; the rest only for those who run the team. Everyone else sees on the task board
  * only the cards they are the PIC of (the API filters; the menu hides the rest).
