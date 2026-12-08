@@ -277,6 +277,7 @@ export const AUDIT_AREAS = {
   employee: { label: "Anggota", prefixes: ["employee."] },
   team: { label: "Tim", prefixes: ["team."] },
   schedule: { label: "Jadwal", prefixes: ["schedule."] },
+  standup: { label: "Standup", prefixes: ["standup."] },
   checkin: { label: "Check-in", prefixes: ["checkin."] },
   calendar: { label: "Hari libur", prefixes: ["calendar.", "holiday."] },
   project: { label: "Project", prefixes: ["project."] },

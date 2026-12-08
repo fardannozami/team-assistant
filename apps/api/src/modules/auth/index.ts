@@ -7,6 +7,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { acceptPendingInvite } from "../users/service.js";
 import { secretEnv } from "../../lib/env.js";
 import { auditContext, withAuditContext } from "../../lib/audit-context.js";
+import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
 import { appUrl, createLoginLink, isLoginApp, redeemLoginLink, safeEqual, type LoginApp } from "./login-links.js";
 
 const db = createDbClient(process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant");
@@ -297,4 +298,14 @@ export async function audit(
     resourceId,
     metadata: metadata as any,
   });
+}
+
+/**
+ * For routes the scheduler calls too (send prompts, reminders, syncs): logged
+ * only when a person ran them, so every cron run does not add a row.
+ */
+export async function auditByPerson(c: any, action: string, resource?: string, resourceId?: string, metadata?: unknown) {
+  const actorId = getActorId(c);
+  if (!actorId) return;
+  await audit(getWorkspaceId(c), actorId, action, resource, resourceId, metadata);
 }

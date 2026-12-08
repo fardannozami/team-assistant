@@ -4,7 +4,7 @@ import {
   standupDateSchema,
   triggerStandupSchema,
 } from "@repo/shared";
-import { requireInternalOrRole, requireRole } from "../auth/index.js";
+import { auditByPerson, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { HttpError } from "../../lib/http-error.js";
 import { parseWith } from "../../lib/validate.js";
 import { getWorkspaceId } from "../../lib/tenant.js";
@@ -28,9 +28,9 @@ standupsApi.post("/trigger", canManage, async (c) => {
     triggerStandupSchema,
     await c.req.json().catch(() => ({})),
   );
-  return c.json(
-    await sendStandupPrompts(getWorkspaceId(c), { ...input, force: input.force }),
-  );
+  const result = await sendStandupPrompts(getWorkspaceId(c), { ...input, force: input.force });
+  await auditByPerson(c, "standup.trigger", "standup", undefined, input);
+  return c.json(result);
 });
 
 standupsApi.post("/reminders", canManage, async (c) => {
@@ -38,22 +38,30 @@ standupsApi.post("/reminders", canManage, async (c) => {
     remindStandupSchema,
     await c.req.json().catch(() => ({})),
   );
-  return c.json(await sendStandupReminders(getWorkspaceId(c), input));
+  const result = await sendStandupReminders(getWorkspaceId(c), input);
+  await auditByPerson(c, "standup.remind", "standup", undefined, input);
+  return c.json(result);
 });
 
 standupsApi.post("/summary", canManage, async (c) => {
   const input = parseWith(remindStandupSchema, await c.req.json().catch(() => ({})));
-  return c.json(await sendStandupSummary(getWorkspaceId(c), input));
+  const result = await sendStandupSummary(getWorkspaceId(c), input);
+  await auditByPerson(c, "standup.summary", "standup", undefined, input);
+  return c.json(result);
 });
 
 standupsApi.post("/close", canManage, async (c) => {
   const input = parseWith(remindStandupSchema, await c.req.json().catch(() => ({})));
-  return c.json(await closeStandups(getWorkspaceId(c), input));
+  const result = await closeStandups(getWorkspaceId(c), input);
+  await auditByPerson(c, "standup.close", "standup", undefined, input);
+  return c.json(result);
 });
 
 standupsApi.post("/checkout", canManage, async (c) => {
   const input = parseWith(triggerStandupSchema, await c.req.json().catch(() => ({})));
-  return c.json(await sendCheckoutPrompts(getWorkspaceId(c), input));
+  const result = await sendCheckoutPrompts(getWorkspaceId(c), input);
+  await auditByPerson(c, "standup.checkout", "standup", undefined, input);
+  return c.json(result);
 });
 
 standupsApi.get("/", canView, async (c) => {

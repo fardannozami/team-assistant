@@ -2,7 +2,7 @@
 
 An exploration ahead of **T-M10-12 Audit log viewer**. It maps which actions write to `audit_logs`, which do not, what the table can and cannot answer, and the smallest viewer worth building.
 
-**Status:** steps 1 and 2 of "Suggested order" are built. Step 1: the index (migration `0039`), `GET /audit-logs` (`apps/api/src/modules/audit`), and Settings → Log aktivitas (`apps/web/src/views/AuditView.vue`), with the per-record history as a "Riwayat" filter on each row. Step 2: `whatsapp.pair` / `start` / `stop` / `send` (recipient and text length, never the text), `fee.settings.update` (with the previous start date) and `fee.statement.download`. Failed sign-ins moved to step 4 (see below). Step 3: every row records its `source` and, for WhatsApp messages and AI tool calls, `actor_employee_id` (migration `0040`), set once where work enters (`apps/api/src/lib/audit-context.ts`) instead of at each `audit()` call. Steps 4–5 are still open.
+**Status:** steps 1 and 2 of "Suggested order" are built. Step 1: the index (migration `0039`), `GET /audit-logs` (`apps/api/src/modules/audit`), and Settings → Log aktivitas (`apps/web/src/views/AuditView.vue`), with the per-record history as a "Riwayat" filter on each row. Step 2: `whatsapp.pair` / `start` / `stop` / `send` (recipient and text length, never the text), `fee.settings.update` (with the previous start date) and `fee.statement.download`. Failed sign-ins moved to step 4 (see below). Step 3: every row records its `source` and, for WhatsApp messages and AI tool calls, `actor_employee_id` (migration `0040`), set once where work enters (`apps/api/src/lib/audit-context.ts`) instead of at each `audit()` call. Step 4, manual runs: the P2 routes below log `standup.*`, `checkin.trigger` / `remind` / `close`, `holiday.notify`, `github.sync` and `figma.sync` through `auditByPerson()`, only when a person (not the scheduler) ran them. Still open: failed sign-ins and retention (with M11), and step 5.
 
 ## How logging works today
 
@@ -118,5 +118,5 @@ None today. Pair with T-M11-03: keep a year, then delete in the existing schedul
 1. Index + `GET /audit-logs` + Settings tab (closes T-M10-12).
 2. P1 gaps: WhatsApp pair/start/stop/send, fee settings, statement PDF. (Done.)
 3. `source` and the member behind WhatsApp / AI changes. (Done, as columns: `source`, `actor_employee_id`.)
-4. P2 manual triggers, failed sign-ins (with T-M11-07), retention (with T-M11-03).
+4. P2 manual triggers (done), failed sign-ins (with T-M11-07), retention (with T-M11-03).
 5. Settle `actor_id` delete behaviour before any user-deletion feature lands.

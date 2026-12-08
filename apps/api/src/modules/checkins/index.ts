@@ -5,7 +5,7 @@ import {
   saveCheckinConfigSchema,
   standupDateSchema,
 } from "@repo/shared";
-import { requireInternalOrRole, requireRole } from "../auth/index.js";
+import { auditByPerson, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { HttpError } from "../../lib/http-error.js";
 import { parseWith } from "../../lib/validate.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
@@ -43,17 +43,23 @@ checkinsApi.put("/config/:kind", canManage, async (c) => {
 
 checkinsApi.post("/trigger", canRun, async (c) => {
   const input = parseWith(runCheckinSchema, await c.req.json().catch(() => ({})));
-  return c.json(await sendCheckinPrompts(getWorkspaceId(c), input));
+  const result = await sendCheckinPrompts(getWorkspaceId(c), input);
+  await auditByPerson(c, "checkin.trigger", "checkin", undefined, input);
+  return c.json(result);
 });
 
 checkinsApi.post("/reminders", canRun, async (c) => {
   const input = parseWith(runCheckinSchema, await c.req.json().catch(() => ({})));
-  return c.json(await sendCheckinReminders(getWorkspaceId(c), input));
+  const result = await sendCheckinReminders(getWorkspaceId(c), input);
+  await auditByPerson(c, "checkin.remind", "checkin", undefined, input);
+  return c.json(result);
 });
 
 checkinsApi.post("/close", canRun, async (c) => {
   const input = parseWith(runCheckinSchema, await c.req.json().catch(() => ({})));
-  return c.json(await closeCheckins(getWorkspaceId(c), input));
+  const result = await closeCheckins(getWorkspaceId(c), input);
+  await auditByPerson(c, "checkin.close", "checkin", undefined, input);
+  return c.json(result);
 });
 
 checkinsApi.get("/:kind/responses", canView, async (c) => {

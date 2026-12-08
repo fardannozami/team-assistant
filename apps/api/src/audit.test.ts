@@ -174,6 +174,20 @@ describe.skipIf(!url)("audit log viewer", () => {
     expect((await get(ws.b.owner, "?source=nope")).status).toBe(400);
   });
 
+  test("a person running a scheduler job is logged; the scheduler itself is not", async () => {
+    const close = (headers: Record<string, string>) =>
+      app.request("/standups/close", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ date: "2026-03-02" }) });
+    const internal = { "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": ws.b.id };
+
+    expect((await close(internal)).status).toBe(200);
+    expect((await get(ws.b.owner, "?area=standup")).body.entries).toEqual([]);
+
+    expect((await close({ authorization: `Bearer ${ws.b.owner}` })).status).toBe(200);
+    expect((await get(ws.b.owner, "?area=standup")).body.entries).toMatchObject([
+      { action: "standup.close", source: "web", actor: { id: ws.b.ownerId }, metadata: { date: "2026-03-02" } },
+    ]);
+  });
+
   test("bad filters are a 400", async () => {
     expect((await get(ws.a.owner, "?area=nope")).status).toBe(400);
     expect((await get(ws.a.owner, "?from=2026-03-05&to=2026-03-01")).status).toBe(400);

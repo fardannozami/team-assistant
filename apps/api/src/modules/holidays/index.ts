@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { isRealIsoDate, updateCalendarSettingsSchema } from "@repo/shared";
-import { requireRole } from "../auth/index.js";
+import { auditByPerson, requireRole } from "../auth/index.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
 import { HttpError } from "../../lib/http-error.js";
 import { parseWith } from "../../lib/validate.js";
@@ -85,5 +85,7 @@ holidaysApi.delete("/exceptions/:id", canManage, async (c) => {
 holidaysApi.post("/notify", canManage, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const days = body?.days ? Number(body.days) : 7;
-  return c.json(await notifyAdminsBeforeHolidays(getWorkspaceId(c), days));
+  const result = await notifyAdminsBeforeHolidays(getWorkspaceId(c), days);
+  await auditByPerson(c, "holiday.notify", "holidays", undefined, { days });
+  return c.json(result);
 });
