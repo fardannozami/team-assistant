@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { figmaAccountMapSchema, figmaFileSchema, figmaFileTrackSchema, figmaTokenSchema } from "@repo/shared";
-import { requireInternalOrRole, requireRole } from "../auth/index.js";
+import { auditByPerson, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { parseWith } from "../../lib/validate.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
 import {
@@ -63,7 +63,11 @@ figmaApi.delete("/files/:id", canManage, async (c) => {
 });
 
 // Hourly from the worker, or the "Sinkronkan" button.
-figmaApi.post("/sync", requireInternalOrRole("Owner", "Admin"), async (c) => c.json(await syncFigma(getWorkspaceId(c))));
+figmaApi.post("/sync", requireInternalOrRole("Owner", "Admin"), async (c) => {
+  const result = await syncFigma(getWorkspaceId(c));
+  await auditByPerson(c, "figma.sync", "figma_connection", getWorkspaceId(c));
+  return c.json(result);
+});
 
 figmaApi.get("/accounts", canView, async (c) => c.json({ accounts: await listFigmaAccounts(getWorkspaceId(c)) }));
 

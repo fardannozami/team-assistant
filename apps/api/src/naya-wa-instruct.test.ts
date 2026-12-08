@@ -9,6 +9,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 const url = process.env.TEST_DATABASE_URL;
 if (url) process.env.DATABASE_URL = url;
+// The fake socket takes messages as fast as they come; no pacing between them.
+process.env.WHATSAPP_SEND_GAP_MS = "0";
 
 describe.skipIf(!url)("instructions over WhatsApp", () => {
   let db: any;

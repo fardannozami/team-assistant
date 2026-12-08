@@ -2,6 +2,7 @@ import { apiTokens, createDbClient, workspaces } from "@repo/database";
 import type { ApiTokenScope } from "@repo/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { newSecret, sha256Hex } from "./login-links.js";
+import { withAuditContext } from "../../lib/audit-context.js";
 
 // Bearer tokens for Hermes agents (Naya's AI team) reading daily data over MCP.
 // Each token belongs to one workspace, carries scopes and can be revoked.
@@ -81,6 +82,6 @@ export function requireToken(...scopes: ApiTokenScope[]) {
     if (!scopes.every((scope) => row.scopes.includes(scope))) return c.json({ error: "Forbidden" }, 403);
     c.set("user", { sub: null, role: "agent", workspaceId: row.workspaceId, tokenId: row.id, scopes: row.scopes });
     c.set("workspaceId", row.workspaceId);
-    await next();
+    await withAuditContext({ source: "mcp" }, next);
   };
 }

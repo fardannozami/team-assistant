@@ -194,7 +194,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] **T-M10-09** Integrations management UI. (Settings → GitHub, Settings → Figma)
 - [x] **T-M10-10** Analytics: standup completion rate, response rate, blocker trends, PR/review activity, activity by project, standup history.
 - [x] **T-M10-11** Standup history views.
-- [ ] **T-M10-12** Audit log viewer.
+- [x] **T-M10-12** Audit log viewer. (Settings → Log aktivitas, `GET /audit-logs`; gaps in `docs/audit-trail.md`)
 
 **Acceptance:** no employee ranking by raw activity; dashboard usable for admin + analytics.
 
@@ -202,7 +202,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## M11 — Production Hardening (2–4 days)
 
-- [ ] **T-M11-01** Rate limiting on WhatsApp sends and API.
+- [x] **T-M11-01** Rate limiting on WhatsApp sends and API. (Per-IP limits in `apps/api/src/lib/rate-limit.ts`: 600/min overall, 20/min on sign-in routes; WhatsApp sends paced per workspace, `WHATSAPP_SEND_GAP_MS`.)
 - [ ] **T-M11-02** Credential encryption at rest (GitHub/Figma secrets).
 - [ ] **T-M11-03** Retention policies documented + implemented for conversations/activity.
 - [ ] **T-M11-04** Observability: structured logs, error monitoring, metrics.

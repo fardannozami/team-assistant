@@ -1,4 +1,5 @@
 import { HttpError } from "../../lib/http-error.js";
+import { withAuditContext } from "../../lib/audit-context.js";
 import type { ToolSpec } from "./client.js";
 import { ADMIN_TOOLS } from "./tools/exec-admin.js";
 import { LIST_TOOLS } from "./tools/exec-lists.js";
@@ -100,7 +101,8 @@ export async function executeTool(
   const handler = Object.hasOwn(TOOL_HANDLERS, name) ? TOOL_HANDLERS[name] : undefined;
   if (!handler) return { ok: false, error: `Unknown tool: ${name}` };
   try {
-    return await handler(args, ctx);
+    // Whether the chat came from the dashboard or WhatsApp, the change was the AI's doing, on this member's behalf.
+    return await withAuditContext({ source: "ai", employeeId: ctx.employee.id }, () => handler(args, ctx));
   } catch (error) {
     if (error instanceof HttpError) return { ok: false, error: error.message };
     return {

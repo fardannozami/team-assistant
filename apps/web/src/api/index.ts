@@ -12,3 +12,4 @@ export * from "./whatsapp";
 export * from "./ai";
 export * from "./projects";
 export * from "./fees";
+export * from "./audit";

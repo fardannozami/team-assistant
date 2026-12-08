@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { sign, verify } from "hono/jwt";
 import { githubLoginSchema, githubRepoTrackSchema } from "@repo/shared";
 import pino from "pino";
-import { requireRole } from "../auth/index.js";
+import { auditByPerson, requireRole } from "../auth/index.js";
 import { HttpError } from "../../lib/http-error.js";
 import { parseWith } from "../../lib/validate.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
@@ -157,6 +157,7 @@ githubApi.post("/install", canManage, async (c) => {
 githubApi.post("/installations/:id/sync", canManage, async (c) => {
   assertConfigured();
   const count = await syncRepositories(getWorkspaceId(c), c.req.param("id"));
+  await auditByPerson(c, "github.sync", "github_installation", c.req.param("id"), { repositories: count });
   return c.json({ repositories: count });
 });
 

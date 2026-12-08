@@ -19,9 +19,11 @@ import { projectsApi } from "./modules/projects/index.js";
 import { feesApi } from "./modules/fees/index.js";
 import { nayaApi } from "./modules/naya/index.js";
 import { mcpApi } from "./modules/mcp/index.js";
+import { auditApi } from "./modules/audit/index.js";
 import { startAllWhatsApp, stopAllWhatsApp } from "./modules/whatsapp/service.js";
 import { HttpError } from "./lib/http-error.js";
 import { isBadInputError } from "./lib/db.js";
+import { rateLimit } from "./lib/rate-limit.js";
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
@@ -46,6 +48,16 @@ app.use(
     credentials: true,
   }),
 );
+
+// Per client IP, after CORS so a 429 still reaches the browser. Generous for
+// everything (the dashboards poll every 5-15 s); strict where anyone can call
+// without signing in.
+const apiLimit = rateLimit({ name: "api", limit: 600, windowMs: 60_000 });
+app.use("*", (c, next) => (c.req.path === "/health" || c.req.path === "/ready" ? next() : apiLimit(c, next)));
+const signInLimit = rateLimit({ name: "sign-in", limit: 20, windowMs: 60_000 });
+for (const path of ["/auth/google", "/auth/google/callback", "/auth/link/redeem", "/users/invites/info/*"]) {
+  app.use(path, signInLimit);
+}
 
 app.onError((err, c) => {
   if (err instanceof HttpError) {
@@ -87,6 +99,7 @@ app.route("/projects", projectsApi);
 app.route("/fees", feesApi);
 app.route("/naya", nayaApi);
 app.route("/mcp", mcpApi);
+app.route("/audit-logs", auditApi);
 
 export { app };
 
@@ -94,7 +107,9 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4000);
   logger.info({ port }, "Server running");
   startAllWhatsApp().catch((e) => logger.error(e));
-  Bun.serve({ fetch: app.fetch, port });
+  // Bun closes a connection idle for 10 s by default; paced WhatsApp sends
+  // (standup prompts to the whole team) keep a request open far longer.
+  Bun.serve({ fetch: app.fetch, port, idleTimeout: 255 });
 
   // Registered once per process: `bun --hot` re-evaluates this module.
   const g = globalThis as any;

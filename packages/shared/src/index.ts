@@ -268,6 +268,50 @@ export const linkUserEmployeeSchema = z.object({ employeeId: z.string().uuid().n
 
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
 
+// ---- Audit log (Settings -> Log aktivitas, Owner/Admin) ----
+
+/** Filter groups for the audit log; each matches the actions starting with one of its prefixes. */
+export const AUDIT_AREAS = {
+  auth: { label: "Masuk", prefixes: ["auth."] },
+  user: { label: "Pengguna", prefixes: ["user."] },
+  employee: { label: "Anggota", prefixes: ["employee."] },
+  team: { label: "Tim", prefixes: ["team."] },
+  schedule: { label: "Jadwal", prefixes: ["schedule."] },
+  standup: { label: "Standup", prefixes: ["standup."] },
+  checkin: { label: "Check-in", prefixes: ["checkin."] },
+  calendar: { label: "Hari libur", prefixes: ["calendar.", "holiday."] },
+  project: { label: "Project", prefixes: ["project."] },
+  fee: { label: "Fee", prefixes: ["fee."] },
+  whatsapp: { label: "WhatsApp", prefixes: ["whatsapp."] },
+  ai: { label: "AI", prefixes: ["ai_settings.", "ai_policy."] },
+  integration: { label: "GitHub & Figma", prefixes: ["github.", "figma."] },
+  naya: { label: "Naya", prefixes: ["naya."] },
+  ops: { label: "Server", prefixes: ["ops."] },
+} as const satisfies Record<string, { label: string; prefixes: readonly string[] }>;
+export type AuditArea = keyof typeof AUDIT_AREAS;
+
+/** Where an audited action came from; rows written before this existed have none. */
+export const AUDIT_SOURCES = ["web", "whatsapp", "ai", "mcp", "system"] as const;
+export type AuditSource = (typeof AUDIT_SOURCES)[number];
+
+export const auditLogQuerySchema = z
+  .object({
+    // Days in the workspace's timezone, both inclusive.
+    from: standupDateSchema.optional(),
+    to: standupDateSchema.optional(),
+    actor: z.string().uuid().optional(),
+    source: z.enum(AUDIT_SOURCES).optional(),
+    area: z.enum(Object.keys(AUDIT_AREAS) as [AuditArea, ...AuditArea[]]).optional(),
+    resource: z.string().min(1).max(64).optional(),
+    resourceId: z.string().min(1).max(128).optional(),
+    // The id of the last row of the previous page.
+    cursor: z.string().uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, "Tanggal awal harus sebelum tanggal akhir");
+
+export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>;
+
 // ---- Projects & fee splits (PM) ----
 
 export const PROJECT_TYPES = ["development", "design"] as const;
