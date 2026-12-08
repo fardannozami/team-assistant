@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "audit_logs_workspace_created_idx" ON "audit_logs" USING btree ("workspace_id","created_at","id");

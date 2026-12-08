@@ -19,6 +19,7 @@ import { projectsApi } from "./modules/projects/index.js";
 import { feesApi } from "./modules/fees/index.js";
 import { nayaApi } from "./modules/naya/index.js";
 import { mcpApi } from "./modules/mcp/index.js";
+import { auditApi } from "./modules/audit/index.js";
 import { startAllWhatsApp, stopAllWhatsApp } from "./modules/whatsapp/service.js";
 import { HttpError } from "./lib/http-error.js";
 import { isBadInputError } from "./lib/db.js";
@@ -87,6 +88,7 @@ app.route("/projects", projectsApi);
 app.route("/fees", feesApi);
 app.route("/naya", nayaApi);
 app.route("/mcp", mcpApi);
+app.route("/audit-logs", auditApi);
 
 export { app };
 

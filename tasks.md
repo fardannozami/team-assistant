@@ -194,7 +194,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] **T-M10-09** Integrations management UI. (Settings → GitHub, Settings → Figma)
 - [x] **T-M10-10** Analytics: standup completion rate, response rate, blocker trends, PR/review activity, activity by project, standup history.
 - [x] **T-M10-11** Standup history views.
-- [ ] **T-M10-12** Audit log viewer.
+- [x] **T-M10-12** Audit log viewer. (Settings → Log aktivitas, `GET /audit-logs`; gaps in `docs/audit-trail.md`)
 
 **Acceptance:** no employee ranking by raw activity; dashboard usable for admin + analytics.
 
