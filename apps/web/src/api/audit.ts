@@ -7,8 +7,12 @@ export interface AuditLogEntry {
   resourceId: string | null;
   metadata: unknown;
   createdAt: string;
+  /** Null on rows written before sources were recorded. */
+  source: "web" | "whatsapp" | "ai" | "mcp" | "system" | null;
   /** Null for the system (scheduler, workers) and for WhatsApp senders without a dashboard account. */
   actor: { id: string; name: string | null; email: string } | null;
+  /** The team member behind a WhatsApp message or AI tool call, also when they have no dashboard account. */
+  employee: { id: string; name: string } | null;
 }
 
 export interface AuditLogFilters {
@@ -16,6 +20,7 @@ export interface AuditLogFilters {
   from?: string;
   to?: string;
   actor?: string;
+  source?: string;
   area?: string;
   resource?: string;
   resourceId?: string;

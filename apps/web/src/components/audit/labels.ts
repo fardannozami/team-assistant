@@ -16,6 +16,25 @@ export const AREAS: { id: string; label: string }[] = [
   { id: "ops", label: "Server" },
 ];
 
+/** Same values as AUDIT_SOURCES in @repo/shared. */
+export const SOURCES: { id: string; label: string }[] = [
+  { id: "web", label: "Dashboard" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "ai", label: "AI" },
+  { id: "mcp", label: "Agent (token API)" },
+  { id: "system", label: "Sistem" },
+];
+
+export function sourceLabel(source: string | null): string | null {
+  return SOURCES.find((s) => s.id === source)?.label ?? null;
+}
+
+/** Who did it: the dashboard account, else the member on WhatsApp, else the system. */
+export function actorName(e: { actor: { name: string | null; email: string } | null; employee: { name: string } | null }): string {
+  if (e.actor) return e.actor.name || e.actor.email;
+  return e.employee?.name ?? "Sistem";
+}
+
 const ACTION_LABEL: Record<string, string> = {
   "auth.login": "masuk",
   "auth.register": "mendaftar",

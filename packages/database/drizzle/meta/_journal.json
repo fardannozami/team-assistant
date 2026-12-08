@@ -281,6 +281,13 @@
       "when": 1796707419827,
       "tag": "0039_audit_logs_workspace_created",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796709156813,
+      "tag": "0040_audit_logs_source",
+      "breakpoints": true
     }
   ]
 }

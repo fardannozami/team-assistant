@@ -143,6 +143,37 @@ describe.skipIf(!url)("audit log viewer", () => {
     expect((await get(ws.b.owner, "?area=whatsapp")).body.entries).toMatchObject([{ action: "whatsapp.stop", actor: { id: ws.b.ownerId } }]);
   });
 
+  test("rows record where they came from, and the member behind an AI change", async () => {
+    // Through the dashboard (the fee test above wrote these).
+    const web = (await get(ws.b.owner, "?area=fee")).body.entries;
+    expect(web.every((e: any) => e.source === "web" && e.employee === null)).toBe(true);
+    expect((await get(ws.b.owner, "?source=web&area=fee")).body.entries).toHaveLength(web.length);
+
+    // Outside any request (the scheduler, startup): the system.
+    const { audit } = await import("./modules/auth/index.js");
+    await audit(ws.b.id, null, "schedule.trigger", "schedule", "s-1");
+
+    // The AI agent acting for a WhatsApp member who has no dashboard account.
+    const [member] = await db
+      .insert(schema.employees)
+      .values({ workspaceId: ws.b.id, name: "Rina WA", phone: `62811${Date.now().toString().slice(-7)}` })
+      .returning();
+    const { executeTool } = await import("./modules/ai/tools.js");
+    const made = await executeTool("create_team", { name: `Tim AI ${suffix}` }, {
+      workspaceId: ws.b.id,
+      employee: { ...member, userId: null },
+      roleName: "Admin",
+      actorId: null,
+    });
+    expect(made.ok).toBe(true);
+
+    const rows = (await get(ws.b.owner, "?area=team")).body.entries;
+    expect(rows).toMatchObject([{ action: "team.create", source: "ai", actor: null, employee: { id: member.id, name: "Rina WA" } }]);
+    expect((await get(ws.b.owner, "?area=schedule")).body.entries).toMatchObject([{ source: "system", actor: null, employee: null }]);
+    expect((await get(ws.b.owner, "?source=ai")).body.entries).toHaveLength(1);
+    expect((await get(ws.b.owner, "?source=nope")).status).toBe(400);
+  });
+
   test("bad filters are a 400", async () => {
     expect((await get(ws.a.owner, "?area=nope")).status).toBe(400);
     expect((await get(ws.a.owner, "?from=2026-03-05&to=2026-03-01")).status).toBe(400);

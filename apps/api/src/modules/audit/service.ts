@@ -1,6 +1,6 @@
-import { auditLogs, calendarSettings, createDbClient, users } from "@repo/database";
+import { auditLogs, calendarSettings, createDbClient, employees, users } from "@repo/database";
 import { and, desc, eq, or, sql, type SQL } from "drizzle-orm";
-import { AUDIT_AREAS, DEFAULT_TIMEZONE, type AuditLogQuery } from "@repo/shared";
+import { AUDIT_AREAS, DEFAULT_TIMEZONE, type AuditLogQuery, type AuditSource } from "@repo/shared";
 
 const db = createDbClient(
   process.env.DATABASE_URL ??
@@ -14,7 +14,11 @@ export type AuditLogEntry = {
   resourceId: string | null;
   metadata: unknown;
   createdAt: Date;
+  /** Null on rows written before sources were recorded. */
+  source: AuditSource | null;
   actor: { id: string; name: string | null; email: string } | null;
+  /** The team member behind a WhatsApp message or AI tool call, also when they have no dashboard account. */
+  employee: { id: string; name: string } | null;
 };
 
 async function workspaceTimezone(workspaceId: string): Promise<string> {
@@ -43,6 +47,7 @@ export async function listAuditLogs(
     if (query.to) where.push(sql`${auditLogs.createdAt} < ((${query.to}::date + 1)::timestamp at time zone ${tz})`);
   }
   if (query.actor) where.push(eq(auditLogs.actorId, query.actor));
+  if (query.source) where.push(eq(auditLogs.source, query.source));
   if (query.area) {
     where.push(or(...AUDIT_AREAS[query.area].prefixes.map((p) => sql`starts_with(${auditLogs.action}, ${p})`)));
   }
@@ -62,21 +67,27 @@ export async function listAuditLogs(
       resourceId: auditLogs.resourceId,
       metadata: auditLogs.metadata,
       createdAt: auditLogs.createdAt,
+      source: auditLogs.source,
+      employeeId: employees.id,
+      employeeName: employees.name,
       actorId: auditLogs.actorId,
       actorName: users.name,
       actorEmail: users.email,
     })
     .from(auditLogs)
     .leftJoin(users, eq(users.id, auditLogs.actorId))
+    .leftJoin(employees, eq(employees.id, auditLogs.actorEmployeeId))
     .where(and(...where))
     .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
     .limit(query.limit + 1);
 
   const page = rows.slice(0, query.limit);
   return {
-    entries: page.map(({ actorId, actorName, actorEmail, ...row }) => ({
+    entries: page.map(({ actorId, actorName, actorEmail, employeeId, employeeName, ...row }) => ({
       ...row,
+      source: row.source as AuditSource | null,
       actor: actorId && actorEmail ? { id: actorId, name: actorName, email: actorEmail } : null,
+      employee: employeeId && employeeName ? { id: employeeId, name: employeeName } : null,
     })),
     nextCursor: rows.length > query.limit ? page[page.length - 1]!.id : null,
   };

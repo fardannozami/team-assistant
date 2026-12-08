@@ -6,7 +6,7 @@
     </p>
   </header>
 
-  <div class="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
     <label class="flex flex-col gap-1">
       <span class="text-[11px] font-extrabold uppercase tracking-wider text-text-dim">Dari</span>
       <input v-model="from" type="date" :max="to || undefined" :class="inputClass" class="w-full min-w-0" />
@@ -20,6 +20,13 @@
       <select v-model="actor" :class="inputClass" class="w-full min-w-0">
         <option value="">Semua orang</option>
         <option v-for="u in people" :key="u.id" :value="u.id">{{ u.name }}</option>
+      </select>
+    </label>
+    <label class="flex flex-col gap-1">
+      <span class="text-[11px] font-extrabold uppercase tracking-wider text-text-dim">Lewat</span>
+      <select v-model="source" :class="inputClass" class="w-full min-w-0">
+        <option value="">Semua sumber</option>
+        <option v-for="s in SOURCES" :key="s.id" :value="s.id">{{ s.label }}</option>
       </select>
     </label>
     <label class="flex flex-col gap-1">
@@ -49,8 +56,9 @@
         <div class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-3">
           <time class="shrink-0 text-xs tabular-nums text-text-muted" :datetime="e.createdAt">{{ when(e.createdAt) }}</time>
           <p class="min-w-0 text-sm text-text">
-            <span class="font-semibold" :title="e.actor?.email">{{ e.actor ? e.actor.name || e.actor.email : "Sistem" }}</span>
+            <span class="font-semibold" :title="e.actor?.email">{{ actorName(e) }}</span>
             {{ actionLabel(e.action) }}
+            <span v-if="sourceLabel(e.source)" class="ml-1 whitespace-nowrap rounded-full bg-panel-hover px-2 py-0.5 text-[11px] font-semibold text-text-muted">via {{ sourceLabel(e.source) }}</span>
           </p>
         </div>
         <div v-if="e.resource || details(e.metadata).length" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-muted">
@@ -84,7 +92,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import { ApiError, auditApi, usersApi, type AuditLogEntry } from "../api";
-import { AREAS, actionLabel, details, when } from "../components/audit/labels";
+import { AREAS, SOURCES, actionLabel, actorName, details, sourceLabel, when } from "../components/audit/labels";
 import { inputClass } from "../components/users/users";
 
 const entries = ref<AuditLogEntry[]>([]);
@@ -93,6 +101,7 @@ const people = ref<{ id: string; name: string }[]>([]);
 const from = ref("");
 const to = ref("");
 const actor = ref("");
+const source = ref("");
 const area = ref("");
 const target = ref<{ resource: string; resourceId: string } | null>(null);
 const loading = ref(false);
@@ -109,6 +118,7 @@ async function load(more = false) {
       from: from.value,
       to: to.value,
       actor: actor.value,
+      source: source.value,
       area: area.value,
       resource: target.value?.resource,
       resourceId: target.value?.resourceId,
@@ -126,7 +136,7 @@ async function load(more = false) {
   }
 }
 
-watch([from, to, actor, area, target], () => load());
+watch([from, to, actor, source, area, target], () => load());
 
 onMounted(async () => {
   await load();

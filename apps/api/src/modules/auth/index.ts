@@ -6,6 +6,7 @@ import { users, roles, employees, auditLogs, workspaces } from "@repo/database";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { acceptPendingInvite } from "../users/service.js";
 import { secretEnv } from "../../lib/env.js";
+import { auditContext, withAuditContext } from "../../lib/audit-context.js";
 import { appUrl, createLoginLink, isLoginApp, redeemLoginLink, safeEqual, type LoginApp } from "./login-links.js";
 
 const db = createDbClient(process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant");
@@ -210,7 +211,7 @@ export function requireRole(...allowed: string[]) {
     }
     c.set("user", { sub: user.id, role, workspaceId: user.workspaceId });
     c.set("workspaceId", user.workspaceId);
-    await next();
+    await withAuditContext({ source: "web" }, next);
   };
 }
 
@@ -241,7 +242,7 @@ export function requireInternalOrRole(...allowed: string[]) {
     if (!workspaceId) return c.json({ error: "Unknown workspace" }, 400);
     c.set("user", { sub: null, role: "internal", workspaceId });
     c.set("workspaceId", workspaceId);
-    await next();
+    await withAuditContext({ source: "system" }, next);
   };
 }
 
@@ -285,5 +286,15 @@ export async function audit(
   resourceId?: string,
   metadata?: unknown,
 ) {
-  await db.insert(auditLogs).values({ workspaceId, actorId: actorId ?? undefined, action, resource, resourceId, metadata: metadata as any });
+  const context = auditContext();
+  await db.insert(auditLogs).values({
+    workspaceId,
+    actorId: actorId ?? undefined,
+    actorEmployeeId: context?.employeeId ?? undefined,
+    source: context?.source ?? "system",
+    action,
+    resource,
+    resourceId,
+    metadata: metadata as any,
+  });
 }

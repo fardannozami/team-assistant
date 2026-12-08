@@ -289,12 +289,17 @@ export const AUDIT_AREAS = {
 } as const satisfies Record<string, { label: string; prefixes: readonly string[] }>;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 
+/** Where an audited action came from; rows written before this existed have none. */
+export const AUDIT_SOURCES = ["web", "whatsapp", "ai", "mcp", "system"] as const;
+export type AuditSource = (typeof AUDIT_SOURCES)[number];
+
 export const auditLogQuerySchema = z
   .object({
     // Days in the workspace's timezone, both inclusive.
     from: standupDateSchema.optional(),
     to: standupDateSchema.optional(),
     actor: z.string().uuid().optional(),
+    source: z.enum(AUDIT_SOURCES).optional(),
     area: z.enum(Object.keys(AUDIT_AREAS) as [AuditArea, ...AuditArea[]]).optional(),
     resource: z.string().min(1).max(64).optional(),
     resourceId: z.string().min(1).max(128).optional(),
