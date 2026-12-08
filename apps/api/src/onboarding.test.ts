@@ -95,4 +95,17 @@ describe.skipIf(!url)("sending the onboarding", () => {
     expect(sent[2]!.text).toContain("*Admin*");
     expect(sent[1]!.text).toContain("*PM*");
   });
+
+  test("a member added (here by the AI assistant) gets the onboarding right away; inactive ones do not", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { executeTool } = await import("./modules/ai/tools.js");
+    const { onboardNewMember } = await import("./modules/employees/onboarding.js");
+    const [admin] = await db.select().from(schema.employees).where(eq(schema.employees.phone, "6281600000001"));
+    const result = await executeTool("add_employee", { name: "Baru", phone: "6281600000005" }, { workspaceId, employee: admin, roleName: "Admin", actorId: null });
+    expect(result.data).toContain("Pesan onboarding dikirim");
+    for (let i = 0; i < 50 && !sent.some((message) => message.jid === "6281600000005@s.whatsapp.net"); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent.at(-1)).toMatchObject({ jid: "6281600000005@s.whatsapp.net", text: expect.stringContaining("Halo Baru") });
+
+    expect(onboardNewMember(workspaceId, { name: "Lama", phone: "6281600000004", roleName: "Employee", isActive: false })).toBe(false);
+  });
 });

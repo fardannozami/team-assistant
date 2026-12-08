@@ -1,3 +1,4 @@
+import { onboardNewMember } from "../../employees/onboarding.js";
 import { createEmployee, updateEmployee, updateEmployeePhone } from "../../employees/service.js";
 import { deleteSchedule } from "../../schedules/service.js";
 import { createTeam, deleteTeam, updateTeam } from "../../teams/service.js";
@@ -15,7 +16,8 @@ const HANDLERS: Record<string, ToolHandler> = {
       { name: args.name, phone: args.phone, roleId: args.roleId, teamId: args.teamId },
       ctx.actorId,
     );
-    return { ok: true, data: `${created!.name} (${created!.phone}) ditambahkan sebagai ${created!.roleName ?? "karyawan"}.` };
+    const onboarded = onboardNewMember(ctx.workspaceId, created);
+    return { ok: true, data: `${created!.name} (${created!.phone}) ditambahkan sebagai ${created!.roleName ?? "karyawan"}.${onboarded ? " Pesan onboarding dikirim ke WhatsApp-nya." : ""}` };
   },
 
   async update_employee(args, ctx) {

@@ -7,7 +7,8 @@ import { HttpError } from "../../lib/http-error.js";
 import { isOperatorWorkspace } from "../../lib/operator.js";
 import { listEmployees } from "./service.js";
 
-// Onboarding over WhatsApp, sent by hand from the dashboard: each active member gets what their
+// Onboarding over WhatsApp: a new member gets it once added (from the dashboard, the AI assistant or
+// ADD EMPLOYEE), and an admin can send it to everyone by hand: each active member gets what their
 // role can do here, one person every few seconds. The role is the member's own (Anggota tim), the
 // one the AI assistant follows too.
 
@@ -115,6 +116,18 @@ async function featuresOf(workspaceId: string): Promise<OnboardingFeatures> {
     naya: appUrl("naya") !== null && hermesConfigured() && isOperatorWorkspace(workspaceId),
     webUrl: process.env.WEB_URL ?? "http://localhost:3000",
   };
+}
+
+/**
+ * The onboarding for a member just added, sent in the background: a bot that is not connected, or a
+ * failed send, never fails adding them. Whether it is on its way.
+ */
+export function onboardNewMember(workspaceId: string, member: { name: string; phone: string; roleName: string | null; isActive: boolean } | null | undefined): boolean {
+  if (!member?.isActive || !getWhatsAppStatus(workspaceId).connected) return false;
+  void featuresOf(workspaceId)
+    .then((features) => sendText(workspaceId, `${member.phone}@s.whatsapp.net`, onboardingText(member.name, member.roleName, features)))
+    .catch((error) => console.error("Failed to send onboarding to", member.phone, error));
+  return true;
 }
 
 /** Workspaces whose onboarding is still going out: a second click would send everything twice. */

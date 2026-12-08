@@ -19,7 +19,7 @@ import {
   updateEmployeePhone,
   type EmployeeRecord,
 } from "./service.js";
-import { sendOnboarding } from "./onboarding.js";
+import { onboardNewMember, sendOnboarding } from "./onboarding.js";
 import { applyGithubLogin, resolveGithubLogin } from "../github/service.js";
 import { buildAdminWelcomeText } from "../whatsapp/admin.js";
 import { sendText } from "../whatsapp/service.js";
@@ -67,7 +67,8 @@ employeesApi.post("/", canManage, async (c) => {
     getActorId(c),
   );
   if (github && employee) await applyGithubLogin(getWorkspaceId(c), employee.id, github, getActorId(c));
-  welcomeNewAdmin(getWorkspaceId(c), null, employee);
+  // The onboarding covers what the admin welcome says, so a new admin gets only the onboarding.
+  onboardNewMember(getWorkspaceId(c), employee);
   return c.json(employee, 201);
 });
 

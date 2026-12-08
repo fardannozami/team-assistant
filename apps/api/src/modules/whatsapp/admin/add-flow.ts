@@ -1,4 +1,5 @@
 import { HttpError } from "../../../lib/http-error.js";
+import { onboardNewMember } from "../../employees/onboarding.js";
 import { createEmployee } from "../../employees/service.js";
 import {
   clearFlow,
@@ -93,6 +94,7 @@ export async function continueAddFlow(
         { name: flow.name, phone: flow.phone },
         sender.userId,
       );
+      onboardNewMember(workspaceId, created);
       return created
         ? `Employee successfully added.\n${created.name} - ${created.phone}`
         : "Karyawan berhasil ditambahkan.";
