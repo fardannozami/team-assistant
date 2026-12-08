@@ -202,7 +202,7 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## M11 — Production Hardening (2–4 days)
 
-- [ ] **T-M11-01** Rate limiting on WhatsApp sends and API.
+- [x] **T-M11-01** Rate limiting on WhatsApp sends and API. (Per-IP limits in `apps/api/src/lib/rate-limit.ts`: 600/min overall, 20/min on sign-in routes; WhatsApp sends paced per workspace, `WHATSAPP_SEND_GAP_MS`.)
 - [ ] **T-M11-02** Credential encryption at rest (GitHub/Figma secrets).
 - [ ] **T-M11-03** Retention policies documented + implemented for conversations/activity.
 - [ ] **T-M11-04** Observability: structured logs, error monitoring, metrics.

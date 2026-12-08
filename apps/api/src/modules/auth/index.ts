@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { sign, verify } from "hono/jwt";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import pino from "pino";
 import { createDbClient, createWorkspace } from "@repo/database";
 import { users, roles, employees, auditLogs, workspaces } from "@repo/database";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -8,11 +9,13 @@ import { acceptPendingInvite } from "../users/service.js";
 import { secretEnv } from "../../lib/env.js";
 import { auditContext, withAuditContext } from "../../lib/audit-context.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
+import { clientIp } from "../../lib/rate-limit.js";
 import { appUrl, createLoginLink, isLoginApp, redeemLoginLink, safeEqual, type LoginApp } from "./login-links.js";
 
 const db = createDbClient(process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant");
 const JWT_SECRET = secretEnv("JWT_SECRET", "dev-secret-change-me");
 const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
+const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
 export const auth = new Hono();
 
@@ -87,7 +90,11 @@ auth.get("/google/callback", async (c) => {
   deleteCookie(c, OAUTH_STATE_COOKIE, { path: "/auth/google" });
   const app: LoginApp = isLoginApp(requestedApp) ? requestedApp : "web";
   const home = appUrl(app) ?? WEB_URL;
-  const fail = (reason: string) => c.redirect(`${home}/#auth_error=${reason}`);
+  // Failed sign-ins have no workspace yet, so they go to the server log rather than audit_logs.
+  const fail = (reason: string, email?: string) => {
+    if (reason !== "cancelled") logger.warn({ app, reason, email, ip: clientIp(c) }, "Google sign-in failed");
+    return c.redirect(`${home}/#auth_error=${reason}`);
+  };
 
   const { code, state, error } = c.req.query();
   if (error) return fail("cancelled");
@@ -112,7 +119,7 @@ auth.get("/google/callback", async (c) => {
   });
   if (!profileRes.ok) return fail("google_error");
   const profile = (await profileRes.json()) as { email?: string; email_verified?: boolean; name?: string };
-  if (!profile.email || !profile.email_verified) return fail("unverified_email");
+  if (!profile.email || !profile.email_verified) return fail("unverified_email", profile.email);
 
   const email = profile.email.toLowerCase();
   let [user] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`).limit(1);
@@ -133,7 +140,7 @@ auth.get("/google/callback", async (c) => {
     }
   }
   if (!user) {
-    if (!GOOGLE_SIGNUP_ENABLED) return fail("not_registered");
+    if (!GOOGLE_SIGNUP_ENABLED) return fail("not_registered", email);
     const [owner] = await db.select().from(roles).where(eq(roles.name, "Owner")).limit(1);
     if (!owner) return fail("google_error");
     const name = profile.name || email.split("@")[0]!;
@@ -152,7 +159,7 @@ auth.get("/google/callback", async (c) => {
     if (!user) return fail("google_error");
     await audit(user.workspaceId, user.id, "auth.register", "users", user.id, { provider: "google" });
   }
-  if (!user.isActive) return fail("not_registered");
+  if (!user.isActive) return fail("not_registered", email);
 
   await audit(user.workspaceId, user.id, "auth.login", "users", user.id, { provider: "google", app });
   return c.redirect(`${home}/#token=${encodeURIComponent(await issueToken(user))}`);
@@ -173,7 +180,10 @@ auth.post("/link/redeem", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { code?: unknown; app?: unknown };
   const user =
     typeof body.code === "string" && isLoginApp(body.app) ? await redeemLoginLink(body.code, body.app) : null;
-  if (!user) return c.json({ error: "Link sudah kedaluwarsa atau sudah dipakai." }, 400);
+  if (!user) {
+    logger.warn({ app: body.app, ip: clientIp(c) }, "Sign-in link rejected");
+    return c.json({ error: "Link sudah kedaluwarsa atau sudah dipakai." }, 400);
+  }
   await audit(user.workspaceId, user.id, "auth.login", "users", user.id, { provider: "link", app: body.app });
   return c.json({ token: await issueToken(user) });
 });
