@@ -54,7 +54,9 @@ export function onboardingText(name: string, roleName: string | null, features: 
   const group = onboardingGroup(roleName);
   const { ai, naya } = features;
   const web = features.webUrl.replace(/\/$/, "");
-  const head = [`Halo ${name} 👋`, `Kamu terdaftar sebagai *${roleName ?? "Employee"}* di Team Assistant. Ini yang bisa kamu lakukan lewat WhatsApp ini:`, "", ...STANDUP];
+  const head = [`Halo ${name} 👋`, `Kamu terdaftar sebagai *${roleName ?? "Employee"}* di Team Assistant. Ini yang bisa kamu lakukan lewat WhatsApp ini:`];
+  // Admins run the team; their own standup is left out of their onboarding.
+  const standup = ["", ...STANDUP];
 
   if (group === "admin") {
     return [
@@ -79,6 +81,7 @@ export function onboardingText(name: string, roleName: string | null, features: 
   if (group === "manager") {
     return [
       ...head,
+      ...standup,
       ...section("*Pantau tim*", ai ? [
         "• Tanya asisten AI dengan bahasa biasa, mis. \"bagaimana standup tim Design minggu ini?\", \"riwayat standup Budi\", \"laporan harian hari ini\"",
       ] : []),
@@ -91,6 +94,7 @@ export function onboardingText(name: string, roleName: string | null, features: 
   if (group === "pm") {
     return [
       ...head,
+      ...standup,
       ...section("*Tim AI Naya*", naya ? [
         ...(ai ? ["• Brainstorm dengan asisten AI di sini, lalu bilang \"jadikan tugas\" untuk mengirimnya ke Kanban Naya"] : []),
         NAYA_TUGAS,
@@ -103,6 +107,7 @@ export function onboardingText(name: string, roleName: string | null, features: 
 
   return [
     ...head,
+    ...standup,
     ...(ai && features.aiForEmployees ? ["• Atau tanya asisten AI soal standup-mu sendiri, jadwal, dan hari libur"] : []),
     ...section("*Tim AI Naya*", naya ? ["• Tugas dari tim AI yang kamu pegang muncul di Tugas Saya", NAYA_CHAT, NAYA_LINK] : []),
   ].join("\n");

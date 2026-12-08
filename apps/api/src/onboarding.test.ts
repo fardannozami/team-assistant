@@ -23,6 +23,7 @@ describe("onboarding messages", () => {
     expect(text).toContain("Halo Rois");
     expect(text).toContain("*Admin*");
     expect(text).toContain("MENU");
+    expect(text).not.toContain("Standup harian");
     expect(text).toContain("\"jadikan tugas\"");
     expect(text).toContain("\"buatkan kontennya\"");
     expect(text).toContain("https://app.test/?page=guide");
