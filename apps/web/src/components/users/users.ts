@@ -4,7 +4,6 @@ export type CreatedInvite = { email: string; role: string; url: string };
 
 export const ROLE_HELP: Record<InvitableRole, string> = {
   Admin: "Admin: mengelola anggota, jadwal, WhatsApp, AI, integrasi, dan pengguna lain (kecuali Owner).",
-  Manager: "Manager: melihat anggota, standup, dan laporan tanpa bisa mengubah pengaturan.",
   PM: "PM: di dashboard hanya mengisi project dan pembagian fee; di Naya memakai Job Analyzer. Hubungkan ke anggotanya agar bisa masuk juga lewat WhatsApp.",
 };
 export const inputClass =

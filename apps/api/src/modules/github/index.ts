@@ -26,7 +26,7 @@ const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 export const githubApi = new Hono();
 
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 const WEB_URL = (process.env.WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
 // Its own key: an install `state` passes through GitHub's URLs and must never

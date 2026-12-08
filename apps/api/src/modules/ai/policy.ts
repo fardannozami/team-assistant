@@ -14,7 +14,7 @@ const POLICY_KEY = "ai_policy";
 
 /** Who may use the AI agent and how much, per workspace. */
 export type AiPolicy = {
-  /** Employees (not Owner/Admin/Manager) get AI only when this is on. */
+  /** Employees (not Owner/Admin) get AI only when this is on. */
   allowEmployees: boolean;
   /** AI messages per employee per day, when allowed. */
   employeeDailyLimit: number;

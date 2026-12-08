@@ -99,8 +99,7 @@ const tabs = computed(() =>
     : ALL_TABS.filter(
         (t) =>
           (t.id !== "projects" || PROJECT_ROLES.includes(me.value?.user.role ?? "")) &&
-          // Managers get Settings read-only, without the admin-only sections.
-          (t.id !== "settings" || isAdmin.value || currentRole.value === "Manager"),
+          (t.id !== "settings" || isAdmin.value),
       ),
 );
 const initialPage = consumePageParam();

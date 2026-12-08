@@ -41,7 +41,7 @@ export function shiftDate(shift: string | null | undefined, timezone: string = D
   return dateInTimezone(timezone, new Date(at.getTime() - NIGHT_SHIFT_OFFSET_HOURS * 60 * 60 * 1000));
 }
 
-export const ROLE_NAMES = ["Owner", "Admin", "Manager", "Employee", "PM"] as const;
+export const ROLE_NAMES = ["Owner", "Admin", "Employee", "PM"] as const;
 export const ADMIN_ROLES = ["Owner", "Admin"] as const;
 
 export function isAdminRole(role: string | null | undefined): boolean {
@@ -249,7 +249,7 @@ export const runCheckinSchema = z.object({
 
 // Web dashboard users invited by email (Owner stays the workspace creator).
 // PM is web-only: projects and fee splits, nothing else.
-export const INVITABLE_ROLES = ["Admin", "Manager", "PM"] as const;
+export const INVITABLE_ROLES = ["Admin", "PM"] as const;
 
 export const inviteUserSchema = z.object({
   email: z.string().trim().toLowerCase().email("Email tidak valid").max(254),
@@ -440,8 +440,8 @@ export const createApiTokenSchema = z.object({
 /** Who may do what in Naya, by web role. Chat is per agent (naya_agents.chatRoles). */
 export const NAYA_POLICY = {
   instruct: ["Owner", "Admin", "PM"],
-  review: ["Owner", "Admin", "Manager", "PM"],
-  comment: ["Owner", "Admin", "Manager", "PM", "Employee"],
+  review: ["Owner", "Admin", "PM"],
+  comment: ["Owner", "Admin", "PM", "Employee"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;
 export type NayaAction = keyof typeof NAYA_POLICY;
 
@@ -456,19 +456,19 @@ export function nayaCan(role: string | null | undefined, action: NayaAction): bo
  */
 export const NAYA_VIEWS = {
   /** Every card on the task board, not only one's own. */
-  allTasks: ["Owner", "Admin", "Manager", "PM"],
+  allTasks: ["Owner", "Admin", "PM"],
   /** Agents: Hermes profiles, models, gateways and the roster. */
-  agents: ["Owner", "Admin", "Manager", "PM"],
+  agents: ["Owner", "Admin", "PM"],
   /** Kalender: the agents' cron jobs. */
-  calendar: ["Owner", "Admin", "Manager", "PM"],
-  /** Pemakaian: tokens and AI cost (PM and Manager may look, nothing there changes anything). */
-  usage: ["Owner", "Admin", "Manager", "PM"],
+  calendar: ["Owner", "Admin", "PM"],
+  /** Pemakaian: tokens and AI cost (PM may look, nothing there changes anything). */
+  usage: ["Owner", "Admin", "PM"],
   /** Video Reels: Claude Code renders reels from a topic (costs Claude and TTS credits). */
   videos: ["Owner", "Admin"],
   /** Job Analyzer: Claude Code scores freelance job posts and drafts proposals. */
   jobs: ["Owner", "Admin", "PM"],
   /** Brand Bible: every brand's voice, claims and visuals (only Owner and Admin change them). */
-  brands: ["Owner", "Admin", "Manager", "PM"],
+  brands: ["Owner", "Admin", "PM"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;
 export type NayaView = keyof typeof NAYA_VIEWS;
 

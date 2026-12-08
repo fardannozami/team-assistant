@@ -16,7 +16,7 @@ describe.skipIf(!url)("audit log viewer", () => {
   let schema: typeof import("@repo/database");
   let signJwt: typeof import("hono/jwt").sign;
   const ws: Record<"a" | "b", { id: string; ownerId: string; owner: string }> = {} as any;
-  let manager = "";
+  let pm = "";
   const suffix = Date.now().toString(36);
 
   const get = async (token: string, query = "") => {
@@ -35,7 +35,7 @@ describe.skipIf(!url)("audit log viewer", () => {
     signJwt = (await import("hono/jwt")).sign;
     const { eq } = await import("drizzle-orm");
 
-    for (const name of ["Owner", "Admin", "Manager", "Employee"]) {
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) {
       await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     }
     const role = async (name: string) => (await db.select().from(schema.roles).where(eq(schema.roles.name, name)))[0];
@@ -49,9 +49,9 @@ describe.skipIf(!url)("audit log viewer", () => {
     }
     const [m] = await db
       .insert(schema.users)
-      .values({ workspaceId: ws.a.id, email: `manager-${suffix}@audit.test`, name: "Manager a", roleId: (await role("Manager")).id })
+      .values({ workspaceId: ws.a.id, email: `pm-${suffix}@audit.test`, name: "PM a", roleId: (await role("PM")).id })
       .returning();
-    manager = await tokenFor(m, "Manager");
+    pm = await tokenFor(m, "PM");
 
     // 00:30 WIB on 2 March is still 1 March in UTC.
     await log(ws.a.id, "employee.create", "2026-03-01T17:30:00Z", { actorId: ws.a.ownerId, resource: "employee", resourceId: "e-1" });
@@ -69,7 +69,7 @@ describe.skipIf(!url)("audit log viewer", () => {
   });
 
   test("Owner/Admin only, one workspace, newest first, actor joined", async () => {
-    expect((await get(manager)).status).toBe(403);
+    expect((await get(pm)).status).toBe(403);
 
     const { status, body } = await get(ws.a.owner);
     expect(status).toBe(200);

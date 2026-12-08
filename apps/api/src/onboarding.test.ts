@@ -15,7 +15,7 @@ const all: OnboardingFeatures = { ai: true, aiForEmployees: true, naya: true, we
 
 describe("onboarding messages", () => {
   test("each role gets its own group", () => {
-    expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map(onboardingGroup)).toEqual(["admin", "admin", "manager", "pm", "employee", "employee"]);
+    expect(["Owner", "Admin", "PM", "Employee", null].map(onboardingGroup)).toEqual(["admin", "admin", "pm", "employee", "employee"]);
   });
 
   test("an admin hears about managing the team and handing chats to Naya", () => {
@@ -37,8 +37,7 @@ describe("onboarding messages", () => {
     expect(text).not.toContain("MENU");
   });
 
-  test("a manager follows the team; an employee only their standup", () => {
-    expect(onboardingText("Mira", "Manager", all)).toContain("laporan harian");
+  test("an employee gets only their standup and their own tasks", () => {
     const employee = onboardingText("Eko", "Employee", all);
     expect(employee).toContain("STANDUP");
     expect(employee).not.toContain("TUGAS");
@@ -64,7 +63,7 @@ describe.skipIf(!url)("sending the onboarding", () => {
   beforeAll(async () => {
     schema = await import("@repo/database");
     db = schema.createDbClient(url!);
-    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     workspaceId = (await schema.createWorkspace(db, { name: "Onboarding test" })).id;
     const { bots } = await import("./modules/whatsapp/bot/state.js");
     bots.set(workspaceId, { workspaceId, sock: { user: { id: "6280000000000:1@s.whatsapp.net" }, sendMessage: async (jid: string, message: { text: string }) => { sent.push({ jid, text: message.text }); } } } as never);
@@ -88,7 +87,7 @@ describe.skipIf(!url)("sending the onboarding", () => {
     ]);
     const { sendOnboarding } = await import("./modules/employees/onboarding.js");
     const result = await sendOnboarding(workspaceId, 0);
-    expect(result).toEqual({ queued: 3, groups: { admin: 1, manager: 0, pm: 1, employee: 1 }, seconds: 0 });
+    expect(result).toEqual({ queued: 3, groups: { admin: 1, pm: 1, employee: 1 }, seconds: 0 });
     await expect(sendOnboarding(workspaceId, 0)).rejects.toThrow("Onboarding masih dikirim");
 
     for (let i = 0; i < 50 && sent.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 20));

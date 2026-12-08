@@ -264,7 +264,7 @@ describe("signing in from WhatsApp", () => {
 
 describe("what each role sees (blueprint access matrix)", () => {
   test("those who run the team see every page and every card; employees only the office, their tasks and settings", () => {
-    for (const role of ["Owner", "Admin", "Manager", "PM"]) {
+    for (const role of ["Owner", "Admin", "PM"]) {
       for (const view of ["allTasks", "agents", "calendar", "usage"] as const) expect(nayaSees(role, view)).toBe(true);
     }
     for (const view of ["allTasks", "agents", "calendar", "usage"] as const) {

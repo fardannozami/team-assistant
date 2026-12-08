@@ -1,7 +1,7 @@
 <template>
   <div class="max-w-[560px] rounded-2xl border border-border bg-panel p-4 shadow-soft-lg sm:p-6 reveal">
     <div class="text-[11px] font-extrabold tracking-wider uppercase text-text-dim mb-4">Pengaturan kalender</div>
-    <!-- Managers may read the calendar settings; only Owner/Admin may change them. -->
+    <!-- Only Owner/Admin may change the calendar settings. -->
     <form class="flex flex-col gap-5" @submit.prevent="emit('save')">
       <fieldset class="flex min-w-0 flex-col gap-5" :disabled="!isAdmin">
         <div>

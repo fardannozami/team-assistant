@@ -15,7 +15,7 @@ import {
 export const schedulesApi = new Hono();
 
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 schedulesApi.get("/", canView, async (c) => {
   return c.json({ schedules: await listSchedules(getWorkspaceId(c)) });

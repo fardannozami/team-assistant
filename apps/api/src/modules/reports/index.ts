@@ -10,7 +10,7 @@ import { parseWith } from "../../lib/validate.js";
 
 export const reportsApi = new Hono();
 
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 reportsApi.get("/daily", canView, async (c) => {
   const date = c.req.query("date");

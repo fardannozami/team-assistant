@@ -38,7 +38,7 @@ describe.skipIf(!url)("check-ins", () => {
     const { sign } = await import("hono/jwt");
     const { eq } = await import("drizzle-orm");
 
-    for (const name of ["Owner", "Admin", "Manager", "Employee"]) {
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) {
       await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     }
     const [owner] = await db.select().from(schema.roles).where(eq(schema.roles.name, "Owner"));

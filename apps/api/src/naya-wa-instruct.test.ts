@@ -47,7 +47,7 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
     schema = await import("@repo/database");
     db = schema.createDbClient(url!);
     app = (await import("./index.js")).app;
-    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     workspaceId = (await schema.createWorkspace(db, { name: "TUGAS test" })).id;
     const { bots } = await import("./modules/whatsapp/bot/state.js");
     bots.set(workspaceId, { workspaceId, sock: { sendMessage: async (jid: string, message: { text: string }) => { sent.push({ jid, text: message.text }); } } } as never);

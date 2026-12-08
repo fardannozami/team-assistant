@@ -3,7 +3,7 @@ import { EmptyState, LoadingState, PageTitle } from '../ui.tsx'
 import { BrandEditor } from './brands/BrandEditor.tsx'
 import { useBrands, type Brand } from './brands/brand-model.ts'
 
-// Brand Bible (Owner, Admin and PM edit; Manager reads): the brands the AI team writes and designs for.
+// Brand Bible (Owner, Admin and PM edit): the brands the AI team writes and designs for.
 // Pick one in "Instruksi ke Naya" or Konten and the agents work in its voice, words and visual style.
 
 export function Brands() {

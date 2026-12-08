@@ -8,7 +8,7 @@
         <span>
           <span class="block text-sm font-bold text-text">Izinkan AI untuk karyawan</span>
           <span class="block text-sm text-text-muted">
-            Mati: karyawan hanya memakai kata kunci standup (STANDUP, UBAH STANDUP, BANTUAN). Hidup: AI hanya membantu standup mereka sendiri, dengan batas harian di bawah. Owner, Admin, dan Manager selalu bisa memakai AI.
+            Mati: karyawan hanya memakai kata kunci standup (STANDUP, UBAH STANDUP, BANTUAN). Hidup: AI hanya membantu standup mereka sendiri, dengan batas harian di bawah. Owner dan Admin selalu bisa memakai AI.
           </span>
         </span>
       </label>

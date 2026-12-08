@@ -15,7 +15,7 @@ export const LIST_TOOLS: Record<string, ToolHandler> = {
     if (!canViewOthers(ctx.roleName)) {
       return {
         ok: false,
-        error: "Only Manager, Admin or Owner can generate reports.",
+        error: "Only Admin or Owner can generate reports.",
       };
     }
     const date =
@@ -30,7 +30,7 @@ export const LIST_TOOLS: Record<string, ToolHandler> = {
     if (!canViewOthers(ctx.roleName)) {
       return {
         ok: false,
-        error: "Only Manager, Admin or Owner can generate reports.",
+        error: "Only Admin or Owner can generate reports.",
       };
     }
     const report = await generateWeeklyReport(ctx.workspaceId);
@@ -39,7 +39,7 @@ export const LIST_TOOLS: Record<string, ToolHandler> = {
 
   async list_employees(args, ctx) {
     if (!canViewOthers(ctx.roleName)) {
-      return { ok: false, error: "Only Manager, Admin or Owner can list employees." };
+      return { ok: false, error: "Only Admin or Owner can list employees." };
     }
     const status = text(args?.status) || "active";
     let teamId: string | undefined;
@@ -68,7 +68,7 @@ export const LIST_TOOLS: Record<string, ToolHandler> = {
 
   async list_teams(_args, ctx) {
     if (!canViewOthers(ctx.roleName)) {
-      return { ok: false, error: "Only Manager, Admin or Owner can list teams." };
+      return { ok: false, error: "Only Admin or Owner can list teams." };
     }
     const rows = await listTeams(ctx.workspaceId);
     if (rows.length === 0) return { ok: true, data: "Belum ada tim." };

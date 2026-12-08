@@ -63,7 +63,7 @@ export function useEmployeeEdit(opts: {
   }
 
   // The admin switch only changes the role when flipped, so an Owner or
-  // Manager left as is keeps their role. Off means Employee.
+  // PM left as is keeps their role. Off means Employee.
   function draftRoleId() {
     const { roleId, admin } = draft.value;
     const current = roles.value.find((r) => r.id === roleId)?.name ?? null;

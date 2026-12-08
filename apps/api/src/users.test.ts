@@ -35,7 +35,7 @@ describe.skipIf(!url)("web users & invites", () => {
     signJwt = (await import("hono/jwt")).sign;
     const { eq } = await import("drizzle-orm");
 
-    for (const name of ["Owner", "Admin", "Manager", "Employee"]) {
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) {
       await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     }
     const [owner] = await db.select().from(schema.roles).where(eq(schema.roles.name, "Owner"));
@@ -84,35 +84,35 @@ describe.skipIf(!url)("web users & invites", () => {
     ]);
 
     // Joined users cannot be invited again, here or elsewhere.
-    expect((await req(ws.a.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("rina"), role: "Manager" }) })).status).toBe(409);
-    expect((await req(ws.b.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("rina"), role: "Manager" }) })).status).toBe(409);
+    expect((await req(ws.a.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("rina"), role: "PM" }) })).status).toBe(409);
+    expect((await req(ws.b.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("rina"), role: "PM" }) })).status).toBe(409);
   });
 
   test("re-invite replaces, revoke and expiry stop joining", async () => {
     const make = async (role: string) =>
       (await (await req(ws.a.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("dodi"), role }) })).json()).invite;
     await make("Admin");
-    const second = await make("Manager");
+    const second = await make("PM");
     const { invites } = await (await req(ws.a.token, "/users")).json();
-    expect(invites.map((i: any) => [i.email, i.role])).toEqual([[email("dodi"), "Manager"]]);
+    expect(invites.map((i: any) => [i.email, i.role])).toEqual([[email("dodi"), "PM"]]);
 
     expect((await req(ws.b.token, `/users/invites/${second.id}`, { method: "DELETE" })).status).toBe(404);
     expect((await req(ws.a.token, `/users/invites/${second.id}`, { method: "DELETE" })).status).toBe(200);
     expect(await users.acceptPendingInvite(email("dodi"), "Dodi")).toBeNull();
 
     const { eq } = await import("drizzle-orm");
-    const third = await make("Manager");
+    const third = await make("PM");
     await db.update(schema.workspaceInvites).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.workspaceInvites.id, third.id));
     expect(await users.acceptPendingInvite(email("dodi"), "Dodi")).toBeNull();
   });
 
-  test("role changes, Owner/self guards, deactivation revokes access, managers cannot manage", async () => {
-    await req(ws.a.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("maya"), role: "Manager" }) });
+  test("role changes, Owner/self guards, deactivation revokes access, PMs cannot manage", async () => {
+    await req(ws.a.token, "/users/invites", { method: "POST", body: JSON.stringify({ email: email("maya"), role: "PM" }) });
     const maya = (await users.acceptPendingInvite(email("maya"), "Maya"))!;
-    const mayaToken = await tokenFor(maya, "Manager");
+    const mayaToken = await tokenFor(maya, "PM");
 
     expect((await req(mayaToken, "/users")).status).toBe(403);
-    expect((await req(mayaToken, "/employees")).status).toBe(200);
+    expect((await req(mayaToken, "/employees")).status).toBe(403);
 
     expect((await req(ws.a.token, `/users/${ws.a.ownerId}`, { method: "PATCH", body: JSON.stringify({ isActive: false }) })).status).toBe(400);
     expect((await req(ws.b.token, `/users/${maya.id}`, { method: "PATCH", body: JSON.stringify({ role: "Admin" }) })).status).toBe(404);
@@ -121,7 +121,7 @@ describe.skipIf(!url)("web users & invites", () => {
     expect(await promoted.json()).toMatchObject({ role: "Admin", isActive: true });
     // An admin still cannot touch the Owner.
     const adminToken = await tokenFor(maya, "Admin");
-    expect((await req(adminToken, `/users/${ws.a.ownerId}`, { method: "PATCH", body: JSON.stringify({ role: "Manager" }) })).status).toBe(403);
+    expect((await req(adminToken, `/users/${ws.a.ownerId}`, { method: "PATCH", body: JSON.stringify({ role: "PM" }) })).status).toBe(403);
 
     await req(ws.a.token, `/users/${maya.id}`, { method: "PATCH", body: JSON.stringify({ isActive: false }) });
     expect((await req(adminToken, "/employees")).status).toBe(401);

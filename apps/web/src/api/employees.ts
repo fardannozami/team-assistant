@@ -102,7 +102,7 @@ export const employeesApi = {
 
 export interface OnboardingResult {
   queued: number;
-  groups: Record<"admin" | "manager" | "pm" | "employee", number>;
+  groups: Record<"admin" | "pm" | "employee", number>;
   /** Roughly how long the sending takes, one person every 5 s. */
   seconds: number;
 }

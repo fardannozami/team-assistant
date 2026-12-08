@@ -4,12 +4,12 @@ import { TOOL_DESCRIPTIONS, toolSpec } from "./shared.js";
 export const WORKSPACE_SPECS: ToolSpec[] = [
   toolSpec(
     "get_team_activity",
-    "Aggregated standup activity for active employees over the last 7 days: completed counts and recurring blockers. Manager/Admin only; no raw standings are returned.",
+    "Aggregated standup activity for active employees over the last 7 days: completed counts and recurring blockers. Owner/Admin only; no raw standings are returned.",
     { type: "object", properties: {} },
   ),
   toolSpec(
     "generate_daily_report",
-    "Generate the daily standup report (submissions, blockers). Manager/Admin only.",
+    "Generate the daily standup report (submissions, blockers). Owner/Admin only.",
     {
       type: "object",
       properties: {
@@ -19,12 +19,12 @@ export const WORKSPACE_SPECS: ToolSpec[] = [
   ),
   toolSpec(
     "generate_weekly_report",
-    "Generate the weekly standup report (daily completion, repeated blockers). Manager/Admin only.",
+    "Generate the weekly standup report (daily completion, repeated blockers). Owner/Admin only.",
     { type: "object", properties: {} },
   ),
   toolSpec(
     "list_teams",
-    "List teams with their member counts. Manager/Admin only.",
+    "List teams with their member counts. Owner/Admin only.",
     { type: "object", properties: {} },
   ),
   toolSpec(

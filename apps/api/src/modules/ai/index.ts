@@ -15,10 +15,10 @@ const db = createDbClient(
 
 export const aiApi = new Hono();
 
-const canChat = requireRole("Owner", "Admin", "Manager", "Employee");
+const canChat = requireRole("Owner", "Admin", "Employee");
 
 // Most to least privileged.
-const ROLE_ORDER = ["Owner", "Admin", "Manager", "PM", "Employee"];
+const ROLE_ORDER = ["Owner", "Admin", "PM", "Employee"];
 
 /**
  * The login's role and its employee profile's role are set separately and

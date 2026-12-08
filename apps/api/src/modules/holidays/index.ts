@@ -20,7 +20,7 @@ import {
 export const holidaysApi = new Hono();
 
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 holidaysApi.get("/settings", canView, async (c) => {
   return c.json(await getCalendarSettings(getWorkspaceId(c)));

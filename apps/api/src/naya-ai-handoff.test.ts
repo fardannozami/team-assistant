@@ -37,7 +37,7 @@ describe.skipIf(!url)("handing a chat over to Naya", () => {
     schema = await import("@repo/database");
     db = schema.createDbClient(url!);
     tools = await import("./modules/ai/tools.js");
-    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     workspaceId = (await schema.createWorkspace(db, { name: "Naya handoff test" })).id;
     await db.insert(schema.nayaBrands).values({ workspaceId, name: "Digdaya", bible: { name: "Digdaya" }, isDefault: true });
   });

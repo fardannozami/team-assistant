@@ -119,7 +119,7 @@ async function sendOnboarding() {
     const r = await employeesApi.sendOnboarding();
     const g = r.groups;
     showToast(
-      `Onboarding dikirim ke ${r.queued} anggota (Admin/Owner ${g.admin}, Manager ${g.manager}, PM ${g.pm}, Employee ${g.employee}); selesai sekitar ${Math.ceil(r.seconds / 60)} menit.`,
+      `Onboarding dikirim ke ${r.queued} anggota (Admin/Owner ${g.admin}, PM ${g.pm}, Employee ${g.employee}); selesai sekitar ${Math.ceil(r.seconds / 60)} menit.`,
       "success"
     );
   } catch (e) {

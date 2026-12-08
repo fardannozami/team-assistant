@@ -21,7 +21,7 @@ import { standupToday } from "./engine.js";
 export const standupsApi = new Hono();
 
 const canManage = requireInternalOrRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 standupsApi.post("/trigger", canManage, async (c) => {
   const input = parseWith(

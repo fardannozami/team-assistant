@@ -38,7 +38,7 @@ describe.skipIf(!url)("job analyzer", () => {
     app = (await import("./index.js")).app;
     const { sign } = await import("hono/jwt");
     const { eq } = await import("drizzle-orm");
-    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     const roleId = async (name: string) => (await db.select().from(schema.roles).where(eq(schema.roles.name, name)))[0].id;
     const secret = process.env.JWT_SECRET ?? "dev-secret-change-me";
     for (const [key, ws] of [["pm", 0], ["employee", 0], ["other", 1]] as const) {
@@ -123,7 +123,7 @@ describe.skipIf(!url)("WhatsApp accounts follow the PM & Sales position", () => 
   beforeAll(async () => {
     schema = await import("@repo/database");
     db = schema.createDbClient(url!);
-    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     workspaceId = (await schema.createWorkspace(db, { name: "Jobs accounts test" })).id;
   });
 

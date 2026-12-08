@@ -14,7 +14,7 @@ export const authApi = {
   me: () => request<Me>("/auth/me"),
 };
 
-export type InvitableRole = "Admin" | "Manager" | "PM";
+export type InvitableRole = "Admin" | "PM";
 
 export interface WebUser {
   id: string;

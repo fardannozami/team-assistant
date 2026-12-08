@@ -22,7 +22,7 @@ export const checkinsApi = new Hono();
 
 const canRun = requireInternalOrRole("Owner", "Admin");
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 function kindParam(value: string) {
   const parsed = checkinKindSchema.safeParse(value);

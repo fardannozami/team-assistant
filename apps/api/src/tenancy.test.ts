@@ -29,7 +29,7 @@ describe.skipIf(!url)("tenant isolation", () => {
     const { sign } = await import("hono/jwt");
     const { eq } = await import("drizzle-orm");
 
-    for (const name of ["Owner", "Admin", "Manager", "Employee"]) {
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) {
       await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     }
     const [owner] = await db.select().from(schema.roles).where(eq(schema.roles.name, "Owner"));
@@ -168,9 +168,9 @@ describe.skipIf(!url)("tenant isolation", () => {
     expect(phone.result.data).toContain("6285711112222");
 
     await run("create_team", { name: "Tim Chat" });
-    const moved = await run("update_employee", { identifier: "Budi Chat", team: "tim chat", role: "Manager" });
+    const moved = await run("update_employee", { identifier: "Budi Chat", team: "tim chat", role: "Admin" });
     expect(moved.result.data).toContain("Tim Chat");
-    expect(moved.result.data).toContain("Manager");
+    expect(moved.result.data).toContain("role Admin");
     expect((await prepareTool("delete_team", { team: "Tim Chat" }, admin))?.ok).toBe(false);
 
     await run("set_employee_active", { identifier: "Budi Chat", active: false });

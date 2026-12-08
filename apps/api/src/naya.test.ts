@@ -50,7 +50,7 @@ describe("whatsapp sign-in link", () => {
 
 describe("job analyzer", () => {
   test("Owner, Admin and PM use it", () => {
-    expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map((role) => nayaSees(role, "jobs"))).toEqual([true, true, false, true, false, false]);
+    expect(["Owner", "Admin", "PM", "Employee", null].map((role) => nayaSees(role, "jobs"))).toEqual([true, true, true, false, false]);
   });
 
   test("a job needs something to read", () => {
@@ -88,7 +88,7 @@ describe("job analyzer", () => {
 
 describe("video reels", () => {
   test("only Owner and Admin make reels", () => {
-    expect(["Owner", "Admin", "Manager", "PM", "Employee", null].map((role) => nayaSees(role, "videos"))).toEqual([true, true, false, false, false, false]);
+    expect(["Owner", "Admin", "PM", "Employee", null].map((role) => nayaSees(role, "videos"))).toEqual([true, true, false, false, false]);
   });
 
   test("a topic is required; length is 15, 30 or 60 seconds (30 by default); voiceover unless turned off", () => {
@@ -451,10 +451,8 @@ describe("naya permissions", () => {
 
   test("roles decide instructing, reviewing, commenting and chatting", () => {
     expect(nayaPermissions("PM", agents)).toMatchObject({ instruct: true, review: true, comment: true, manageAgents: false, chat: ["sales"] });
-    expect(nayaPermissions("Manager", agents)).toMatchObject({ instruct: false, review: true, comment: true, chat: [] });
     expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false } });
     expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false, jobs: true, brands: true });
-    expect(nayaPermissions("Manager", agents).see.jobs).toBe(false);
     expect(nayaPermissions("Admin", agents).see.videos).toBe(true);
     expect(nayaPermissions("Owner", agents).see.videos).toBe(true);
     expect(nayaPermissions("Admin", agents).see.jobs).toBe(true);

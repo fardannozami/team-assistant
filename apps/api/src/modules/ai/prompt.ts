@@ -1,9 +1,9 @@
 import { nayaCan } from "@repo/shared";
 import type { AgentEmployee } from "./context.js";
 
-/** Employees see only themselves; Owner/Admin/Manager may view others. */
+/** Employees see only themselves; Owner/Admin may view others. */
 export function canViewOthers(roleName: string | null): boolean {
-  return !!roleName && ["Owner", "Admin", "Manager"].includes(roleName);
+  return !!roleName && ["Owner", "Admin"].includes(roleName);
 }
 
 export function formatWeekdays(days: unknown): string {

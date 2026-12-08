@@ -67,7 +67,7 @@ export async function getTeamActivity(_args: unknown, ctx: ToolContext): Promise
   if (!canViewOthers(ctx.roleName)) {
     return {
       ok: false,
-      error: "Only Manager, Admin or Owner can view team activity.",
+      error: "Only Admin or Owner can view team activity.",
     };
   }
 

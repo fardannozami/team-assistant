@@ -12,7 +12,7 @@ import { listEmployees } from "./service.js";
 // role can do here, one person every few seconds. The role is the member's own (Anggota tim), the
 // one the AI assistant follows too.
 
-export type OnboardingGroup = "admin" | "manager" | "pm" | "employee";
+export type OnboardingGroup = "admin" | "pm" | "employee";
 
 /** What runs in this workspace; a message only mentions what the person can really use. */
 export interface OnboardingFeatures {
@@ -30,7 +30,6 @@ export const ONBOARDING_GAP_MS = 5_000;
 
 export function onboardingGroup(roleName: string | null): OnboardingGroup {
   if (roleName === "Owner" || roleName === "Admin") return "admin";
-  if (roleName === "Manager") return "manager";
   if (roleName === "PM") return "pm";
   return "employee";
 }
@@ -75,19 +74,6 @@ export function onboardingText(name: string, roleName: string | null, features: 
       ] : []),
       "",
       `Panduan lengkap di dashboard web: ${web}/?page=guide`,
-    ].join("\n");
-  }
-
-  if (group === "manager") {
-    return [
-      ...head,
-      ...standup,
-      ...section("*Pantau tim*", ai ? [
-        "• Tanya asisten AI dengan bahasa biasa, mis. \"bagaimana standup tim Design minggu ini?\", \"riwayat standup Budi\", \"laporan harian hari ini\"",
-      ] : []),
-      ...section("*Tim AI Naya*", naya ? ["• Review hasil kerja AI di dashboard Naya", NAYA_CHAT, NAYA_LINK] : []),
-      "",
-      `Dashboard web: ${web}`,
     ].join("\n");
   }
 
@@ -147,7 +133,7 @@ export async function sendOnboarding(workspaceId: string, gapMs = ONBOARDING_GAP
   if (sending.has(workspaceId)) throw new HttpError(409, "Onboarding masih dikirim. Tunggu sampai selesai.");
   const members = await listEmployees(workspaceId, { active: true });
   const features = await featuresOf(workspaceId);
-  const groups: Record<OnboardingGroup, number> = { admin: 0, manager: 0, pm: 0, employee: 0 };
+  const groups: Record<OnboardingGroup, number> = { admin: 0, pm: 0, employee: 0 };
   for (const member of members) groups[onboardingGroup(member.roleName)] += 1;
 
   sending.add(workspaceId);

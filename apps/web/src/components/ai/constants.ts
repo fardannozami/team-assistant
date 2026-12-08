@@ -11,7 +11,7 @@ export const providerOptions: { id: AiProvider; label: string; help: string; key
 export const inputClass =
   "w-full px-4 py-3.5 rounded-xl border border-border bg-panel text-sm placeholder-text-dim transition-all duration-200 ease-in focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 focus-visible:outline-none";
 
-export const CHAT_ROLE_OPTIONS = ["Owner", "Admin", "Manager", "PM", "Employee"];
+export const CHAT_ROLE_OPTIONS = ["Owner", "Admin", "PM", "Employee"];
 export const SCOPE_OPTIONS: { scope: AgentTokenScope; label: string; ownerOnly: boolean }[] = [
   { scope: "mcp:read", label: "Baca data daily", ownerOnly: false },
   { scope: "ops:read", label: "Ops: status & log", ownerOnly: true },

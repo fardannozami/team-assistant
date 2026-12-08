@@ -27,13 +27,13 @@ export type ToolHandler = (args: any, ctx: ToolContext) => Promise<ToolResult>;
 export type PrepareHandler = (args: any, ctx: ToolContext) => Promise<PreparedAction>;
 
 export const TOOL_DESCRIPTIONS = {
-  getEmployeeOnly: "Only admin/manager roles may look up other employees.",
+  getEmployeeOnly: "Only Owner/Admin roles may look up other employees.",
   mutating:
     "This changes data and requires the user's explicit confirmation before it is executed.",
 };
 
 export const ADMIN_ONLY = "Hanya Owner atau Admin yang bisa melakukan ini.";
-export const ASSIGNABLE_ROLES = ["Employee", "Manager", "Admin"];
+export const ASSIGNABLE_ROLES = ["Employee", "Admin"];
 export const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function toolSpec(name: string, description: string, parameters: Record<string, unknown>): ToolSpec {

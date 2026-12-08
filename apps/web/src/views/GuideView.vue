@@ -18,14 +18,13 @@
       <div class="mt-3 overflow-x-auto">
         <table class="w-full min-w-[480px] text-left text-sm">
           <thead class="text-xs uppercase tracking-wider text-text-dim">
-            <tr><th class="py-2 pr-3">Fitur</th><th class="py-2 pr-3">Owner / Admin</th><th class="py-2 pr-3">Manager</th><th class="py-2">Employee</th></tr>
+            <tr><th class="py-2 pr-3">Fitur</th><th class="py-2 pr-3">Owner / Admin</th><th class="py-2">Employee</th></tr>
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="row in roleRows" :key="row[0]">
               <td class="py-2 pr-3 font-semibold text-text">{{ row[0] }}</td>
               <td class="py-2 pr-3 text-text-muted">{{ row[1] }}</td>
-              <td class="py-2 pr-3 text-text-muted">{{ row[2] }}</td>
-              <td class="py-2 text-text-muted">{{ row[3] }}</td>
+              <td class="py-2 text-text-muted">{{ row[2] }}</td>
             </tr>
           </tbody>
         </table>
@@ -87,11 +86,11 @@
 const emit = defineEmits<{ navigate: [tab: string]; tour: [] }>();
 
 const roleRows = [
-  ["Perintah admin via WhatsApp", "Ya", "Tidak", "Tidak"],
-  ["Anggota, tim, hari libur", "Kelola", "Lihat", "—"],
-  ["Koneksi WhatsApp & pengaturan AI", "Kelola", "—", "—"],
-  ["Laporan & riwayat standup", "Lihat", "Lihat", "—"],
-  ["Isi standup lewat WhatsApp", "Ya", "Ya", "Ya"],
+  ["Perintah admin via WhatsApp", "Ya", "Tidak"],
+  ["Anggota, tim, hari libur", "Kelola", "—"],
+  ["Koneksi WhatsApp & pengaturan AI", "Kelola", "—"],
+  ["Laporan & riwayat standup", "Lihat", "—"],
+  ["Isi standup lewat WhatsApp", "Ya", "Ya"],
 ];
 
 const adminCommands = [

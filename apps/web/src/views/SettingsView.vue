@@ -42,8 +42,8 @@ const sections = [
   { id: "holidays", label: "Hari libur", view: HolidaysView },
   { id: "audit", label: "Log aktivitas", view: AuditView },
 ];
-// Managers reach Settings only through deep links; show them just the
-// sections the API lets them read (WhatsApp, users, AI and the audit log are Owner/Admin).
+// Anyone else reaching Settings through a deep link sees only the sections
+// the API lets them read (WhatsApp, users, AI and the audit log are Owner/Admin).
 const ADMIN_ONLY = ["whatsapp", "users", "ai", "audit"];
 const visibleSections = computed(() => (isAdmin.value ? sections : sections.filter((s) => !ADMIN_ONLY.includes(s.id))));
 const currentSection = computed(() => visibleSections.value.find((s) => s.id === props.section) ?? visibleSections.value[0]!);

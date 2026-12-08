@@ -27,9 +27,8 @@
         </template>
         <div v-else class="flex gap-2">
           <select :value="u.role ?? ''" :aria-label="`Peran ${u.name}`" class="min-h-11 rounded-xl border border-border bg-panel px-3 text-sm" :disabled="!u.isActive || busy === u.id" @change="emit('update', u, { role: ($event.target as HTMLSelectElement).value as InvitableRole })">
-            <option v-if="!['Admin', 'Manager', 'PM'].includes(u.role ?? '')" :value="u.role ?? ''" disabled>{{ u.role ?? "Tanpa peran" }}</option>
+            <option v-if="!['Admin', 'PM'].includes(u.role ?? '')" :value="u.role ?? ''" disabled>{{ u.role ?? "Tanpa peran" }}</option>
             <option value="Admin">Admin</option>
-            <option value="Manager">Manager</option>
             <option value="PM">PM</option>
           </select>
           <button type="button" class="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold disabled:opacity-50" :class="u.isActive ? 'text-text-muted hover:bg-danger/5 hover:text-danger' : 'text-text hover:bg-panel-hover'" :disabled="busy === u.id" @click="emit('toggleActive', u)">

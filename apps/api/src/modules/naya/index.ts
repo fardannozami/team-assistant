@@ -360,7 +360,7 @@ nayaApi.route("/videos", videosApi);
 
 nayaApi.route("/jobs", jobsApi);
 
-/* ---------- Brand Bible (Owner/Admin/PM edit; Manager reads; picked when instructing) ---------- */
+/* ---------- Brand Bible (Owner/Admin/PM edit; picked when instructing) ---------- */
 
 nayaApi.route("/brands", brandsApi);
 

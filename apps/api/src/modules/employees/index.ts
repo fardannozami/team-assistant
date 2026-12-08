@@ -27,7 +27,7 @@ import { sendText } from "../whatsapp/service.js";
 export const employeesApi = new Hono();
 
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 

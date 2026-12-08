@@ -84,7 +84,7 @@ describe.skipIf(!url)("figma webhooks, sync and mapping", () => {
     const { eq } = await import("drizzle-orm");
     const { encryptSecret } = await import("./lib/secrets.js");
 
-    for (const name of ["Owner", "Admin", "Manager", "Employee"]) {
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) {
       await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     }
     const [owner] = await db.select().from(schema.roles).where(eq(schema.roles.name, "Owner"));

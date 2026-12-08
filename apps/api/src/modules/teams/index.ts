@@ -20,7 +20,7 @@ import {
 export const teamsApi = new Hono();
 
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 teamsApi.get("/", canView, async (c) => {
   return c.json({ teams: await listTeams(getWorkspaceId(c)) });

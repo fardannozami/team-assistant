@@ -10,7 +10,7 @@
       </label>
     </div>
 
-    <!-- Read-only for Managers: only Owner/Admin may change check-ins. -->
+    <!-- Only Owner/Admin may change check-ins. -->
     <fieldset class="min-w-0 space-y-4" :disabled="!isAdmin">
       <div class="grid gap-4 sm:grid-cols-2">
         <div>

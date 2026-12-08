@@ -7,7 +7,6 @@
       <label class="sr-only" for="invite-role">Peran</label>
       <select id="invite-role" v-model="role" :class="inputClass" class="sm:w-44">
         <option value="Admin">Admin</option>
-        <option value="Manager">Manager</option>
         <option value="PM">PM</option>
       </select>
       <button type="submit" class="min-h-12 rounded-xl bg-accent px-5 text-sm font-bold text-white disabled:opacity-60" :disabled="busy === 'invite'">

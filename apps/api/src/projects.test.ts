@@ -89,7 +89,7 @@ describe.skipIf(!url)("projects api", () => {
   let app: typeof import("./index.js").app;
   let db: any;
   let schema: typeof import("@repo/database");
-  const ws: Record<"a" | "b", { id: string; owner: string; pm: string; manager: string }> = {} as any;
+  const ws: Record<"a" | "b", { id: string; owner: string; pm: string; employee: string }> = {} as any;
   const people: Record<string, string> = {};
   const suffix = Date.now().toString(36);
 
@@ -105,21 +105,21 @@ describe.skipIf(!url)("projects api", () => {
     app = (await import("./index.js")).app;
     const { sign } = await import("hono/jwt");
 
-    for (const name of ["Owner", "Admin", "Manager", "Employee", "PM"]) {
+    for (const name of ["Owner", "Admin", "Employee", "PM"]) {
       await db.insert(schema.roles).values({ name }).onConflictDoNothing();
     }
     const roleIds = Object.fromEntries((await db.select().from(schema.roles)).map((r: any) => [r.name, r.id]));
     for (const who of ["a", "b"] as const) {
       const workspace = await schema.createWorkspace(db, { name: `Project test ${who}` });
       const tokens: Record<string, string> = {};
-      for (const role of ["Owner", "PM", "Manager"]) {
+      for (const role of ["Owner", "PM", "Employee"]) {
         const [user] = await db
           .insert(schema.users)
           .values({ workspaceId: workspace.id, email: `${role}-${who}-${suffix}@project.test`, name: role, roleId: roleIds[role] })
           .returning();
         tokens[role] = await sign({ sub: user.id, role, workspaceId: workspace.id }, process.env.JWT_SECRET ?? "dev-secret-change-me");
       }
-      ws[who] = { id: workspace.id, owner: tokens.Owner!, pm: tokens.PM!, manager: tokens.Manager! };
+      ws[who] = { id: workspace.id, owner: tokens.Owner!, pm: tokens.PM!, employee: tokens.Employee! };
     }
     for (const [name, phone] of [["Nanda", "6281277770001"], ["Zainal", "6281277770002"], ["Abdan", "6281277770003"]] as const) {
       const [row] = await db.insert(schema.employees).values({ workspaceId: ws.a.id, name, phone }).returning();
@@ -182,11 +182,11 @@ describe.skipIf(!url)("projects api", () => {
     expect(res.status).toBe(400);
   });
 
-  test("PM is limited to projects; Manager cannot see fees", async () => {
+  test("PM is limited to projects; Employee cannot see fees", async () => {
     expect((await req(ws.a.pm, "/employees")).status).toBe(403);
     expect((await req(ws.a.pm, "/standups")).status).toBe(403);
     expect((await req(ws.a.pm, "/users")).status).toBe(403);
-    expect((await req(ws.a.manager, "/projects")).status).toBe(403);
+    expect((await req(ws.a.employee, "/projects")).status).toBe(403);
     expect((await req(ws.a.owner, "/projects")).status).toBe(200);
   });
 

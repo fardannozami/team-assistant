@@ -17,11 +17,11 @@ import {
   syncFigma,
 } from "./service.js";
 
-// Figma design activity (M9). Owner/Admin connect and choose files; Managers can read.
+// Figma design activity (M9). Owner/Admin connect, choose files and read.
 export const figmaApi = new Hono();
 
 const canManage = requireRole("Owner", "Admin");
-const canView = requireRole("Owner", "Admin", "Manager");
+const canView = requireRole("Owner", "Admin");
 
 // ---- Figma -> us (public; the passcode in the body authenticates) ----
 
