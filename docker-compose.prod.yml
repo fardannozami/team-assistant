@@ -48,8 +48,11 @@ services:
       DOCKER_PROXY_URL: http://docker-socket-proxy:2375
       PORT: 4000
       NODE_ENV: production
+    # Loopback only: the internet reaches it through Caddy (HTTPS, security headers);
+    # the host workers call localhost:4000, which resolves to ::1 first.
     ports:
-      - "${API_PORT:-4000}:4000"
+      - "127.0.0.1:${API_PORT:-4000}:4000"
+      - "[::1]:${API_PORT:-4000}:4000"
     volumes:
       - whatsapp-data:/app/apps/api/data
     # "agents": Hermes (bridge + chat); "ops": the Docker proxy for the ops agent's whitelisted actions.
@@ -63,8 +66,10 @@ services:
   web:
     image: ${IMAGE_PREFIX}-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    # Loopback only, behind Caddy.
     ports:
-      - "${WEB_PORT:-3000}:80"
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
+      - "[::1]:${WEB_PORT:-3000}:80"
     depends_on:
       - api
 
@@ -72,8 +77,10 @@ services:
   naya:
     image: ${IMAGE_PREFIX}-naya:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    # Loopback only, behind Caddy.
     ports:
-      - "${NAYA_PORT:-3001}:80"
+      - "127.0.0.1:${NAYA_PORT:-3001}:80"
+      - "[::1]:${NAYA_PORT:-3001}:80"
     depends_on:
       - api
 

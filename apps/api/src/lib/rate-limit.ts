@@ -4,7 +4,8 @@ import pino from "pino";
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
 /*
- * In-memory, fixed-window rate limits per client IP. One API process holds
+ * In-memory, fixed-window rate limits, per client IP unless a route keys them
+ * otherwise. One API process holds
  * every WhatsApp socket, so the API never runs as several replicas and memory
  * is enough; a restart simply starts every window over.
  */
@@ -45,10 +46,18 @@ function sweep(now: number) {
   for (const [key, window] of buckets) if (window.resetAt <= now) buckets.delete(key);
 }
 
-/** Answers 429 with Retry-After once an IP makes more than `limit` requests within `windowMs`. */
-export function rateLimit(options: { name: string; limit: number; windowMs: number }): MiddlewareHandler {
+/**
+ * Answers 429 with Retry-After once a key makes more than `limit` requests within `windowMs`.
+ * The key is the client IP unless `key` says otherwise; null means "do not limit".
+ */
+export function rateLimit(options: {
+  name: string;
+  limit: number;
+  windowMs: number;
+  key?: (c: Context) => string | null;
+}): MiddlewareHandler {
   return async (c, next) => {
-    const ip = clientIp(c);
+    const ip = (options.key ?? clientIp)(c);
     if (!ip) return next();
     const now = Date.now();
     sweep(now);
