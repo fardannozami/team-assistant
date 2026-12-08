@@ -1,0 +1,120 @@
+# Reverse proxy for the Team Assistant production stack.
+# Caddy obtains and renews TLS certificates automatically once
+# daily.digdaya.co resolves to this VPS.
+#
+# Lives on the VPS as /etc/caddy/Caddyfile; deploys do not copy it. After a change:
+#   cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-$(date +%Y%m%d%H%M%S)
+#   (copy this file over it)
+#   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && systemctl reload caddy
+# apps/api/src/caddy.test.ts fails when an API route is missing from daily's @api list.
+{
+	email admin@digdaya.co
+}
+
+daily.digdaya.co {
+	encode zstd gzip
+
+	# The SPA calls the API on the same origin (base URL is ""), so route
+	# every API top-level path to the API container and everything else to
+	# the static web container. Keep this list in sync with
+	# apps/api/src/index.ts (app.route(...)).
+	@api path \
+ /auth /auth/* \
+ /employees /employees/* \
+ /teams /teams/* \
+ /roles /roles/* \
+ /schedules /schedules/* \
+ /standups /standups/* \
+ /checkins /checkins/* \
+ /holidays /holidays/* \
+ /reports /reports/* \
+ /whatsapp /whatsapp/* \
+ /ai /ai/* \
+ /github /github/* \
+ /users /users/* \
+ /projects /projects/* \
+ /fees /fees/* \
+ /figma /figma/* \
+ /briefings /briefings/* \
+ /naya /naya/* \
+ /mcp /mcp/* \
+ /audit-logs /audit-logs/* \
+ /health /ready
+
+	# The UI is tab-based and keeps its state in ?page=<id>, so browser
+	# navigations to /projects (etc.) are redirected to the matching tab.
+	# API calls to the same paths (Accept: */*) are not affected.
+	@tabNav {
+		method GET HEAD
+		header Accept *text/html*
+		path_regexp tab ^/(home|employees|standups|projects|reports|guide|whatsapp|ai|schedules|holidays)/?$
+	}
+	redir @tabNav /?page={re.tab.1} 302
+
+	handle @api {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	log {
+		output file /var/log/caddy/daily.digdaya.co.log {
+			roll_size 10MiB
+			roll_keep 5
+			roll_keep_for 720h
+		}
+		format json
+	}
+}
+
+naya.digdaya.co {
+	encode zstd gzip
+
+	# Google login is started on daily: the OAuth redirect URI and the
+	# state cookie live there, and the callback sends the user back to
+	# Naya with the token in the URL hash.
+	@login path /auth/google
+	handle @login {
+		redir https://daily.digdaya.co/auth/google?app=naya 302
+	}
+
+	@api path \
+		/auth /auth/* \
+		/naya /naya/* \
+		/mcp /mcp/* \
+		/employees /employees/* \
+		/teams /teams/* \
+		/roles /roles/* \
+		/schedules /schedules/* \
+		/standups /standups/* \
+		/checkins /checkins/* \
+		/holidays /holidays/* \
+		/reports /reports/* \
+		/whatsapp /whatsapp/* \
+		/ai /ai/* \
+		/github /github/* \
+		/figma /figma/* \
+		/briefings /briefings/* \
+		/users /users/* \
+		/projects /projects/* \
+		/fees /fees/* \
+		/health /ready
+	handle @api {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3001
+	}
+}

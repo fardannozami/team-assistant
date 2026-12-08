@@ -48,11 +48,34 @@ describe("rateLimit", () => {
     const { app } = await import("./index.js");
     const redeem = () =>
       app.request("/auth/link/redeem", { method: "POST", body: JSON.stringify({ code: "nope", app: "naya" }) }, from("198.51.100.50"));
-    for (let i = 0; i < 20; i++) expect((await redeem()).status).toBe(400);
+    for (let i = 0; i < 60; i++) expect((await redeem()).status).toBe(400);
     expect((await redeem()).status).toBe(429);
     for (let i = 0; i < 700; i++) {
       const res = await app.request("/ready", {}, from("198.51.100.50"));
       if (res.status !== 200) throw new Error(`/ready answered ${res.status}`);
     }
+  });
+
+  test("behind one NAT address, each signed-in token has its own allowance; workers have none", async () => {
+    const { app } = await import("./index.js");
+    const nat = from("198.51.100.60");
+    const call = (headers: Record<string, string>) => app.request("/employees", { headers }, nat);
+    const statuses = async (headers: Record<string, string>, n: number) => {
+      const seen = new Set<number>();
+      for (let i = 0; i < n; i++) seen.add((await call(headers)).status);
+      return seen;
+    };
+
+    // Not valid tokens (401), but they are counted per token, not per address.
+    expect(await statuses({ authorization: "Bearer person-a" }, 600)).toEqual(new Set([401]));
+    expect((await call({ authorization: "Bearer person-a" })).status).toBe(429);
+    expect((await call({ authorization: "Bearer person-b" })).status).toBe(401);
+
+    // A made-up internal token is just another anonymous caller from that address.
+    expect(await statuses({ "x-internal-token": "guess" }, 600)).not.toContain(429);
+    expect((await call({ "x-internal-token": "guess" })).status).toBe(429);
+    // The real one (the scheduler) is never limited.
+    const real = { "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": "not-a-uuid" };
+    expect(await statuses(real, 650)).not.toContain(429);
   });
 });

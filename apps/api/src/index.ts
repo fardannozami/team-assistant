@@ -23,7 +23,9 @@ import { auditApi } from "./modules/audit/index.js";
 import { startAllWhatsApp, stopAllWhatsApp } from "./modules/whatsapp/service.js";
 import { HttpError } from "./lib/http-error.js";
 import { isBadInputError } from "./lib/db.js";
-import { rateLimit } from "./lib/rate-limit.js";
+import { clientIp, rateLimit } from "./lib/rate-limit.js";
+import { secretEnv } from "./lib/env.js";
+import { safeEqual } from "./modules/auth/login-links.js";
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
@@ -49,12 +51,26 @@ app.use(
   }),
 );
 
-// Per client IP, after CORS so a 429 still reaches the browser. Generous for
-// everything (the dashboards poll every 5-15 s); strict where anyone can call
-// without signing in.
-const apiLimit = rateLimit({ name: "api", limit: 600, windowMs: 60_000 });
+// After CORS so a 429 still reaches the browser. In production the VPS sits
+// behind the provider's NAT: every visitor arrives from the same address
+// (10.10.0.1), so an IP is the whole company. Signed-in calls are therefore
+// counted per token (generous: the dashboards poll every 5-15 s), and only
+// calls without one per IP. The scheduler and host workers are not limited.
+const INTERNAL_API_TOKEN = secretEnv("INTERNAL_API_TOKEN", "dev-internal-token");
+const apiLimit = rateLimit({
+  name: "api",
+  limit: 600,
+  windowMs: 60_000,
+  key: (c) => {
+    const internal = c.req.header("x-internal-token");
+    if (internal && safeEqual(internal, INTERNAL_API_TOKEN)) return null;
+    const token = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    return token ? `token:${Bun.hash(token).toString(36)}` : clientIp(c);
+  },
+});
 app.use("*", (c, next) => (c.req.path === "/health" || c.req.path === "/ready" ? next() : apiLimit(c, next)));
-const signInLimit = rateLimit({ name: "sign-in", limit: 20, windowMs: 60_000 });
+// Sign-in codes cannot be guessed (192 bits); this only stops floods. Shared by everyone behind the NAT.
+const signInLimit = rateLimit({ name: "sign-in", limit: 60, windowMs: 60_000 });
 for (const path of ["/auth/google", "/auth/google/callback", "/auth/link/redeem", "/users/invites/info/*"]) {
   app.use(path, signInLimit);
 }
