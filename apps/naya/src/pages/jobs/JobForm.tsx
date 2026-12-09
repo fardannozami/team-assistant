@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react'
 import { apiPost } from '../../access.ts'
 import { GOALS, SECTIONS, type JobFields, type Section } from './job-model.ts'
+import { extractPageText } from './page-text.ts'
 
 // The job post to analyze: a link, the page's text, a screenshot per part of the page, and any field
 // typed by hand. All optional, but at least one; Claude Code reads the rest. The draft (not the
@@ -112,6 +113,20 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
     void addImage(activeSection, file)
   }
 
+  // Fills the form from the pasted page; what it reads replaces what is there, the rest is kept.
+  const extract = () => {
+    const page = extractPageText(draft.pageText)
+    const count = Object.keys(page.fields).length
+    if (!count) return setMessage({ ok: false, text: 'Tidak ada field yang dikenali dari teks halaman. Pastikan seluruh halaman tersalin (Ctrl+A).' })
+    setDraft((current) => ({
+      ...current,
+      ...(page.platform ? { platform: page.platform } : {}),
+      jobUrl: current.jobUrl.trim() || page.jobUrl || current.jobUrl,
+      fields: { ...current.fields, ...page.fields },
+    }))
+    setMessage({ ok: true, text: `${count} field terisi dari teks halaman. Tinjau di “Isi manual” sebelum mengirim.` })
+  }
+
   const hasInput = Boolean(draft.jobUrl.trim() || draft.pageText.trim() || draft.fields.title?.trim() || draft.fields.desc?.trim() || Object.keys(images).length)
 
   const submit = async (event: FormEvent) => {
@@ -162,6 +177,7 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
       <details className="job-details" open={Boolean(draft.pageText)}>
         <summary>Atau tempel teks halaman</summary>
         <textarea aria-label="Teks halaman lowongan" maxLength={30000} value={draft.pageText} onChange={(event) => set('pageText', event.target.value)} placeholder="Pilih semua teks di halaman lowongan (Ctrl+A), salin, lalu tempel di sini."/>
+        <button type="button" className="secondary-button job-extract" onClick={extract} disabled={draft.pageText.trim().length < 50}>Ekstrak teks halaman</button>
       </details>
 
       <span className="field-label">Screenshot (opsional, satu crop per bagian)</span>

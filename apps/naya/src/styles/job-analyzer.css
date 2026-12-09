@@ -13,6 +13,7 @@
 .job-details { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
 .job-details summary { color: var(--text-muted); cursor: pointer; font: 12px ui-monospace, monospace; letter-spacing: .04em; }
 .job-details[open] summary { margin-bottom: 10px; }
+.job-extract { margin-top: 8px; width: 100%; }
 .job-dropzones { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .job-dropzone { align-content: start; border: 1px dashed var(--border-strong); border-radius: 6px; cursor: pointer; display: grid; gap: 4px; justify-items: start; min-height: 120px; padding: 10px; }
 .job-dropzone:focus-visible, .job-dropzone.active { border-color: var(--accent); outline: none; }
