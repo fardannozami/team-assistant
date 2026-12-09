@@ -15,7 +15,7 @@ import { isTransient } from "./resilient.js";
 import { runPendingConfirmation, type ToolContextInput } from "./pending.js";
 import { logger, logUsage, persistExchange } from "./persistence.js";
 import { AI_TOOLS, NAYA_TOOL_NAMES } from "./tools.js";
-import { webToolAvailable } from "./tools/web.js";
+import { mayUseWeb, WEB_TOOL_NAMES, webToolAvailable } from "./tools/web.js";
 import { appUrl } from "../auth/login-links.js";
 import { HttpError } from "../../lib/http-error.js";
 import { dataUrl, loadImages } from "../../lib/media.js";
@@ -48,13 +48,15 @@ function storedBody(body: string, imageCount: number): string {
 
 /**
  * The tools this person gets: staff all of them, other members their own standup, and whoever may
- * instruct Naya (a PM too) its Kanban. Naya's tools only where Naya runs.
+ * instruct Naya (a PM too) its Kanban and the web (search, reading a page). Naya's tools only where
+ * Naya runs.
  */
-function toolsFor(staff: boolean, instructsNaya: boolean): ToolSpec[] {
+function toolsFor(staff: boolean, instructsNaya: boolean, roleName: string | null): ToolSpec[] {
   const naya = appUrl("naya") !== null;
   return AI_TOOLS.filter(({ function: { name } }) => {
     if (NAYA_TOOL_NAMES.has(name)) return naya && (staff || (instructsNaya && name === "send_naya_task"));
     if (!webToolAvailable(name)) return false;
+    if (WEB_TOOL_NAMES.has(name)) return mayUseWeb(roleName);
     return staff || EMPLOYEE_TOOL_NAMES.has(name);
   });
 }
@@ -90,7 +92,7 @@ export async function handleAiMessage(
   if (!staff && !instructsNaya && !policy.allowEmployees) return null;
 
   const channel = args.channel ?? "whatsapp";
-  const tools = toolsFor(staff, instructsNaya);
+  const tools = toolsFor(staff, instructsNaya, args.roleName);
   const state: LoopState = { modelCalled: false, model: config.model, usage: null };
   let usageLogged = false;
 

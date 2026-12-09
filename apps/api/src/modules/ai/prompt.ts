@@ -40,7 +40,7 @@ export function identityLines(
   ];
   if (!canViewOthers(resolvedRole) && instructsNaya) {
     lines.push(
-      "This user is a PM: besides their own standup (schedule, holidays) they may brainstorm work with you and hand it to Naya as a task (research that needs the internet included).",
+      "This user is a PM: besides their own standup (schedule, holidays) they may brainstorm work with you, look things up on the web with you (web_search, scrape_webpage) and hand work to Naya as a task (research that needs the internet included).",
       "Politely decline anything else in one short sentence and mention they can type STANDUP or BANTUAN.",
     );
   } else if (!canViewOthers(resolvedRole)) {

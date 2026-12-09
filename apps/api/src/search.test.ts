@@ -52,3 +52,14 @@ describe("searchWeb", () => {
     await expect(searchWeb("x")).rejects.toThrow("HTTP 500");
   });
 });
+
+describe("who may use the web tools", () => {
+  test("Owner, Admin and PM; not an employee", async () => {
+    const { mayUseWeb } = await import("./modules/ai/tools/web.js");
+    expect(mayUseWeb("Owner")).toBe(true);
+    expect(mayUseWeb("Admin")).toBe(true);
+    expect(mayUseWeb("PM")).toBe(true);
+    expect(mayUseWeb("Employee")).toBe(false);
+    expect(mayUseWeb(null)).toBe(false);
+  });
+});
