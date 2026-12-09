@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./naya-roster": "./src/naya-roster.ts"
+    "./naya-roster": "./src/naya-roster.ts",
+    "./naya-images": "./src/naya-images.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

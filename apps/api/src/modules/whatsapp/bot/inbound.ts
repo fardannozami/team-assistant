@@ -5,6 +5,7 @@ import { handleCheckinMessage } from "../../checkins/engine.js";
 import { handleAdminMessage } from "../admin.js";
 import { isJobKeyword, isNayaKeyword, jobLoginReply, nayaLoginReply } from "../../naya/login.js";
 import { discussionMessageReply, diskusiReply, isDiskusiKeyword, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
+import { inboundImage } from "./media.js";
 import { replyText } from "./send.js";
 import { withAuditContext } from "../../../lib/audit-context.js";
 import { logger, markProcessed, type BotState, type Socket } from "./state.js";
@@ -34,25 +35,29 @@ async function employeeReply(
   body: string,
   employee: Employee,
   roleName: string | null,
+  images: string[] = [],
 ): Promise<string | null> {
   // Imported lazily to avoid circular dependencies.
   const { handleAiMessage, isPendingConfirmationReply } = await import("../../ai/service.js");
 
   // A YES/NO to an AI action goes to the AI first, before an open
   // check-in or standup can take it as an answer.
-  if (isPendingConfirmationReply(workspaceId, phone, body)) {
+  if (!images.length && isPendingConfirmationReply(workspaceId, phone, body)) {
     const aiReply = await handleAiMessage({ workspaceId, phone, body, employee, roleName });
     if (aiReply) return aiReply;
   }
 
-  const checkinReply = await handleCheckinMessage({ employee, body });
-  if (checkinReply) return checkinReply;
+  // A photo's caption can still answer an open check-in or standup; a bare photo cannot.
+  if (body.trim()) {
+    const checkinReply = await handleCheckinMessage({ employee, body });
+    if (checkinReply) return checkinReply;
 
-  const standupReply = await handleStandupMessage({ employee, body });
-  if (standupReply) return standupReply;
+    const standupReply = await handleStandupMessage({ employee, body });
+    if (standupReply) return standupReply;
+  }
 
   // M7: AI agent is the last fallback for registered employees.
-  const aiReply = await handleAiMessage({ workspaceId, phone, body, employee, roleName });
+  const aiReply = await handleAiMessage({ workspaceId, phone, body, employee, roleName, images });
   if (aiReply) return aiReply;
 
   logger.info(
@@ -60,7 +65,8 @@ async function employeeReply(
     "Employee message had no open standup session and no AI reply",
   );
   // Without AI nothing else understands free text; point to the keywords.
-  // Stickers, images and reactions have no text: stay quiet for those.
+  // Stickers and reactions have no text: stay quiet for those.
+  if (images.length) return "Gambar diterima, tapi asisten AI belum aktif untuk Anda, jadi Naya belum bisa membacanya.";
   return body.trim() ? "Pesan belum dikenali. Ketik BANTUAN untuk melihat perintah standup." : null;
 }
 
@@ -76,7 +82,7 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
 
   const from = msg.key.remoteJid ?? "";
   const phone = await senderPhone(workspaceId, socket, msg, from);
-  const body =
+  let body =
     msg.message.conversation ||
     msg.message.extendedTextMessage?.text ||
     "";
@@ -87,6 +93,15 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
     const employee = found?.isActive ? found : null;
     const roleName = employee ? await getRoleName(employee.roleId) : null;
 
+    // A photo for Naya: its caption is the message. Only employees' photos are downloaded.
+    const image = employee ? await inboundImage(workspaceId, socket, msg) : null;
+    if (image?.error) {
+      await replyText(workspaceId, from, image.error);
+      return;
+    }
+    if (image) body = image.caption;
+    const images = image?.imageId ? [image.imageId] : [];
+
     if (!found) {
       logger.warn({ workspaceId, phone }, "Incoming message from unknown number");
     } else if (!employee) {
@@ -96,12 +111,13 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
     const reply = await withAuditContext({ source: "whatsapp", employeeId: employee?.id }, async () =>
       (employee && isNayaKeyword(body) ? await nayaLoginReply(employee) : null) ??
       (employee && isJobKeyword(body) ? await jobLoginReply(employee) : null) ??
-      (employee && isTugasKeyword(body) ? await tugasReply(employee, body) : null) ??
-      (employee && isDiskusiKeyword(body) ? await diskusiReply(employee, body) : null) ??
+      (employee && isTugasKeyword(body) ? await tugasReply(employee, body, images) : null) ??
+      (employee && isDiskusiKeyword(body) ? await diskusiReply(employee, body, images) : null) ??
       // An open TUGAS discussion takes the message ("" = Naya answers in a moment).
-      (employee && body.trim() ? await discussionMessageReply(employee, body) : null) ??
-      (await handleAdminMessage({ workspaceId, phone, body, employee, roleName })) ??
-      (employee ? await employeeReply(workspaceId, phone, body, employee, roleName) : null),
+      (employee && (body.trim() || images.length) ? await discussionMessageReply(employee, body, images) : null) ??
+      // Admin commands are text; a photo goes on to the assistant.
+      (images.length ? null : await handleAdminMessage({ workspaceId, phone, body, employee, roleName })) ??
+      (employee ? await employeeReply(workspaceId, phone, body, employee, roleName, images) : null),
     );
     if (reply) {
       await replyText(workspaceId, from, reply);

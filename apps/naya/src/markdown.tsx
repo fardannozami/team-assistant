@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { imageIdsIn, withoutImageMarkers } from '@repo/shared/naya-images'
 import { splitEmail } from './email.ts'
+import { MediaGallery } from './image-attach.tsx'
 
 // Agents write their results and comments in Markdown. Rendered here as a document, never as
 // HTML: raw HTML in the text stays text, and unsafe link targets are dropped by react-markdown.
 // Code blocks get a copy button; an ```email block (claude-worker's follow-up template) shows as
 // an email with its subject and body to copy separately, ready to paste into the PM's own mail.
 // A ```naya-deck block (a deck as JSON, for the .pptx download) shows as its list of slides.
+// "[gambar:<id>]" markers (photos attached to an instruction or feedback) show as thumbnails.
 
 type HastNode = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: HastNode[] }
 
@@ -72,5 +75,9 @@ const components: Components = {
 }
 
 export function Markdown({ text, className = '' }: { text: string; className?: string }) {
-  return <div className={`md ${className}`.trim()}><ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{text}</ReactMarkdown></div>
+  const images = imageIdsIn(text)
+  return <div className={`md ${className}`.trim()}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{images.length ? withoutImageMarkers(text) : text}</ReactMarkdown>
+    <MediaGallery ids={images}/>
+  </div>
 }

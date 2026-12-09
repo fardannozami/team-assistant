@@ -38,6 +38,7 @@ import { jobsApi } from "./jobs.js";
 import { brandsApi, findBrand } from "./brands.js";
 import { createInstruction } from "./instruct.js";
 import { discussionsApi } from "./discussions.js";
+import { mediaApi } from "./media.js";
 import { CONTENT_TYPES, deliverableMarkdown, EXPORT_FORMATS, fileName, markdownTables, spreadsheet, wordDocument, wordHtml, type ExportFormat } from "./export.js";
 import { deckOf, presentation, themeOf, withoutDeck } from "./deck.js";
 
@@ -374,6 +375,10 @@ nayaApi.route("/brands", brandsApi);
 /* ---------- TUGAS discussions over WhatsApp (answered by claude-worker/discuss.py) ---------- */
 
 nayaApi.route("/discussions", discussionsApi);
+
+/* ---------- Images attached to instructions and feedback (read by claude-worker) ---------- */
+
+nayaApi.route("/media", mediaApi);
 
 /* ---------- Chat with an agent (SSE) ---------- */
 

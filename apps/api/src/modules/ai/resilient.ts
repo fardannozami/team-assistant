@@ -1,4 +1,4 @@
-import { AiProviderError, chatWithTools, type AiConfig, type ChatMessage, type ChatResult, type ToolSpec } from "./client.js";
+import { AiProviderError, chatWithTools, isImageRejected, type AiConfig, type ChatMessage, type ChatResult, type ToolSpec } from "./client.js";
 import { chatWithClaude, claudeFallbackAvailable } from "./claude-fallback.js";
 import { logger } from "./persistence.js";
 
@@ -51,6 +51,11 @@ export async function chatResilient(config: AiConfig, messages: ChatMessage[], t
       providerDownUntil.delete(workspaceId);
       return result;
     } catch (error) {
+      // A text-only model refusing photos: Claude reads them, and the provider is not down.
+      if (fallback && isImageRejected(error, messages)) {
+        logger.warn({ err: error, workspaceId }, "AI provider cannot read images; Claude Code answers instead");
+        return { model: CLAUDE_FALLBACK_MODEL, message: await chatWithClaude(workspaceId, messages, tools), usage: null };
+      }
       if (!fallback) throw error;
       logger.warn({ err: error, workspaceId }, "AI provider failed; Claude Code answers instead");
       providerDownUntil.set(workspaceId, Date.now() + PROVIDER_DOWN_MS);

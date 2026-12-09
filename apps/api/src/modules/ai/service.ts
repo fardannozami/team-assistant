@@ -1,5 +1,5 @@
 import { memberRole, nayaCan } from "@repo/shared";
-import { AiProviderError, type ChatMessage, type ToolSpec } from "./client.js";
+import { AiProviderError, type ChatMessage, type ContentPart, type ToolSpec } from "./client.js";
 import { resolveAiConfig } from "./settings.js";
 import {
   countAiUsageToday,
@@ -18,6 +18,7 @@ import { AI_TOOLS, NAYA_TOOL_NAMES } from "./tools.js";
 import { webToolAvailable } from "./tools/web.js";
 import { appUrl } from "../auth/login-links.js";
 import { HttpError } from "../../lib/http-error.js";
+import { dataUrl, loadImages } from "../../lib/media.js";
 
 export { isPendingConfirmationReply, type ToolContextInput } from "./pending.js";
 
@@ -26,7 +27,24 @@ export type AiMessageArgs = ToolContextInput & {
   body: string;
   isAdmin?: boolean;
   channel?: string;
+  /** Photos sent with the message: ids in the media store (lib/media.ts). */
+  images?: string[];
 };
+
+/** The user's turn: plain text, or text and photos for a vision model. */
+async function userContent(body: string, imageIds: string[]): Promise<string | ContentPart[]> {
+  const images = await loadImages(imageIds);
+  if (!images.length) return body;
+  return [
+    { type: "text", text: body || "(Pengguna mengirim gambar tanpa keterangan.)" },
+    ...images.map((image): ContentPart => ({ type: "image_url", image_url: { url: dataUrl(image) } })),
+  ];
+}
+
+/** What the history keeps of a message with photos: the text, and that there were photos. */
+function storedBody(body: string, imageCount: number): string {
+  return imageCount ? `${body}${body ? " " : ""}[mengirim ${imageCount} gambar]` : body;
+}
 
 /**
  * The tools this person gets: staff all of them, other members their own standup, and whoever may
@@ -53,7 +71,8 @@ export async function handleAiMessage(
   const args: AiMessageArgs = { ...input, roleName: memberRole(input.roleName, input.employee?.lead) };
   if (process.env.AI_ENABLED === "false") return null;
   const body = (args.body ?? "").trim();
-  if (!body) return null;
+  const imageIds = args.images ?? [];
+  if (!body && !imageIds.length) return null;
 
   const phone = args.phone ?? args.employee?.phone;
   if (!phone || !args.employee?.id || !args.workspaceId) return null;
@@ -76,7 +95,8 @@ export async function handleAiMessage(
   let usageLogged = false;
 
   try {
-    const confirmationReply = await runPendingConfirmation(
+    // A photo is never a YES/NO to a pending action.
+    const confirmationReply = imageIds.length ? null : await runPendingConfirmation(
       phone,
       body,
       args,
@@ -114,7 +134,7 @@ export async function handleAiMessage(
     const messages: ChatMessage[] = [
       { role: "system", content: system },
       ...history,
-      { role: "user", content: body },
+      { role: "user", content: await userContent(body, imageIds) },
     ];
 
     const finalText =
@@ -130,7 +150,7 @@ export async function handleAiMessage(
         args.workspaceId,
         args.employee.id,
         channel,
-        body,
+        storedBody(body, imageIds.length),
         finalText,
       );
     } catch (error) {
@@ -140,6 +160,11 @@ export async function handleAiMessage(
   } catch (error) {
     // Failed calls still count toward the daily limits, once.
     if (state.modelCalled && !usageLogged) await logUsage(args.workspaceId, args.employee.id, state.model, null);
+    // A text-only model refuses the photos with a 400 that is not about the key.
+    if (imageIds.length && error instanceof AiProviderError && error.status === 400 && !error.isKeyRejected) {
+      logger.warn({ err: error }, "AI provider cannot read images");
+      return "Model AI workspace ini belum bisa membaca gambar. Admin dapat memilih model yang mendukung gambar (mis. Gemini) di Pengaturan → AI.";
+    }
     if (error instanceof HttpError) {
       if (error.status === 400) return null;
       logger.warn({ err: error }, "AI request rejected");

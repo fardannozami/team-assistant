@@ -1,4 +1,4 @@
-import { nayaCan } from "@repo/shared";
+import { nayaCan, withImageMarkers } from "@repo/shared";
 import { createDbClient, nayaBrands, roles, users } from "@repo/database";
 import { asc, eq } from "drizzle-orm";
 import { appUrl, createLoginLink, HANDOVER_LINK_TTL_MS } from "../auth/login-links.js";
@@ -102,7 +102,7 @@ export const brandsOf = (workspaceId: string): Promise<BrandList> =>
  * The reply to "TUGAS ...", or null when Naya is not set up here. Starts a discussion with Naya,
  * or with LANGSUNG makes the card now and answers with a sign-in link to it.
  */
-export async function tugasReply(employee: EmployeeRef, text: string): Promise<string | null> {
+export async function tugasReply(employee: EmployeeRef, text: string, images: string[] = []): Promise<string | null> {
   if (!appUrl("naya")) return null;
   const who = await instructorFor(employee);
   if (typeof who === "string") return who;
@@ -112,19 +112,21 @@ export async function tugasReply(employee: EmployeeRef, text: string): Promise<s
   if (!message) return [...HELP, ...(names ? ["", `Brand: ${names}`] : [])].join("\n");
 
   const direct = DIRECT.test(text.replace(KEYWORD, ""));
-  if (!direct) return startDiscussion(employee, who, text.replace(KEYWORD, ""), brands);
+  if (!direct) return startDiscussion(employee, who, text.replace(KEYWORD, ""), brands, images);
 
   const picked = pickBrand(brands, message.brand);
   if (picked.error) return picked.error;
   const brandId = picked.brandId === undefined ? brands.find((item) => item.isDefault)?.id : (picked.brandId ?? undefined);
   const brand = brands.find((item) => item.id === brandId);
   if ((message.body?.length ?? 0) > 3500) return "Detail terlalu panjang untuk WhatsApp (maksimal 3500 karakter). Pakai dashboard Naya untuk instruksi sepanjang itu.";
+  // Photos sent with the TUGAS go on the card for the agents to see.
+  const body = withImageMarkers(message.body ?? "", images) || undefined;
 
   let card: { id: string; board: string };
   try {
     card = await createInstruction(
       employee.workspaceId,
-      { title: message.title, body: message.body, pic: "auto", brandId },
+      { title: message.title, body, pic: "auto", brandId },
       { id: who.userId, name: who.name, role: who.role },
       "whatsapp",
     );
@@ -150,16 +152,16 @@ export async function tugasReply(employee: EmployeeRef, text: string): Promise<s
  * The reply to "DISKUSI ...": a chat with Naya, open to every member whose account is active. Null
  * when Naya is not set up here.
  */
-export async function diskusiReply(employee: EmployeeRef, text: string): Promise<string | null> {
+export async function diskusiReply(employee: EmployeeRef, text: string, images: string[] = []): Promise<string | null> {
   if (!appUrl("naya")) return null;
   // The host daemon answers the operator workspace only.
   if (!isOperatorWorkspace(employee.workspaceId)) return "Diskusi dengan Naya belum aktif di workspace ini.";
   const who = await nayaAccountOf(employee);
   if (typeof who === "string") return who;
-  return startChat(employee, who, text.replace(CHAT_KEYWORD, ""), await brandsOf(employee.workspaceId));
+  return startChat(employee, who, text.replace(CHAT_KEYWORD, ""), await brandsOf(employee.workspaceId), images);
 }
 
 /** A message for an open discussion (or LANJUT); null when there is none or it is a known command, "" when Naya answers later. */
-export function discussionMessageReply(employee: EmployeeRef, body: string): Promise<string | null> {
-  return discussionReply(employee, body, () => brandsOf(employee.workspaceId));
+export function discussionMessageReply(employee: EmployeeRef, body: string, images: string[] = []): Promise<string | null> {
+  return discussionReply(employee, body, () => brandsOf(employee.workspaceId), images);
 }

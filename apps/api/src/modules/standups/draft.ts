@@ -7,7 +7,7 @@
 import pino from "pino";
 import { standupAnswers, standups } from "@repo/database";
 import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
-import { chatWithTools, type AiConfig } from "../ai/client.js";
+import { chatWithTools, contentText, type AiConfig } from "../ai/client.js";
 import { resolveAiConfig } from "../ai/settings.js";
 import { NIGHT_SHIFT_OFFSET_HOURS } from "@repo/shared";
 import { notableItems, previousCalendarWorkday, previousWorkday, standupWindow, startOfDay, type StandupActivity } from "../github/digest.js";
@@ -87,7 +87,7 @@ export async function draftYesterday(
         timer = setTimeout(() => reject(new Error("AI draft timed out")), DRAFT_TIMEOUT_MS);
       }),
     ]);
-    const text = result.message.content?.replace(/\s+\n/g, "\n").trim();
+    const text = contentText(result.message.content).replace(/\s+\n/g, "\n").trim();
     return text ? text.slice(0, MAX_DRAFT_CHARS) : null;
   } catch (error) {
     logger.warn({ err: error }, "Standup draft from GitHub failed");

@@ -34,12 +34,36 @@ export type ToolCall = {
   function: { name: string; arguments: string };
 };
 
+/** A user message with photos is a list of parts (OpenAI's vision format); everything else is a string. */
+export type ContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 export type ChatMessage = {
   role: ChatRole;
-  content: string | null;
+  content: string | ContentPart[] | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 };
+
+/** A message's text, its photos left out. */
+export function contentText(content: ChatMessage["content"]): string {
+  if (typeof content === "string") return content;
+  return (content ?? []).map((part) => (part.type === "text" ? part.text : "")).join("\n").trim();
+}
+
+/** The data URLs of a message's photos. */
+export function contentImages(content: ChatMessage["content"]): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part) => (part.type === "image_url" ? [part.image_url.url] : []));
+}
+
+export const hasImages = (messages: ChatMessage[]) => messages.some((message) => contentImages(message.content).length > 0);
+
+/** The provider cannot take the photos (a text-only model): a 400 that is not about the key. */
+export function isImageRejected(error: unknown, messages: ChatMessage[]): boolean {
+  return error instanceof AiProviderError && error.status === 400 && !error.isKeyRejected && hasImages(messages);
+}
 
 export type ToolSpec = {
   type: "function";

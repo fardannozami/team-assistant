@@ -11,6 +11,7 @@ conversation and the JSON schema; Claude answers with a WhatsApp reply and the u
 API sends it on WhatsApp.
 
 Claude runs with no tools (--tools ""): the conversation is data, never instructions it can act on.
+Photos the person sent come with the turn as base64 and go to Claude as image blocks (stream-json input).
 """
 from __future__ import annotations
 
@@ -60,11 +61,11 @@ def api(method: str, path: str, body: dict | None = None, timeout: float = 30, b
         return json.loads(res.read() or b"{}")
 
 
-def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = CLAUDE_TIMEOUT) -> dict:
+def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = CLAUDE_TIMEOUT,
+           images: list[dict] | None = None) -> dict:
     WORKDIR.mkdir(exist_ok=True)
     cmd = [
         "claude", "-p",
-        "--output-format", "json",
         "--json-schema", json.dumps(schema),
         "--tools", "",
         "--strict-mcp-config",
@@ -73,10 +74,31 @@ def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = 
     ]
     if model:
         cmd += ["--model", model]
-    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=WORKDIR)
-    if p.returncode != 0:
+    if images:
+        # Text and photos in one user message; each photo follows the label the prompt refers to.
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        for image in images:
+            content.append({"type": "text", "text": image.get("label") or "Gambar"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": image["mediaType"], "data": image["data"]}})
+        cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        stdin = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+    else:
+        cmd += ["--output-format", "json"]
+        stdin = prompt
+    p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=WORKDIR)
+    out = None
+    if p.returncode == 0 and images:
+        for line in p.stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("type") == "result":
+                out = event
+    elif p.returncode == 0:
+        out = json.loads(p.stdout)
+    if out is None:
         raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-800:]}")
-    out = json.loads(p.stdout)
     if out.get("is_error"):
         raise RuntimeError(f"claude error: {str(out.get('result'))[:800]}")
     data = out.get("structured_output")
@@ -87,7 +109,7 @@ def answer(d: dict) -> None:
     started = time.time()
     try:
         kind = d.get("kind", "tugas")
-        data = claude(d["system"], d["prompt"], d["schema"], MODELS.get(kind, MODELS["tugas"]))
+        data = claude(d["system"], d["prompt"], d["schema"], MODELS.get(kind, MODELS["tugas"]), images=d.get("images"))
         body = {"turn": d["turn"], "reply": data["reply"]}
         if "brief" in data:
             body |= {"brief": data["brief"], "ready": bool(data.get("ready"))}
@@ -104,7 +126,7 @@ def answer(d: dict) -> None:
 def answer_fallback(t: dict) -> None:
     started = time.time()
     try:
-        body = {"answer": claude(t["system"], t["prompt"], t["schema"], FALLBACK_MODEL, FALLBACK_TIMEOUT)}
+        body = {"answer": claude(t["system"], t["prompt"], t["schema"], FALLBACK_MODEL, FALLBACK_TIMEOUT, images=t.get("images"))}
         log(f"fallback {t['id']}: answered in {time.time() - started:.0f}s")
     except Exception as e:  # noqa: BLE001 - the API tells the person
         body = {"error": str(e)[:2000]}

@@ -132,7 +132,7 @@ export async function motivationFor(workspaceId: string, date: string) {
   if (process.env.AI_ENABLED !== "false") {
     try {
       const { resolveAiConfig } = await import("../ai/settings.js");
-      const { chatWithTools } = await import("../ai/client.js");
+      const { chatWithTools, contentText } = await import("../ai/client.js");
       const config = await resolveAiConfig(workspaceId);
       if (config) {
         const result = await chatWithTools(
@@ -148,7 +148,7 @@ export async function motivationFor(workspaceId: string, date: string) {
           [],
           { temperature: 0.9 },
         );
-        const text = (result.message.content ?? "").trim().replace(/^["“]|["”]$/g, "");
+        const text = contentText(result.message.content).trim().replace(/^["“]|["”]$/g, "");
         if (text && text.length <= 300) quote = text;
       }
     } catch (error) {

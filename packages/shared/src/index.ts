@@ -7,6 +7,7 @@ export * from "./fees.js";
 export * from "./naya-roster.js";
 export * from "./naya-jobs.js";
 export * from "./naya-brands.js";
+export * from "./naya-images.js";
 
 export const DEFAULT_TIMEZONE = "Asia/Jakarta";
 export const CORE_STANDUP_ELEMENTS = [

@@ -1,6 +1,6 @@
 import { createDbClient, nayaCards, nayaChecklistItems, nayaLearnedRules } from "@repo/database";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
-import { NAYA_POOLS, nayaNextStep, type ChecklistStatus, type NayaGroup, type NayaNext, type NayaPool } from "@repo/shared";
+import { NAYA_POOLS, nayaNextStep, withoutImageMarkers, type ChecklistStatus, type NayaGroup, type NayaNext, type NayaPool } from "@repo/shared";
 import type { GithubRepoChoice } from "@repo/shared";
 import { HttpError } from "../../lib/http-error.js";
 import { repoUrl, resolveRepo } from "../github/repos.js";
@@ -279,7 +279,11 @@ export async function decideItem(
     if (outcome !== "approve") {
       // Feedback and rejections become candidate rules for the agent; a person activates them.
       await tx.insert(nayaLearnedRules).values(
-        sendBack.filter((row) => row.note).map((row) => ({ workspaceId, agent: task.assignee ?? null, ruleText: row.note!, sourceItemId: row.id, createdBy: actor.id })),
+        // A rule is text: the photos that came with the note were for this card only.
+        sendBack
+          .map((row) => ({ row, rule: withoutImageMarkers(row.note ?? "") }))
+          .filter(({ rule }) => rule)
+          .map(({ row, rule }) => ({ workspaceId, agent: task.assignee ?? null, ruleText: rule, sourceItemId: row.id, createdBy: actor.id })),
       );
       // The agent redoes these; they come back to their PIC as the next version.
       for (const row of sendBack) {

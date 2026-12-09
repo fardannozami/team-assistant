@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react'
+import { withImageMarkers } from '@repo/shared/naya-images'
 import { apiPost, useMe } from '../../access.ts'
+import { ImageAttachField } from '../../image-attach.tsx'
+import { useImageAttachments } from '../../image-attachments.ts'
 import type { Task } from '../../types.ts'
 import type { BlockedBy } from './task-labels.ts'
 
@@ -20,6 +23,10 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
   const [answer, setAnswer] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  // Photos for the agent with a rejection or an answer, and for the team with a comment.
+  const noteImages = useImageAttachments()
+  const answerImages = useImageAttachments()
+  const commentImages = useImageAttachments()
   if (!task.id || !me) return null
   const boardBody = task.board ? { board: task.board } : {}
   const send = async (path: string, body: Record<string, unknown>, done: string) => {
@@ -36,19 +43,20 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
     event.preventDefault()
     if (!mode) return
     if (REVIEW[mode].required && !note.trim()) { setMessage({ ok: false, text: 'Catatan wajib diisi.' }); return }
-    if (await send(mode, { note }, REVIEW[mode].done)) { setMode(undefined); setNote('') }
+    if (await send(mode, { note: withImageMarkers(note, noteImages.ids) }, REVIEW[mode].done)) { setMode(undefined); setNote(''); noteImages.clear() }
   }
   const submitComment = async (event: FormEvent) => {
     event.preventDefault()
     if (!comment.trim()) return
-    if (await send('team-comments', { note: comment }, 'Komentar terkirim ke tim.')) setComment('')
+    if (await send('team-comments', { note: withImageMarkers(comment, commentImages.ids) }, 'Komentar terkirim ke tim.')) { setComment(''); commentImages.clear() }
   }
   const canReview = me.can.review && !['done', 'archived', 'blocked'].includes(status)
   const canRetry = me.can.review && status === 'blocked'
   // The answer (optional) reaches the agent with the retry, as a note on the card it reads.
   const resume = async (event: FormEvent) => {
     event.preventDefault()
-    if (await send('retry', answer.trim() ? { note: answer.trim() } : {}, 'Tugas dikembalikan ke antrean. Agent akan mengerjakannya lagi.')) setAnswer('')
+    const reply = withImageMarkers(answer.trim(), answerImages.ids)
+    if (await send('retry', reply ? { note: reply } : {}, 'Tugas dikembalikan ke antrean. Agent akan mengerjakannya lagi.')) { setAnswer(''); answerImages.clear() }
   }
   const modes = Object.keys(REVIEW) as ReviewMode[]
   return <section className="task-section" aria-label="Tindakan">
@@ -58,19 +66,22 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
       : 'Tertahan: agent gagal (lihat Kenapa tertahan) atau menunggu masukan. Jawab yang diminta agent atau perbaiki penyebabnya, lalu "Jawab & lanjutkan".'}</p>}
     {canRetry && <form className="review-form" onSubmit={resume}>
       <label className="field-label" htmlFor="task-answer">Jawaban untuk agent (opsional)</label>
-      <textarea id="task-answer" value={answer} onChange={(event) => setAnswer(event.target.value)} maxLength={4000} placeholder="mis. Target audiens: pemilik UMKM retail di Jawa Timur"/>
-      <div className="review-actions"><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Mengirim…' : answer.trim() ? '↻ Jawab & lanjutkan' : '↻ Lanjutkan tanpa jawaban'}</button></div>
+      <textarea id="task-answer" value={answer} onChange={(event) => setAnswer(event.target.value)} onPaste={answerImages.onPaste} maxLength={3600} placeholder="mis. Target audiens: pemilik UMKM retail di Jawa Timur"/>
+      <ImageAttachField attachments={answerImages} disabled={busy}/>
+      <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || answerImages.busy}>{busy ? 'Mengirim…' : answer.trim() || answerImages.ids.length ? '↻ Jawab & lanjutkan' : '↻ Lanjutkan tanpa jawaban'}</button></div>
     </form>}
     {canReview && <div className="review-actions">{modes.map((item) => <button type="button" key={item} className="secondary-button bad" aria-pressed={mode === item} disabled={busy} onClick={() => { setMode(mode === item ? undefined : item); setMessage(undefined) }}>{REVIEW[item].label}</button>)}</div>}
     {mode && <form className="review-form" onSubmit={submitReview}>
       <label className="field-label" htmlFor="review-note">{REVIEW[mode].field}</label>
-      <textarea id="review-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} required={REVIEW[mode].required} autoFocus/>
-      <div className="review-actions"><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Mengirim…' : REVIEW[mode].submit}</button><button type="button" className="secondary-button" onClick={() => setMode(undefined)}>Batal</button></div>
+      <textarea id="review-note" value={note} onChange={(event) => setNote(event.target.value)} onPaste={noteImages.onPaste} maxLength={3600} required={REVIEW[mode].required} autoFocus/>
+      <ImageAttachField attachments={noteImages} disabled={busy}/>
+      <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || noteImages.busy}>{busy ? 'Mengirim…' : REVIEW[mode].submit}</button><button type="button" className="secondary-button" onClick={() => setMode(undefined)}>Batal</button></div>
     </form>}
     {me.can.comment && <form className="review-form" onSubmit={submitComment}>
       <label className="field-label" htmlFor="task-comment">Komentar untuk tim (agent tidak membacanya; untuk revisi pakai Feedback di checklist)</label>
-      <textarea id="task-comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={4000} placeholder="mis. @Rina tolong cek harga di slide 3 sebelum disetujui"/>
-      <div><button type="submit" className="secondary-button" disabled={busy || !comment.trim()}>Kirim komentar</button></div>
+      <textarea id="task-comment" value={comment} onChange={(event) => setComment(event.target.value)} onPaste={commentImages.onPaste} maxLength={3600} placeholder="mis. @Rina tolong cek harga di slide 3 sebelum disetujui"/>
+      <ImageAttachField attachments={commentImages} disabled={busy}/>
+      <div><button type="submit" className="secondary-button" disabled={busy || commentImages.busy || !comment.trim()}>Kirim komentar</button></div>
     </form>}
     {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
   </section>

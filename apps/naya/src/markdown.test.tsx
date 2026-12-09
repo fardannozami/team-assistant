@@ -19,6 +19,15 @@ describe('agent markdown', () => {
     expect(html).not.toContain('javascript:')
     expect(html).toContain('<a href="https://digdaya.co" target="_blank" rel="noopener noreferrer">ok</a>')
   })
+
+  it('shows attached photos as thumbnails, not as their markers', () => {
+    const id = '11111111-2222-3333-4444-555555555555.png'
+    const html = renderToStaticMarkup(<Markdown text={`Warna tombol salah.\n\nGambar terlampir: [gambar:${id}]`}/>)
+    expect(html).toContain('Warna tombol salah.')
+    expect(html).not.toContain('[gambar:')
+    expect(html).not.toContain('Gambar terlampir:')
+    expect(html).toContain('aria-label="Gambar terlampir"')
+  })
 })
 
 describe('follow-up email template', () => {
