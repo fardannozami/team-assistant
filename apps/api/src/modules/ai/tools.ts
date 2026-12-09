@@ -20,12 +20,13 @@ import {
 import { EMPLOYEE_SPECS } from "./tools/specs-employees.js";
 import { STANDUP_SPECS } from "./tools/specs-standups.js";
 import { WORKSPACE_SPECS } from "./tools/specs-workspace.js";
+import { WEB_SPECS, WEB_TOOLS } from "./tools/web.js";
 
 export type { PreparedAction, ToolContext, ToolResult } from "./tools/shared.js";
 export type { EmployeeLookup } from "./tools/lookup.js";
 export type { StandupCollector } from "../standups/engine.js";
 
-export const AI_TOOLS: ToolSpec[] = [...EMPLOYEE_SPECS, ...STANDUP_SPECS, ...WORKSPACE_SPECS, ...NAYA_SPECS];
+export const AI_TOOLS: ToolSpec[] = [...EMPLOYEE_SPECS, ...STANDUP_SPECS, ...WORKSPACE_SPECS, ...WEB_SPECS, ...NAYA_SPECS];
 export { NAYA_TOOL_NAMES };
 
 /** Tools that change data: they are prepared, confirmed with YES, then run. */
@@ -59,6 +60,7 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
   ...SCHEDULE_TOOLS,
   ...LIST_TOOLS,
   ...ADMIN_TOOLS,
+  ...WEB_TOOLS,
   ...NAYA_TOOLS,
 };
 
