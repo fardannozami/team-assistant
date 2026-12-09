@@ -37,8 +37,12 @@ Setiap bagian kartu dikerjakan oleh satu agent dari roster Naya (blueprint v3), 
 Claude bertindak sebagai Naya Core: ia memilih agent untuk tiap subtugas dan untuk penyusun hasil
 akhir, berdasarkan input dan output di kontraknya. Kode agent menjadi assignee task di Hermes.
 Saat mengerjakan task, kontrak agent itu (peran, input, output, siapa yang mereview, dan
-instruksinya) masuk ke system prompt. Agent bertanda `available: false` (butuh internet, GitHub,
-dan sebagainya) tidak pernah dipilih. Assignee yang tidak dikenal, misalnya profil Hermes lama,
+instruksinya) masuk ke system prompt. Agent bertanda `available: false` (butuh GitHub, penyedia
+data kontak, dan sebagainya) tidak pernah dipilih. Agent riset bertanda `web: true` (1A Market &
+Account Researcher, 4A Design Trend Scout, 4B Product Opportunity Researcher) dijalankan dengan
+tool bawaan Claude Code `WebSearch` dan `WebFetch` saja: tetap tanpa shell, file, atau kode, dan
+tanpa `INTERNAL_API_TOKEN` di environment-nya. Gambar yang dilampirkan di kartu, feedback, atau
+jawaban (`[gambar:<id>]`) diambil dari API dan ikut diberikan ke Claude. Assignee yang tidak dikenal, misalnya profil Hermes lama,
 dikerjakan oleh Generalis.
 
 Di server, salin roster ke sebelah skrip dengan nama `roster.json`. Tanpa file itu, semua task

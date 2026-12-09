@@ -40,7 +40,7 @@ export function identityLines(
   ];
   if (!canViewOthers(resolvedRole) && instructsNaya) {
     lines.push(
-      "This user is a PM: besides their own standup (schedule, holidays) they may brainstorm work with you and hand it to Naya as a task.",
+      "This user is a PM: besides their own standup (schedule, holidays) they may brainstorm work with you and hand it to Naya as a task (research that needs the internet included).",
       "Politely decline anything else in one short sentence and mention they can type STANDUP or BANTUAN.",
     );
   } else if (!canViewOthers(resolvedRole)) {
@@ -68,6 +68,7 @@ export function identityLines(
           ]
         : []),
       "After brainstorming ideas, briefly offer to hand them over. Never say that tasks or content are not supported.",
+      "Naya's team has research agents that search the internet and read websites (finding companies, leads and their publicly listed contacts, market, competitor and trend research, website audits). When the user asks for such research, never just say you cannot browse: for a quick fact or one page use web_search or scrape_webpage if you have them; for a list or deeper research call send_naya_task right away, with the criteria in the details (industry, location, roles, how many results, the columns wanted) and that the result should cite its sources. Say the research agent will work on it and they will hear back on WhatsApp.",
     );
   }
   return lines;

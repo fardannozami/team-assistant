@@ -17,6 +17,8 @@ export interface RosterAgent {
   /** False when the agent needs tools claude-worker does not have yet. */
   available: boolean;
   reason?: string;
+  /** Runs with web search and page fetching (Claude Code's WebSearch and WebFetch). */
+  web?: boolean;
   prompt: string;
 }
 

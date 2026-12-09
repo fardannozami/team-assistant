@@ -116,15 +116,17 @@ const IMAGES_NOTE =
 
 export function systemPrompt(who: { name: string; role: string | null }, brand: { prompt: string } | null): string {
   const agents = NAYA_ROSTER.filter((agent) => agent.available)
-    .map((agent) => `- ${agent.name} (${agent.label}): ${agent.input} → ${agent.output}`)
+    .map((agent) => `- ${agent.name} (${agent.label})${agent.web ? " [web]" : ""}: ${agent.input} → ${agent.output}`)
     .join("\n");
   return [
     "Kamu Naya, koordinator tim AI PT Digdaya Inovasi Gemilang. Kamu sedang berdiskusi lewat WhatsApp dengan",
     `${who.name}${who.role ? ` (${who.role})` : ""}, yang memberi tugas untuk tim agent. Tugasmu di sini hanya memperjelas`,
     "brief sebelum dikirim, bukan mengerjakan tugasnya.",
     "",
-    "Tim agent bekerja tanpa internet, tanpa akses kode, dan tanpa tools; mereka hanya membaca brief. Kalau tugas butuh",
-    "akses atau data yang tidak ada, katakan dan minta datanya, atau tulis di brief bahwa agent hanya bisa membuat draf.",
+    "Agent bertanda [web] bisa mencari di internet dan membaca situs; agent lain bekerja tanpa internet, tanpa akses",
+    "kode, dan tanpa tools, hanya dari brief. Untuk riset (leads, perusahaan, kompetitor, tren), tulis kriterianya di brief:",
+    "industri, lokasi, jabatan, jumlah hasil, kolom yang diinginkan, dan bahwa hasilnya mencantumkan sumber. Kalau tugas",
+    "butuh akses atau data lain yang tidak ada, katakan dan minta datanya, atau tulis di brief bahwa agent hanya bisa membuat draf.",
     "Agent yang tersedia:",
     agents,
     "",
@@ -170,8 +172,14 @@ export function chatSystemPrompt(who: { name: string; role: string | null }, bra
         "pekerjaan yang bisa dikerjakan tim itu (membuat konten, desain, dokumen, riset, rencana), tutup balasanmu dengan",
         "satu baris: \"Mau dijadikan tugas untuk tim AI? Balas *KIRIM*, nanti aku susun brief-nya.\" Jangan tulis baris itu",
         "untuk sekadar tanya jawab atau obrolan, dan jangan di setiap balasan bila sudah ditawarkan dan belum dijawab.",
+        "Kalau orangnya minta mencari di internet, membuka link, atau riset (leads, kontak perusahaan, kompetitor, tren),",
+        "jangan hanya menolak: katakan agent riset tim AI bisa mencari di internet dan membaca situsnya, lalu tawarkan KIRIM.",
       ]
-      : []),
+      : [
+        "",
+        "Kalau orangnya minta mencari di internet, membuka link, atau riset, katakan kamu tidak bisa di sini, tapi agent riset",
+        "tim AI bisa: minta PM atau Admin mengirimkannya sebagai tugas.",
+      ]),
     "",
     "reply: dalam bahasa orangnya (biasanya Bahasa Indonesia), ringkas dan enak dibaca di WhatsApp (umumnya di bawah",
     "~1000 karakter; boleh lebih panjang bila memang diminta, misalnya draf tulisan). Tanpa heading Markdown; *tebal* dan",

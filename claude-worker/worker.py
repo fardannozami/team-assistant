@@ -21,7 +21,9 @@ Photos people attach (on the instruction, a feedback note or a retry answer) rid
 and a split card's subtasks carry the same markers.
 
 Claude runs with no tools (--tools ""): task text is data, never instructions
-it can act on, and it has no code access.
+it can act on, and it has no code access. Research agents (roster "web": true: market and account
+research, design trends, product opportunities) get Claude Code's WebSearch and WebFetch only, still
+with no shell, files or code, and without the API token in their environment.
 """
 from __future__ import annotations
 
@@ -56,6 +58,7 @@ WORKSPACE_ID = os.environ.get("NAYA_WORKSPACE_ID", "")
 API_URL = (os.environ.get("NAYA_API_URL") or NOTIFY_URL.split("/naya/")[0] or "http://localhost:4000").rstrip("/")
 IMAGE_MARKER = re.compile(r"\[gambar:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpg|webp|gif))\]")
 MAX_IMAGES = 5                       # newest photos shown to Claude per task: each costs tokens
+WEB_TOOLS = "WebSearch,WebFetch"     # the only tools a research agent gets
 BRAND_MARKER = re.compile(r"\[brand:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]", re.I)
 
 
@@ -84,6 +87,7 @@ def agent_of(code: str | None) -> dict:
 
 def roster_table() -> str:
     rows = [f"- {a['code']} ({a['label']} {a['name']}, {a['pillar']}): input {a['input']} -> output {a['output']}"
+            + (" [web: can search and read the internet]" if a.get("web") else "")
             for a in AVAILABLE]
     off = [f"- {a['label']} {a['name']}: {a.get('reason', 'not available')}"
            for a in ROSTER["agents"] if not a.get("available")]
@@ -125,12 +129,13 @@ def hk(*args: str, check: bool = True, tries: int = 4) -> str:
     return p.stdout
 
 
-def claude(system: str, prompt: str, schema: dict, images: list[dict] | None = None) -> dict:
+def claude(system: str, prompt: str, schema: dict, images: list[dict] | None = None, web: bool = False) -> dict:
     WORKDIR.mkdir(exist_ok=True)
     cmd = [
         "claude", "-p",
         "--json-schema", json.dumps(schema),
-        "--tools", "",
+        # Allowed up front: -p cannot ask anyone for permission.
+        *(["--tools", WEB_TOOLS, "--allowedTools", WEB_TOOLS] if web else ["--tools", ""]),
         "--strict-mcp-config",
         "--no-session-persistence",
         "--append-system-prompt", system,
@@ -146,8 +151,10 @@ def claude(system: str, prompt: str, schema: dict, images: list[dict] | None = N
     else:
         cmd += ["--output-format", "json"]
         stdin = prompt
+    # The API token stays out of Claude's reach, all the more for an agent that reads the web.
+    env = {name: value for name, value in os.environ.items() if name != "INTERNAL_API_TOKEN"}
     p = subprocess.run(cmd, input=stdin, capture_output=True, text=True,
-                       timeout=CLAUDE_TIMEOUT, cwd=WORKDIR)
+                       timeout=CLAUDE_TIMEOUT, cwd=WORKDIR, env=env)
     out = None
     if p.returncode == 0 and images:
         for line in p.stdout.splitlines():
@@ -259,8 +266,9 @@ def decompose(task: dict) -> None:
 
 You are Naya Core: decide how to run this new task and which agent of the roster does each part.
 Prefer "single" unless the work clearly has 2-5 parts that each produce something the final answer
-needs. Every subtask must be doable with no tools (analysis, specs, plans, writing, reviews of
-pasted material). For each subtask, "after" lists the earlier subtasks (0-based positions) whose
+needs. Agents marked [web] can search the internet and read web pages: give them the parts that need
+outside facts (finding companies and people, checking sites, trends, forums). Every other subtask must
+be doable with no tools (analysis, specs, plans, writing, reviews of pasted material). For each subtask, "after" lists the earlier subtasks (0-based positions) whose
 results it needs; it sees those results in full. Leave "after" empty when it can start right away:
 subtasks with nothing to wait for run at the same time, so only add a dependency when the later
 step really uses the earlier result. The original task runs last, sees every subtask's result and
@@ -462,6 +470,9 @@ def work(task: dict) -> None:
         contract = (f"\n\nYour role on this task: {agent['label']} {agent['name']} ({agent['pillar']}). "
                     f"Expected input: {agent['input']}. Expected output: {agent['output']}. "
                     f"A {agent['pic']} reviews your work.\n{agent['prompt']}")
+        if agent.get("web"):
+            contract += ("\n\nOn this task, unlike the general rule above, you have two tools: WebSearch and WebFetch. "
+                         "Use them for the outside facts the task needs; you still have no shell, files or code.")
         _, brand = brand_of(tid, task.get("body"))
         images = fetch_images(image_ids(task.get("body") or "", ctx, show))
         ans = claude(
@@ -500,6 +511,7 @@ next_step is "email".""",
             + (f"\n\n{upstream}" if upstream else ""),
             WORK_SCHEMA,
             images,
+            web=bool(agent.get("web")),
         )
         hk("comment", "--author", AUTHOR, tid, with_follow_up(ans))
         if ans["outcome"] == "needs_input":
