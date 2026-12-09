@@ -15,6 +15,7 @@ import { isTransient } from "./resilient.js";
 import { runPendingConfirmation, type ToolContextInput } from "./pending.js";
 import { logger, logUsage, persistExchange } from "./persistence.js";
 import { AI_TOOLS, NAYA_TOOL_NAMES } from "./tools.js";
+import { webToolAvailable } from "./tools/web.js";
 import { appUrl } from "../auth/login-links.js";
 import { HttpError } from "../../lib/http-error.js";
 
@@ -35,6 +36,7 @@ function toolsFor(staff: boolean, instructsNaya: boolean): ToolSpec[] {
   const naya = appUrl("naya") !== null;
   return AI_TOOLS.filter(({ function: { name } }) => {
     if (NAYA_TOOL_NAMES.has(name)) return naya && (staff || (instructsNaya && name === "send_naya_task"));
+    if (!webToolAvailable(name)) return false;
     return staff || EMPLOYEE_TOOL_NAMES.has(name);
   });
 }
