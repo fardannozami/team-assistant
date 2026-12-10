@@ -79,3 +79,17 @@ describe("rateLimit", () => {
     expect(await statuses(real, 650)).not.toContain(429);
   });
 });
+
+describe("internal token", () => {
+  test("is accepted only straight from an internal service, never through the reverse proxy", async () => {
+    const { isInternalCall } = await import("./modules/auth/index.js");
+    const app = new Hono().get("/", (c) => c.text(String(isInternalCall(c))));
+    const token = process.env.INTERNAL_API_TOKEN ?? "dev-internal-token";
+    const call = async (headers: Record<string, string>) => (await app.request("/", { headers })).text();
+    expect(await call({ "x-internal-token": token })).toBe("true");
+    expect(await call({ "x-internal-token": token, "x-forwarded-for": "203.0.113.9" })).toBe("false");
+    expect(await call({ "x-internal-token": token, forwarded: "for=203.0.113.9" })).toBe("false");
+    expect(await call({ "x-internal-token": `${token}x` })).toBe("false");
+    expect(await call({})).toBe("false");
+  });
+});

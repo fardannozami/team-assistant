@@ -1,4 +1,4 @@
-import { assertPublicHost } from "../../lib/net.js";
+import { publicFetch } from "../../lib/net.js";
 /** Provider endpoint and credentials; each workspace brings its own key. */
 export type AiConfig = {
   baseUrl: string;
@@ -113,8 +113,7 @@ export async function chatWithTools(
     // Re-checked per request (DNS can change after the URL was saved), and
     // no redirects: a public host could otherwise bounce us to an internal one.
     // The operator's shared endpoint (AI_BASE_URL) may well be local.
-    if (config.publicOnly) await assertPublicHost(new URL(config.baseUrl).hostname);
-    response = await fetch(`${config.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+    response = await (config.publicOnly ? publicFetch : fetch)(`${config.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
       method: "POST",
       redirect: "error",
       headers: {

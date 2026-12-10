@@ -189,7 +189,7 @@ auth.post("/link/redeem", async (c) => {
 });
 
 export async function verifyToken(token: string) {
-  return verify(token, JWT_SECRET);
+  return verify(token, JWT_SECRET, "HS256");
 }
 
 /**
@@ -204,7 +204,7 @@ export function requireRole(...allowed: string[]) {
     if (!token) return c.json({ error: "Unauthorized" }, 401);
     let payload: Record<string, unknown>;
     try {
-      payload = await verify(token, JWT_SECRET);
+      payload = await verify(token, JWT_SECRET, "HS256");
     } catch {
       return c.json({ error: "Unauthorized" }, 401);
     }
@@ -229,12 +229,23 @@ export function requireRole(...allowed: string[]) {
 const INTERNAL_API_TOKEN = secretEnv("INTERNAL_API_TOKEN", "dev-internal-token");
 
 /**
+ * True for a call from an internal service (the scheduler, the host workers): the internal token,
+ * sent straight to the API. A request that came through the reverse proxy (it carries
+ * X-Forwarded-For) arrived from the internet, where the token is never accepted, so a leaked
+ * token is not enough on its own.
+ */
+export function isInternalCall(c: any): boolean {
+  const internalToken = c.req.header("x-internal-token");
+  if (!internalToken || !safeEqual(internalToken, INTERNAL_API_TOKEN)) return false;
+  return !c.req.header("x-forwarded-for") && !c.req.header("forwarded");
+}
+
+/**
  * Internal service callers (the scheduler worker) authenticate with
  * x-internal-token and name the workspace they act on with x-workspace-id.
  */
 async function internalWorkspace(c: any): Promise<string | null | undefined> {
-  const internalToken = c.req.header("x-internal-token");
-  if (!internalToken || !safeEqual(internalToken, INTERNAL_API_TOKEN)) return undefined;
+  if (!isInternalCall(c)) return undefined;
   const workspaceId = c.req.header("x-workspace-id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(workspaceId)) return null;
   const [ws] = await db

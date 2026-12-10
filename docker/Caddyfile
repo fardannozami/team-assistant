@@ -14,6 +14,11 @@
 daily.digdaya.co {
 	encode zstd gzip
 
+	# The internal token is for services on this host (they call 127.0.0.1:4000 directly); one
+	# arriving from the internet is dropped here, and the API refuses proxied calls that carry it.
+	request_header -X-Internal-Token
+	request_header -X-Workspace-Id
+
 	# The SPA calls the API on the same origin (base URL is ""), so route
 	# every API top-level path to the API container and everything else to
 	# the static web container. Keep this list in sync with
@@ -66,6 +71,9 @@ daily.digdaya.co {
 		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Scripts only from this origin, so an injected tag cannot run or steal the session token.
+		# Inline styles stay allowed (Vue style bindings); images may be any https (avatars).
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 		# Internal app: no search engine may index anything (pages, API, files).
 		X-Robots-Tag "noindex, nofollow, noarchive"
 	}
@@ -82,6 +90,11 @@ daily.digdaya.co {
 
 naya.digdaya.co {
 	encode zstd gzip
+
+	# The internal token is for services on this host (they call 127.0.0.1:4000 directly); one
+	# arriving from the internet is dropped here, and the API refuses proxied calls that carry it.
+	request_header -X-Internal-Token
+	request_header -X-Workspace-Id
 
 	# Google login is started on daily: the OAuth redirect URI and the
 	# state cookie live there, and the callback sends the user back to
@@ -121,6 +134,15 @@ naya.digdaya.co {
 	}
 
 	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# The sha256 is index.html's inline theme script; apps/api/src/caddy.test.ts fails when they
+		# drift. connect-src also names daily in case VITE_API_URL points the API there.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-qqIA8D/1XKqV0BPDyTsv9fACmuNSPF/DHnf1Byz2OvE='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://daily.digdaya.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		# Internal app: no search engine may index anything (pages, API, files).
 		X-Robots-Tag "noindex, nofollow, noarchive"
 	}

@@ -59,19 +59,52 @@ export function isNonPublicAddress(address: string): boolean {
   if (isIP(ip) === 6) {
     const v4 = embeddedV4(ip);
     if (v4) return isNonPublicAddress(v4);
-    return ip === "::" || ip === "::1" || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || /^ff/.test(ip);
+    const g = v6Groups(ip);
+    // 6to4 (2002::/16) tunnels to the IPv4 address in its next two hextets.
+    if (g[0] === 0x2002) return isNonPublicAddress([g[1]! >> 8, g[1]! & 0xff, g[2]! >> 8, g[2]! & 0xff].join("."));
+    // Teredo (2001::/32) and local-use NAT64 (64:ff9b:1::/48) hide where they lead.
+    if (g[0] === 0x2001 && g[1] === 0) return true;
+    if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true;
+    return ip === "::" || ip === "::1" || /^f[cd]/.test(ip) || /^fe[89a-f]/.test(ip) || /^ff/.test(ip);
   }
   return true;
 }
 
-/**
- * Throws unless every address `hostname` resolves to is public. Checked when
- * a URL is saved and again before each request, since DNS can change.
- */
-export async function assertPublicHost(hostname: string): Promise<void> {
+/** The addresses `hostname` resolves to; throws unless every one of them is public. */
+async function publicAddresses(hostname: string): Promise<{ address: string; family: number }[]> {
   const host = hostname.replace(/^\[|\]$/g, "");
-  const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });
   if (!addresses.length || addresses.some((a) => isNonPublicAddress(a.address))) {
     throw new Error(`${hostname} does not resolve to a public address`);
   }
+  return addresses;
+}
+
+/**
+ * Throws unless every address `hostname` resolves to is public. Checked when
+ * a URL is saved; requests go through publicFetch, which checks again.
+ */
+export async function assertPublicHost(hostname: string): Promise<void> {
+  await publicAddresses(hostname);
+}
+
+/**
+ * fetch() to a public host only. The host is resolved once, checked, and the request goes to that
+ * very address (Host header and TLS name kept), so DNS cannot answer public to the check and
+ * internal to the connection (DNS rebinding). Redirects are never followed here ("error" unless
+ * the caller asks for "manual" and checks each hop itself).
+ */
+export async function publicFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
+  const url = new URL(input);
+  const [{ address, family }] = (await publicAddresses(url.hostname)) as [{ address: string; family: number }];
+  const pinned = new URL(url);
+  pinned.hostname = family === 6 ? `[${address}]` : address;
+  const headers = new Headers(init.headers);
+  headers.set("host", url.host);
+  return fetch(pinned, {
+    ...init,
+    headers,
+    redirect: init.redirect === "manual" ? "manual" : "error",
+    ...(url.protocol === "https:" ? { tls: { serverName: url.hostname.replace(/^\[|\]$/g, "") } } : {}),
+  } as RequestInit);
 }

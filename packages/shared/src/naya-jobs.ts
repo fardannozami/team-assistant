@@ -147,7 +147,7 @@ export const nayaJobImportSchema = z.object({
           title: z.string().max(300).optional(),
           platform: z.string().max(60).optional(),
           proposalText: z.string().max(10_000).optional(),
-          fields: z.record(z.unknown()).optional(),
+          fields: z.record(z.string(), z.unknown()).optional(),
           score: z
             .object({
               total: z.number().optional(),

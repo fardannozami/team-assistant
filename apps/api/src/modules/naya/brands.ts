@@ -21,7 +21,7 @@ const MAX_BRANDS = 50;
 
 export const brandsApi = new Hono();
 
-const canRead = async (c: Context, next: () => Promise<void>) => {
+const canRead = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (!nayaSees(getActorRole(c), "brands")) throw new HttpError(403, "Halaman ini tidak tersedia untuk peran Anda.");
   await next();
 };

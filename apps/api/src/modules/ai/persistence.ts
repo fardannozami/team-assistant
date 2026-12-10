@@ -36,6 +36,14 @@ export async function logUsage(
   }
 }
 
+/**
+ * Sign-in links (`…/#login=<code>`) are sent once and never kept: the history goes back to the model
+ * on later turns, where an injected instruction could otherwise get an unused link sent elsewhere.
+ */
+export function withoutLoginLinks(text: string): string {
+  return text.replace(/#login=[^\s&)>\]]+(&next=[^\s)>\]]*)?/g, "#login=[link sekali pakai, sudah dikirim]");
+}
+
 export async function persistExchange(
   workspaceId: string,
   employeeId: string,
@@ -47,14 +55,14 @@ export async function persistExchange(
     workspaceId,
     employeeId,
     "user",
-    userMessage,
+    withoutLoginLinks(userMessage),
     channel,
   );
   await appendConversationMessage(
     workspaceId,
     employeeId,
     "assistant",
-    assistantMessage,
+    withoutLoginLinks(assistantMessage),
     channel,
   );
 }

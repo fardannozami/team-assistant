@@ -527,7 +527,7 @@ async function instructorOf(userId: string) {
 
 export const discussionsApi = new Hono();
 
-const internalOnly = async (c: Context, next: () => Promise<void>) => {
+const internalOnly = async (c: Context<any, string>, next: () => Promise<void>) => {
   if ((c.get("user") as { role?: string } | undefined)?.role !== "internal") throw new HttpError(403, "Hanya untuk worker.");
   await next();
 };
