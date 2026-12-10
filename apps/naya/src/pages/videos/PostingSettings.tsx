@@ -1,14 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { PLATFORMS, send, type Platform, type VideoSettings } from './video-model.ts'
 
-const AUTO_FIELD: Record<Platform, string> = { instagram: 'instagramAutoPost', facebook: 'facebookAutoPost' }
-const TOKEN_FIELD: Record<Platform, string> = { instagram: 'instagramAccessToken', facebook: 'facebookPageToken' }
+/** WordPress has its own card (WordPressSettings): an address, a username and an Application Password. */
+type SocialPlatform = Exclude<Platform, 'wordpress'>
+
+const AUTO_FIELD: Record<SocialPlatform, string> = { instagram: 'instagramAutoPost', facebook: 'facebookAutoPost' }
+const TOKEN_FIELD: Record<SocialPlatform, string> = { instagram: 'instagramAccessToken', facebook: 'facebookPageToken' }
 
 /**
  * Where finished posts and reels are posted (Instagram or a Facebook Page): an access token, which the
  * API checks with Meta and stores encrypted, and whether every finished reel is posted right away.
  */
-export function PostingSettings({ platform, current, onSaved }: { platform: Platform; current?: VideoSettings; onSaved: (settings: VideoSettings) => void }) {
+export function PostingSettings({ platform, current, onSaved }: { platform: SocialPlatform; current?: VideoSettings; onSaved: (settings: VideoSettings) => void }) {
   const [editing, setEditing] = useState(false)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)

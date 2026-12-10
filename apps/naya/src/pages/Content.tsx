@@ -5,6 +5,7 @@ import { EmptyState, LoadingState, PageTitle } from '../ui.tsx'
 import { VideoItem } from './videos/VideoItem.tsx'
 import { VoiceSettings } from './videos/VoiceSettings.tsx'
 import { PostingSettings } from './videos/PostingSettings.tsx'
+import { WordPressSettings } from './videos/WordPressSettings.tsx'
 import { BrandSelect } from './brands/BrandSelect.tsx'
 import { DURATIONS, KINDS, PROVIDERS, voiceReady, type ContentKind, type Video, type VideoSettings } from './videos/video-model.ts'
 
@@ -51,8 +52,8 @@ export function Content() {
   }
 
   const items = list.status === 'ready' ? list.data.videos.filter((video) => filter === 'all' || video.kind === filter) : []
-  const canPost = { instagram: Boolean(settings?.instagram.connected && settings.instagram.available), facebook: Boolean(settings?.facebook.connected) }
-  return <><PageTitle eyebrow="CLAUDE CODE" title="Konten">Tulis topiknya, Claude Code membuat artikel blog dengan gambar sampul, post media sosial (gambar, caption, dan hashtag), atau video Reels 9:16. Post dan Reels bisa langsung diposting ke Instagram dan Facebook.</PageTitle>
+  const canPost = { instagram: Boolean(settings?.instagram.connected && settings.instagram.available), facebook: Boolean(settings?.facebook.connected), wordpress: Boolean(settings?.wordpress.connected) }
+  return <><PageTitle eyebrow="CLAUDE CODE" title="Konten">Tulis topiknya, Claude Code membuat artikel blog dengan gambar sampul, post media sosial (gambar, caption, dan hashtag), atau video Reels 9:16. Artikel blog bisa dikirim ke WordPress; post dan Reels bisa langsung diposting ke Instagram dan Facebook.</PageTitle>
     <section className="card video-form-card" aria-labelledby="video-form-title">
       <h2 id="video-form-title">Buat konten baru</h2>
       <div className="quick-filters" role="group" aria-label="Jenis konten">{KIND_LIST.map((item) => <button type="button" key={item} className="chip chip-button" aria-pressed={kind === item} onClick={() => { setKind(item); setMessage(undefined) }}>{KINDS[item].tab}</button>)}</div>
@@ -74,7 +75,7 @@ export function Content() {
       </form>
     </section>
     {reel && <VoiceSettings current={settings} failure={settingsRequest.status === 'failed' && !savedSettings ? settingsRequest.message : undefined} onSaved={setSavedSettings}/>}
-    {kind !== 'blog' && <>
+    {kind === 'blog' ? <WordPressSettings current={settings} onSaved={setSavedSettings}/> : <>
       <PostingSettings platform="instagram" current={settings} onSaved={setSavedSettings}/>
       <PostingSettings platform="facebook" current={settings} onSaved={setSavedSettings}/>
     </>}

@@ -302,6 +302,13 @@
       "when": 1796722280153,
       "tag": "0042_github_repo_access",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796869364703,
+      "tag": "0043_naya_wordpress",
+      "breakpoints": true
     }
   ]
 }

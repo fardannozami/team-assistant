@@ -1,7 +1,7 @@
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
-import { NAYA_SOCIAL_PLATFORMS, type NayaContentKind, nayaBrandPrompt, NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaSocialPlatform, type NayaVoiceProvider } from "@repo/shared";
+import { NAYA_PUBLISH_TARGETS, type NayaContentKind, nayaBrandPrompt, NAYA_VOICE_KEYS, NAYA_VOICE_PROVIDERS, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema, type NayaPublishTarget, type NayaVoiceProvider, type NayaWordPressPostStatus } from "@repo/shared";
 import { createDbClient, nayaVideos, nayaVideoSettings, users, workspaceAiSettings } from "@repo/database";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
@@ -11,6 +11,7 @@ import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
 import { apiPublicUrl, instagramAccount, InstagramError, publishImage, publishReel, refreshInstagramToken, signedVideoUrl, validVideoSignature } from "./instagram.js";
 import { FacebookError, facebookPage, publishPagePhoto, publishPageReel } from "./facebook.js";
+import { publishArticle, wordpressAccount, wordpressBaseUrl, WordPressError } from "./wordpress.js";
 import { findBrand } from "./brands.js";
 
 // Konten: Owner/Admin queue a topic for a blog article, a social post or a reel; video-worker (Claude
@@ -154,6 +155,17 @@ async function settingsOf(workspaceId: string) {
       // The MP4 is uploaded from here, so Facebook needs no public address.
       available: true,
     },
+    wordpress: {
+      connected: Boolean(settings?.wordpressAppPassword),
+      account: settings?.wordpressSiteName ?? null,
+      hint: settings?.wordpressAppPasswordHint ?? null,
+      autoPost: settings?.wordpressAutoPost ?? false,
+      // The cover is uploaded from here too.
+      available: true,
+      url: settings?.wordpressUrl ?? null,
+      username: settings?.wordpressUsername ?? null,
+      postStatus: (settings?.wordpressPostStatus ?? "draft") as NayaWordPressPostStatus,
+    },
     updatedAt: settings?.updatedAt ?? null,
     updatedBy: row?.updatedBy ?? null,
   };
@@ -203,15 +215,31 @@ videosApi.put("/settings", requireRole(), canMake, async (c) => {
     values.facebookPageName = page.name;
     facebook = page.name;
   }
-  if (input.instagramAutoPost || input.facebookAutoPost) {
-    const current = await settingsRow(workspaceId);
-    if (input.instagramAutoPost && !input.instagramAccessToken && !current?.instagramAccessToken) throw new HttpError(409, "Hubungkan akun Instagram dulu.");
-    if (input.facebookAutoPost && !input.facebookPageToken && !current?.facebookPageToken) throw new HttpError(409, "Hubungkan Page Facebook dulu.");
+  let wordpress: string | undefined;
+  const current = input.instagramAutoPost || input.facebookAutoPost || input.wordpressAutoPost || input.wordpressPostStatus ? await settingsRow(workspaceId) : undefined;
+  if (input.wordpressUrl && input.wordpressUsername && input.wordpressAppPassword) {
+    const postStatus = input.wordpressPostStatus ?? ((current?.wordpressPostStatus ?? "draft") as NayaWordPressPostStatus);
+    const site = await wordpressChecked(async () => ({ url: wordpressBaseUrl(input.wordpressUrl!), username: input.wordpressUsername!, password: input.wordpressAppPassword! }));
+    const account = await wordpressChecked(() => wordpressAccount(site, postStatus));
+    values.wordpressUrl = site.url;
+    values.wordpressUsername = site.username;
+    values.wordpressAppPassword = await encryptSecret(site.password);
+    values.wordpressAppPasswordHint = site.password.slice(-4);
+    values.wordpressSiteName = account.siteName;
+    wordpress = site.url;
+  } else if (input.wordpressPostStatus === "publish" && current?.wordpressAppPassword) {
+    // Publishing right away needs publish_posts; checked now, not when the first blog fails.
+    await wordpressChecked(async () => wordpressAccount(await wordpressSite(current), "publish"));
   }
+  if (input.instagramAutoPost && !input.instagramAccessToken && !current?.instagramAccessToken) throw new HttpError(409, "Hubungkan akun Instagram dulu.");
+  if (input.facebookAutoPost && !input.facebookPageToken && !current?.facebookPageToken) throw new HttpError(409, "Hubungkan Page Facebook dulu.");
+  if (input.wordpressAutoPost && !wordpress && !current?.wordpressAppPassword) throw new HttpError(409, "Hubungkan situs WordPress dulu.");
   if (input.instagramAutoPost !== undefined) values.instagramAutoPost = input.instagramAutoPost;
   if (input.facebookAutoPost !== undefined) values.facebookAutoPost = input.facebookAutoPost;
+  if (input.wordpressAutoPost !== undefined) values.wordpressAutoPost = input.wordpressAutoPost;
+  if (input.wordpressPostStatus) values.wordpressPostStatus = input.wordpressPostStatus;
   await db.insert(nayaVideoSettings).values({ workspaceId, ...values }).onConflictDoUpdate({ target: nayaVideoSettings.workspaceId, set: values });
-  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { voiceProvider: input.voiceProvider, voiceGender: input.voiceGender, keysSet, instagram, instagramAutoPost: input.instagramAutoPost, facebook, facebookAutoPost: input.facebookAutoPost });
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { voiceProvider: input.voiceProvider, voiceGender: input.voiceGender, keysSet, instagram, instagramAutoPost: input.instagramAutoPost, facebook, facebookAutoPost: input.facebookAutoPost, wordpress, wordpressPostStatus: input.wordpressPostStatus, wordpressAutoPost: input.wordpressAutoPost });
   return c.json(await settingsOf(workspaceId));
 });
 
@@ -239,6 +267,24 @@ videosApi.delete("/settings/facebook", requireRole(), canMake, async (c) => {
   return c.json(await settingsOf(workspaceId));
 });
 
+/** Runs a WordPress check, turning its readable failure into a 400 for the settings form. */
+const wordpressChecked = <T>(check: () => Promise<T>) =>
+  check().catch((error: unknown) => {
+    throw error instanceof WordPressError ? new HttpError(400, error.message) : error;
+  });
+
+/** Disconnects WordPress: the Application Password is forgotten and no blog is sent automatically any more. */
+videosApi.delete("/settings/wordpress", requireRole(), canMake, async (c) => {
+  const workspaceId = getWorkspaceId(c);
+  const actorId = getActorId(c);
+  await db
+    .update(nayaVideoSettings)
+    .set({ wordpressUrl: null, wordpressUsername: null, wordpressAppPassword: null, wordpressAppPasswordHint: null, wordpressSiteName: null, wordpressAutoPost: false, updatedBy: actorId, updatedAt: new Date() })
+    .where(eq(nayaVideoSettings.workspaceId, workspaceId));
+  await audit(workspaceId, actorId, "naya.video.settings.update", "naya_video_settings", workspaceId, { wordpressDisconnected: true });
+  return c.json(await settingsOf(workspaceId));
+});
+
 videosApi.delete("/settings/keys/:provider", requireRole(), canMake, async (c) => {
   const provider = c.req.param("provider");
   if (!isKeyed(provider)) throw new HttpError(404, "Penyedia suara tidak dikenal.");
@@ -263,6 +309,8 @@ videosApi.get("/", requireRole(), canMake, async (c) => {
       instagramError: nayaVideos.instagramError, instagramPostedAt: nayaVideos.instagramPostedAt,
       facebookStatus: nayaVideos.facebookStatus, facebookPermalink: nayaVideos.facebookPermalink,
       facebookError: nayaVideos.facebookError, facebookPostedAt: nayaVideos.facebookPostedAt,
+      wordpressStatus: nayaVideos.wordpressStatus, wordpressPermalink: nayaVideos.wordpressPermalink,
+      wordpressError: nayaVideos.wordpressError, wordpressPostedAt: nayaVideos.wordpressPostedAt,
     })
     .from(nayaVideos)
     .leftJoin(users, eq(users.id, nayaVideos.createdBy))
@@ -324,21 +372,24 @@ videosApi.delete("/:id", requireRole(), canMake, async (c) => {
   const row = await findVideo(workspaceId, id);
   if (row.status === "running") throw new HttpError(409, "Konten sedang dibuat; hapus setelah selesai.");
   // Meta may still be fetching or receiving the file.
-  if (row.instagramStatus === "publishing" || row.facebookStatus === "publishing") throw new HttpError(409, "Konten sedang diposting; hapus setelah selesai.");
+  if (row.instagramStatus === "publishing" || row.facebookStatus === "publishing" || row.wordpressStatus === "publishing") throw new HttpError(409, "Konten sedang diposting; hapus setelah selesai.");
   await db.delete(nayaVideos).where(eq(nayaVideos.id, id));
   await rm(filePath(id, row.kind), { force: true });
   await audit(workspaceId, getActorId(c), "naya.video.delete", "naya_video", id);
   return c.json({ ok: true });
 });
 
-/** Posts a finished reel or post to Instagram or the Facebook Page now, or again after a failure. Runs in the background; the list shows how it went. */
-for (const platform of NAYA_SOCIAL_PLATFORMS) {
+/**
+ * Posts a finished reel or post to Instagram or the Facebook Page, or sends a blog to WordPress, now or
+ * again after a failure. Runs in the background; the list shows how it went.
+ */
+for (const platform of NAYA_PUBLISH_TARGETS) {
   videosApi.post(`/:id/${platform}`, requireRole(), canMake, async (c) => {
     const id = videoId(c);
     const workspaceId = getWorkspaceId(c);
     const row = await findVideo(workspaceId, id);
-    const { name, columns } = PLATFORMS[platform];
-    if (row.kind === "blog") throw new HttpError(409, "Artikel blog tidak diposting ke media sosial; salin atau unduh artikelnya.");
+    const { name, columns, kinds, wrongKind } = PLATFORMS[platform];
+    if (!(kinds as readonly string[]).includes(row.kind)) throw new HttpError(409, wrongKind);
     if (row.status !== "done") throw new HttpError(409, "Konten belum selesai dibuat.");
     if (row[columns.status] === "published") throw new HttpError(409, `Konten ini sudah diposting ke ${name}.`);
     if (!(await startPost(platform, workspaceId, id, getActorId(c)))) throw new HttpError(409, `Konten ini sedang diposting ke ${name}.`);
@@ -359,14 +410,24 @@ videosApi.get("/:id/public", async (c) => {
   return new Response(file, { headers: { "content-type": fileOf(row.kind).type, "content-length": String(file.size), "cache-control": "private, no-store" } });
 });
 
-/* ---------- Posting to Instagram and Facebook ---------- */
+/* ---------- Posting to Instagram, Facebook and WordPress ---------- */
 
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsRow>>>;
 type Posted = { mediaId: string; permalink: string | null };
+/** What a platform posts from: the finished content's fields. */
+type Source = { id: string; kind: string; topic: string; title: string | null; caption: string | null; hashtags: string | null; body: string | null };
 
-/** Each platform: its name, its columns on naya_videos, whether it is connected, and how it posts. */
+const SOCIAL = { kinds: ["post", "reel"], wrongKind: "Artikel blog tidak diposting ke media sosial; kirim ke WordPress, atau salin atau unduh artikelnya." } as const;
+
+/**
+ * Each platform: its name, its columns on naya_videos, which kinds it takes (and which of them it gets
+ * automatically when switched on), whether it is connected, and how it posts.
+ */
 const PLATFORMS = {
   instagram: {
+    ...SOCIAL,
+    // Posting otomatis is for reels; a post is posted when someone presses its button.
+    autoKinds: ["reel"],
     name: "Instagram",
     columns: { status: "instagramStatus", error: "instagramError", startedAt: "instagramStartedAt", mediaId: "instagramMediaId", permalink: "instagramPermalink", postedAt: "instagramPostedAt" },
     autoPost: (settings: Settings) => settings.instagramAutoPost,
@@ -378,6 +439,8 @@ const PLATFORMS = {
     post: postToInstagram,
   },
   facebook: {
+    ...SOCIAL,
+    autoKinds: ["reel"],
     name: "Facebook",
     columns: { status: "facebookStatus", error: "facebookError", startedAt: "facebookStartedAt", mediaId: "facebookMediaId", permalink: "facebookPermalink", postedAt: "facebookPostedAt" },
     autoPost: (settings: Settings) => settings.facebookAutoPost,
@@ -386,12 +449,27 @@ const PLATFORMS = {
     },
     post: postToFacebook,
   },
-} as const satisfies Record<NayaSocialPlatform, {
+  wordpress: {
+    kinds: ["blog"],
+    autoKinds: ["blog"],
+    wrongKind: "Hanya artikel blog yang dikirim ke WordPress.",
+    name: "WordPress",
+    columns: { status: "wordpressStatus", error: "wordpressError", startedAt: "wordpressStartedAt", mediaId: "wordpressPostId", permalink: "wordpressPermalink", postedAt: "wordpressPostedAt" },
+    autoPost: (settings: Settings) => settings.wordpressAutoPost,
+    ready: (settings: Settings | undefined) => {
+      if (!settings?.wordpressAppPassword || !settings.wordpressUrl || !settings.wordpressUsername) throw new HttpError(409, "Hubungkan situs WordPress dulu.");
+    },
+    post: postToWordPress,
+  },
+} as const satisfies Record<NayaPublishTarget, {
   name: string;
+  kinds: readonly NayaContentKind[];
+  autoKinds: readonly NayaContentKind[];
+  wrongKind: string;
   columns: Record<"status" | "error" | "startedAt" | "mediaId" | "permalink" | "postedAt", keyof typeof nayaVideos.$inferSelect>;
   autoPost: (settings: Settings) => boolean;
   ready: (settings: Settings | undefined) => void;
-  post: (workspaceId: string, id: string, kind: string, caption: string) => Promise<Posted>;
+  post: (workspaceId: string, source: Source) => Promise<Posted>;
 }>;
 
 /** What goes with a post on the platform: a reel's caption (hashtags included), or a post's caption and hashtags. */
@@ -399,10 +477,10 @@ const captionOf = (row: { caption: string | null; hashtags: string | null; title
   [row.caption ?? row.title ?? "", row.hashtags ?? ""].filter(Boolean).join("\n\n");
 
 /**
- * Marks a finished reel or post as being posted to a platform and posts it in the background. false when it
+ * Marks finished content as being posted to a platform and posts it in the background. false when it
  * is already being posted or was posted (the update is conditional, so two clicks cannot post it twice).
  */
-async function startPost(platform: NayaSocialPlatform, workspaceId: string, id: string, actorId: string | null): Promise<boolean> {
+async function startPost(platform: NayaPublishTarget, workspaceId: string, id: string, actorId: string | null): Promise<boolean> {
   const { columns, ready, post } = PLATFORMS[platform];
   ready(await settingsRow(workspaceId));
   const status = nayaVideos[columns.status];
@@ -410,19 +488,19 @@ async function startPost(platform: NayaSocialPlatform, workspaceId: string, id: 
     .update(nayaVideos)
     .set({ [columns.status]: "publishing", [columns.error]: null, [columns.startedAt]: new Date() })
     .where(and(eq(nayaVideos.id, id), eq(nayaVideos.status, "done"), or(isNull(status), eq(status, "failed"))))
-    .returning({ kind: nayaVideos.kind, caption: nayaVideos.caption, hashtags: nayaVideos.hashtags, title: nayaVideos.title });
+    .returning({ id: nayaVideos.id, kind: nayaVideos.kind, topic: nayaVideos.topic, title: nayaVideos.title, caption: nayaVideos.caption, hashtags: nayaVideos.hashtags, body: nayaVideos.body });
   if (!claimed) return false;
   await audit(workspaceId, actorId, `naya.video.${platform}.start`, "naya_video", id);
   void (async () => {
     try {
-      const posted = await post(workspaceId, id, claimed.kind, captionOf(claimed));
+      const posted = await post(workspaceId, claimed);
       await db
         .update(nayaVideos)
         .set({ [columns.status]: "published", [columns.mediaId]: posted.mediaId, [columns.permalink]: posted.permalink, [columns.error]: null, [columns.postedAt]: new Date() })
         .where(eq(nayaVideos.id, id));
       await audit(workspaceId, null, `naya.video.${platform}.published`, "naya_video", id, { mediaId: posted.mediaId });
     } catch (error) {
-      const known = error instanceof InstagramError || error instanceof FacebookError;
+      const known = error instanceof InstagramError || error instanceof FacebookError || error instanceof WordPressError;
       const message = known ? error.message : `Posting ke ${PLATFORMS[platform].name} gagal karena kesalahan server.`;
       if (!known) console.error(`naya videos: posting ${id} to ${platform} failed`, error);
       await db.update(nayaVideos).set({ [columns.status]: "failed", [columns.error]: message }).where(eq(nayaVideos.id, id));
@@ -432,7 +510,7 @@ async function startPost(platform: NayaSocialPlatform, workspaceId: string, id: 
   return true;
 }
 
-async function postToInstagram(workspaceId: string, id: string, kind: string, caption: string): Promise<Posted> {
+async function postToInstagram(workspaceId: string, { id, kind, ...content }: Source): Promise<Posted> {
   const settings = await settingsRow(workspaceId);
   const base = apiPublicUrl();
   if (!settings?.instagramAccessToken || !settings.instagramUserId || !base) throw new InstagramError("Akun Instagram sudah diputus.");
@@ -455,10 +533,11 @@ async function postToInstagram(workspaceId: string, id: string, kind: string, ca
     }
   }
   const url = await signedVideoUrl(base, id);
+  const caption = captionOf(content);
   return kind === "post" ? publishImage({ userId: settings.instagramUserId, token, imageUrl: url, caption }) : publishReel({ userId: settings.instagramUserId, token, videoUrl: url, caption });
 }
 
-async function postToFacebook(workspaceId: string, id: string, kind: string, caption: string): Promise<Posted> {
+async function postToFacebook(workspaceId: string, { id, kind, ...content }: Source): Promise<Posted> {
   const settings = await settingsRow(workspaceId);
   if (!settings?.facebookPageToken || !settings.facebookPageId) throw new FacebookError("Page Facebook sudah diputus.");
   let token: string;
@@ -469,7 +548,29 @@ async function postToFacebook(workspaceId: string, id: string, kind: string, cap
   }
   const file = Bun.file(filePath(id, kind));
   if (!(await file.exists())) throw new FacebookError("File konten tidak ada lagi.");
+  const caption = captionOf(content);
   return kind === "post" ? publishPagePhoto({ pageId: settings.facebookPageId, token, file, caption }) : publishPageReel({ pageId: settings.facebookPageId, token, file, caption });
+}
+
+/** The connected WordPress site with its Application Password, decrypted. */
+async function wordpressSite(settings: Settings) {
+  if (!settings.wordpressAppPassword || !settings.wordpressUrl || !settings.wordpressUsername) throw new WordPressError("Situs WordPress sudah diputus.");
+  try {
+    return { url: settings.wordpressUrl, username: settings.wordpressUsername, password: await decryptSecret(settings.wordpressAppPassword) };
+  } catch {
+    throw new WordPressError("Application Password WordPress tidak bisa dibaca lagi (ENCRYPTION_KEY berubah?). Hubungkan ulang situsnya.");
+  }
+}
+
+/** A blog becomes a WordPress post: its cover the featured image, its summary the excerpt. */
+async function postToWordPress(workspaceId: string, { id, kind, topic, title, caption, body }: Source): Promise<Posted> {
+  const settings = await settingsRow(workspaceId);
+  if (!settings) throw new WordPressError("Situs WordPress sudah diputus.");
+  const site = await wordpressSite(settings);
+  if (!body) throw new WordPressError("Artikel blog kosong.");
+  const cover = Bun.file(filePath(id, kind));
+  if (!(await cover.exists())) throw new WordPressError("Gambar sampul tidak ada lagi.");
+  return publishArticle(site, { title: title ?? topic, body, excerpt: caption, cover, status: settings.wordpressPostStatus as NayaWordPressPostStatus });
 }
 
 /* ---------- video-worker (x-internal-token + x-workspace-id) ---------- */
@@ -546,12 +647,12 @@ videosApi.post("/:id/finish", ...worker, async (c) => {
     .where(eq(nayaVideos.id, id));
   await audit(workspaceId, null, `naya.video.${result.status}`, "naya_video", id);
   /** Per platform: "started", "skipped" (not on, or already posted), or why it could not start. */
-  const posting: Partial<Record<NayaSocialPlatform, string>> = {};
-  // Posting otomatis is for reels; a post is posted when someone presses its button.
-  const settings = result.status === "done" && row.kind === "reel" ? await settingsRow(workspaceId) : undefined;
-  for (const platform of NAYA_SOCIAL_PLATFORMS) {
-    if (!settings || !PLATFORMS[platform].autoPost(settings)) continue;
-    // The reel is done either way; a posting problem shows on the reel, not as a failed finish.
+  const posting: Partial<Record<NayaPublishTarget, string>> = {};
+  const settings = result.status === "done" ? await settingsRow(workspaceId) : undefined;
+  for (const platform of NAYA_PUBLISH_TARGETS) {
+    const { autoKinds, autoPost } = PLATFORMS[platform];
+    if (!settings || !(autoKinds as readonly string[]).includes(row.kind) || !autoPost(settings)) continue;
+    // The content is done either way; a posting problem shows on it, not as a failed finish.
     posting[platform] = await startPost(platform, workspaceId, id, null).then((started) => (started ? "started" : "skipped"), (error: Error) => error.message);
     if (posting[platform] !== "started" && posting[platform] !== "skipped") {
       const { columns } = PLATFORMS[platform];

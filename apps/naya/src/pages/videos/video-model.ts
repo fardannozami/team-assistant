@@ -3,7 +3,7 @@ import { describeFailure } from '../../request-state.ts'
 
 type VideoStatus = 'queued' | 'running' | 'done' | 'failed'
 type PostStatus = 'publishing' | 'published' | 'failed'
-export type Platform = 'instagram' | 'facebook'
+export type Platform = 'instagram' | 'facebook' | 'wordpress'
 export type ContentKind = 'blog' | 'post' | 'reel'
 export interface Video {
   id: string
@@ -34,6 +34,10 @@ export interface Video {
   facebookPermalink: string | null
   facebookError: string | null
   facebookPostedAt: string | null
+  wordpressStatus: PostStatus | null
+  wordpressPermalink: string | null
+  wordpressError: string | null
+  wordpressPostedAt: string | null
 }
 
 /** What the Konten page makes; `file` is what the worker uploads. */
@@ -56,22 +60,24 @@ export const POST_STATUS: Record<PostStatus, { label: (name: string) => string; 
   failed: { label: (name) => `Gagal ke ${name}`, tone: 'bad' },
 }
 
-/** A reel's state on a platform, read from its per-platform fields. */
+/** Content's state on a platform, read from its per-platform fields. */
 export function postOf(video: Video, platform: Platform) {
-  return platform === 'instagram'
-    ? { status: video.instagramStatus, permalink: video.instagramPermalink, error: video.instagramError, postedAt: video.instagramPostedAt }
-    : { status: video.facebookStatus, permalink: video.facebookPermalink, error: video.facebookError, postedAt: video.facebookPostedAt }
+  return { status: video[`${platform}Status`], permalink: video[`${platform}Permalink`], error: video[`${platform}Error`], postedAt: video[`${platform}PostedAt`] }
 }
 
+/** Where each kind can go: posts and reels to the social platforms, a blog to WordPress. */
+export const PLATFORMS_OF: Record<ContentKind, Platform[]> = { blog: ['wordpress'], post: ['instagram', 'facebook'], reel: ['instagram', 'facebook'] }
+
 const DOCS = 'https://developers.facebook.com/docs'
-/** What each platform needs, for the settings cards and the reel's buttons. */
-export const PLATFORMS: Record<Platform, { name: string; tokenLabel: string; about: string; docs: string; wait: string }> = {
+/** What each platform needs, for the settings cards and the content's buttons. `action`: the button's verb. */
+export const PLATFORMS: Record<Platform, { name: string; tokenLabel: string; about: string; docs: string; wait: string; action: string }> = {
   instagram: {
     name: 'Instagram',
     tokenLabel: 'Access token Instagram',
     about: 'Butuh akun Instagram profesional (Bisnis atau Kreator) dan access token jangka panjang dari aplikasi Meta dengan izin instagram_business_content_publish. Token diperpanjang otomatis setiap kali memposting.',
     docs: `${DOCS}/instagram-platform/instagram-api-with-instagram-login/get-started`,
     wait: 'Instagram sedang mengambil dan memproses konten. Biasanya 1–5 menit.',
+    action: 'Posting',
   },
   facebook: {
     name: 'Facebook',
@@ -79,6 +85,15 @@ export const PLATFORMS: Record<Platform, { name: string; tokenLabel: string; abo
     about: 'Post dan Reels diposting ke Page Facebook. Butuh Page access token (bukan token akun pribadi) dari aplikasi Meta dengan izin pages_show_list, pages_read_engagement dan pages_manage_posts. Page token dari user token jangka panjang tidak kedaluwarsa.',
     docs: `${DOCS}/video-api/guides/reels-publishing`,
     wait: 'Konten sedang diunggah dan diproses Facebook. Biasanya 1–5 menit.',
+    action: 'Posting',
+  },
+  wordpress: {
+    name: 'WordPress',
+    tokenLabel: 'Application Password',
+    about: 'Artikel blog dikirim ke situs WordPress lewat REST API: gambar sampul jadi featured image, ringkasan jadi excerpt. Butuh akun Author, Editor, atau Administrator dan Application Password-nya (Pengguna › Profil › Application Passwords), bukan password login. Situs harus HTTPS.',
+    docs: 'https://make.wordpress.org/core/2020/11/05/application-passwords-integration-guide/',
+    wait: 'Gambar sampul dan artikel sedang dikirim ke WordPress. Biasanya kurang dari 1 menit.',
+    action: 'Kirim',
   },
 }
 
@@ -91,6 +106,8 @@ export interface VideoSettings {
   /** `account`: the Instagram username or the Page's name. `available`: the server can post there (Instagram needs API_PUBLIC_URL). */
   instagram: PostingAccount
   facebook: PostingAccount
+  /** `account`: the site's name. `postStatus`: whether a blog lands as a draft or is published right away. */
+  wordpress: PostingAccount & { url: string | null; username: string | null; postStatus: 'draft' | 'publish' }
   updatedAt: string | null
   updatedBy: string | null
 }

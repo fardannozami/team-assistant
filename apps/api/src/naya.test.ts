@@ -6,6 +6,7 @@ import { nayaBrandCompleteness, nayaBrandIdIn, nayaBrandMarker, nayaBrandPrompt,
 import { createApiTokenSchema, nayaJobCategory, nayaJobFinishSchema, nayaJobSchema, nayaJobUpdateSchema, nayaSees, nayaVideoFinishSchema, nayaVideoSchema, nayaVideoSettingsSchema } from "@repo/shared";
 import { apiPublicUrl, InstagramError, publishImage, publishReel, signedVideoUrl, validVideoSignature } from "./modules/naya/instagram.js";
 import { FacebookError, facebookPage, publishPagePhoto, publishPageReel } from "./modules/naya/facebook.js";
+import { articleHtml, publishArticle, wordpressAccount, wordpressBaseUrl, WordPressError } from "./modules/naya/wordpress.js";
 import { newSecret, safeEqual, sha256Hex } from "./modules/auth/login-links.js";
 import { handleRpc, type McpTool } from "./modules/mcp/protocol.js";
 import { READ_TOOLS } from "./modules/mcp/tools.js";
@@ -271,6 +272,79 @@ describe("video reels", () => {
     expect(nayaVideoSettingsSchema.parse({ facebookPageToken: " EAAabcdefghijklmnopqrstuvwxyz " })).toEqual({ facebookPageToken: "EAAabcdefghijklmnopqrstuvwxyz" });
     expect(nayaVideoSettingsSchema.parse({ facebookAutoPost: true })).toEqual({ facebookAutoPost: true });
     expect(nayaVideoSettingsSchema.safeParse({ facebookPageToken: "EAA abcdefghijklmnopqrstuvwxyz" }).success).toBe(false);
+  });
+
+  test("a WordPress address is https, without wp-admin, wp-json or a trailing slash", () => {
+    expect(wordpressBaseUrl(" https://blog.digdaya.co/wp-admin/ ")).toBe("https://blog.digdaya.co");
+    expect(wordpressBaseUrl("https://digdaya.co/blog/wp-json/wp/v2?x=1")).toBe("https://digdaya.co/blog");
+    expect(() => wordpressBaseUrl("http://blog.digdaya.co")).toThrow("harus HTTPS");
+    expect(() => wordpressBaseUrl("https://admin:pw@blog.digdaya.co")).toThrow(WordPressError);
+    expect(() => wordpressBaseUrl("bukan alamat")).toThrow(WordPressError);
+  });
+
+  test("WordPress is connected with all three fields at once; the post status is draft or publish", () => {
+    const connect = { wordpressUrl: "https://blog.digdaya.co", wordpressUsername: "naya", wordpressAppPassword: "abcd efgh ijkl mnop qrst uvwx" };
+    expect(nayaVideoSettingsSchema.parse(connect)).toEqual(connect);
+    expect(nayaVideoSettingsSchema.safeParse({ wordpressUrl: connect.wordpressUrl, wordpressUsername: "naya" }).success).toBe(false);
+    expect(nayaVideoSettingsSchema.parse({ wordpressPostStatus: "publish", wordpressAutoPost: true })).toEqual({ wordpressPostStatus: "publish", wordpressAutoPost: true });
+    expect(nayaVideoSettingsSchema.safeParse({ wordpressPostStatus: "pending" }).success).toBe(false);
+  });
+
+  // An IP literal: the public-address check then needs no DNS.
+  const site = { url: "https://93.184.215.14", username: "naya", password: "abcd efgh ijkl mnop" };
+
+  test("a blog goes to WordPress: the cover uploaded first, then the post with it as featured image", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      const url = String(input);
+      const data = url.endsWith("/wp/v2/media") ? { id: 31 } : url.endsWith("/wp/v2/posts") ? { id: 77, link: "https://93.184.215.14/cara-umkm/" } : { id: 31 };
+      return new Response(JSON.stringify(data), { status: 201, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const cover = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
+      expect(await publishArticle(site, { title: "Cara UMKM Memilih Kasir!", body: "## Kenapa\n\nKarena **cepat**.", excerpt: "Ringkas", cover, status: "draft" })).toEqual({ mediaId: "77", permalink: "https://93.184.215.14/cara-umkm/" });
+      expect(calls.map((call) => call.url)).toEqual(["https://93.184.215.14/wp-json/wp/v2/media", "https://93.184.215.14/wp-json/wp/v2/media/31", "https://93.184.215.14/wp-json/wp/v2/posts"]);
+      const upload = calls[0]!.init!.headers as Record<string, string>;
+      expect(upload["content-disposition"]).toBe('attachment; filename="cara-umkm-memilih-kasir.jpg"');
+      expect(upload.authorization).toBe(`Basic ${Buffer.from("naya:abcd efgh ijkl mnop").toString("base64")}`);
+      expect(calls[0]!.init!.redirect).toBe("manual");
+      const post = JSON.parse(String(calls[2]!.init!.body));
+      expect(post).toMatchObject({ title: "Cara UMKM Memilih Kasir!", excerpt: "Ringkas", status: "draft", featured_media: 31 });
+      expect(post.content).toContain("<h2>Kenapa</h2>");
+      expect(post.content).toContain("<strong>cepat</strong>");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("a WordPress account must write posts and upload files; a wrong password and a redirect are readable", async () => {
+    const original = globalThis.fetch;
+    const answer = (data: unknown, status = 200, headers: Record<string, string> = {}) => (async () => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } })) as unknown as typeof fetch;
+    const respond = (data: unknown) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+    try {
+      globalThis.fetch = (async (input: string | URL) => String(input).endsWith("/wp-json/")
+        ? respond({ name: "Blog Digdaya" })
+        : respond({ name: "Naya", capabilities: { edit_posts: true, upload_files: true, publish_posts: false } })) as typeof fetch;
+      expect(await wordpressAccount(site, "draft")).toEqual({ siteName: "Blog Digdaya", userName: "Naya" });
+      await expect(wordpressAccount(site, "publish")).rejects.toThrow("tidak bisa menerbitkan");
+      globalThis.fetch = answer({ capabilities: { read: true } });
+      await expect(wordpressAccount(site, "draft")).rejects.toThrow("Author, Editor, atau Administrator");
+      globalThis.fetch = answer({ code: "incorrect_password", message: "x" }, 401);
+      await expect(wordpressAccount(site, "draft")).rejects.toThrow("Username atau Application Password WordPress salah.");
+      globalThis.fetch = answer({ code: "rest_no_route" }, 404);
+      await expect(wordpressAccount(site, "draft")).rejects.toThrow("REST API WordPress tidak ditemukan");
+      globalThis.fetch = answer({}, 301, { location: "https://www.blog.digdaya.co/wp-json/wp/v2/users/me" });
+      await expect(wordpressAccount(site, "draft")).rejects.toThrow("mengalihkan ke https://www.blog.digdaya.co");
+      await expect(wordpressAccount({ ...site, url: "https://127.0.0.1" }, "draft")).rejects.toThrow("server publik");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("the article's Markdown becomes HTML for WordPress", () => {
+    expect(articleHtml("Halo *dunia*")).toBe("<p>Halo <em>dunia</em></p>\n");
   });
 
   test("posting needs the API's public https address", () => {

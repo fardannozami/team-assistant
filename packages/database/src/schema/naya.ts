@@ -197,6 +197,13 @@ export const nayaVideos = pgTable(
     facebookError: text("facebook_error"),
     facebookStartedAt: timestamp("facebook_started_at", { withTimezone: true }),
     facebookPostedAt: timestamp("facebook_posted_at", { withTimezone: true }),
+    /** Sending a blog to WordPress as a post: null (not sent) | publishing | published | failed. */
+    wordpressStatus: text("wordpress_status"),
+    wordpressPostId: text("wordpress_post_id"),
+    wordpressPermalink: text("wordpress_permalink"),
+    wordpressError: text("wordpress_error"),
+    wordpressStartedAt: timestamp("wordpress_started_at", { withTimezone: true }),
+    wordpressPostedAt: timestamp("wordpress_posted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -235,6 +242,15 @@ export const nayaVideoSettings = pgTable("naya_video_settings", {
   facebookPageName: text("facebook_page_name"),
   /** Post every finished reel to the Facebook Page right away, with its caption. */
   facebookAutoPost: boolean("facebook_auto_post").default(false).notNull(),
+  /** WordPress site the blogs are sent to (REST API, a username and an Application Password). */
+  wordpressUrl: text("wordpress_url"), // https, without a trailing slash
+  wordpressUsername: text("wordpress_username"),
+  wordpressAppPassword: text("wordpress_app_password"), // encrypted
+  wordpressAppPasswordHint: text("wordpress_app_password_hint"),
+  wordpressSiteName: text("wordpress_site_name"),
+  wordpressPostStatus: text("wordpress_post_status").notNull().default("draft"), // draft | publish
+  /** Send every finished blog to WordPress right away. */
+  wordpressAutoPost: boolean("wordpress_auto_post").default(false).notNull(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

@@ -539,6 +539,12 @@ export const NAYA_VIDEO_STATUSES = ["queued", "running", "done", "failed"] as co
 /** Where a finished reel can be posted. */
 export const NAYA_SOCIAL_PLATFORMS = ["instagram", "facebook"] as const;
 export type NayaSocialPlatform = (typeof NAYA_SOCIAL_PLATFORMS)[number];
+/** Where finished content can be sent: the social platforms (posts and reels) and WordPress (blogs). */
+export const NAYA_PUBLISH_TARGETS = [...NAYA_SOCIAL_PLATFORMS, "wordpress"] as const;
+export type NayaPublishTarget = (typeof NAYA_PUBLISH_TARGETS)[number];
+/** How a blog lands on WordPress: a draft an editor checks first, or published right away. */
+export const NAYA_WORDPRESS_POST_STATUSES = ["draft", "publish"] as const;
+export type NayaWordPressPostStatus = (typeof NAYA_WORDPRESS_POST_STATUSES)[number];
 /** Where a finished reel is on a platform: not posted (null), being posted, posted, or failed. */
 export const NAYA_POST_STATUSES = ["publishing", "published", "failed"] as const;
 
@@ -583,8 +589,18 @@ export const nayaVideoSettingsSchema = z
     /** A Facebook Page access token (pages_show_list, pages_read_engagement, pages_manage_posts). */
     facebookPageToken: z.string().trim().min(20, "Access token Facebook terlalu pendek").max(1000).regex(/^\S+$/, "Access token tidak boleh berisi spasi").optional(),
     facebookAutoPost: z.boolean().optional(),
+    /** A WordPress site, connected with all three: its address, a username and an Application Password. */
+    wordpressUrl: z.string().trim().url("Alamat situs WordPress tidak valid").max(300).optional(),
+    wordpressUsername: z.string().trim().min(1, "Username WordPress wajib diisi").max(100).optional(),
+    wordpressAppPassword: z.string().trim().min(16, "Application Password WordPress terlalu pendek").max(200).optional(),
+    wordpressPostStatus: z.enum(NAYA_WORDPRESS_POST_STATUSES).optional(),
+    wordpressAutoPost: z.boolean().optional(),
   })
-  .refine((settings) => Object.values(settings).some((value) => value !== undefined), "Tidak ada yang diubah.");
+  .refine((settings) => Object.values(settings).some((value) => value !== undefined), "Tidak ada yang diubah.")
+  .refine(
+    (settings) => [settings.wordpressUrl, settings.wordpressUsername, settings.wordpressAppPassword].every((value) => value === undefined) || [settings.wordpressUrl, settings.wordpressUsername, settings.wordpressAppPassword].every(Boolean),
+    "Isi alamat situs, username, dan Application Password WordPress sekaligus.",
+  );
 
 /**
  * What the worker reports when a job ends. `caption`: a reel's caption (hashtags included), a post's

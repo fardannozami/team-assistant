@@ -4,7 +4,7 @@ import { apiFetch } from '../../api.ts'
 import { formatBytes, formatDateTime, formatRelative } from '../../format.ts'
 import { Markdown } from '../../markdown.tsx'
 import { describeFailure } from '../../request-state.ts'
-import { KINDS, PLATFORMS, POST_STATUS, postOf, STATUS, type Platform, type Video } from './video-model.ts'
+import { KINDS, PLATFORMS, PLATFORMS_OF, POST_STATUS, postOf, STATUS, type Platform, type Video } from './video-model.ts'
 
 /** The MP4 or JPEG needs the sign-in header, so it is fetched as a blob instead of a plain src. */
 function useContentFile(id: string, enabled: boolean) {
@@ -91,12 +91,12 @@ function BlogArticle({ video }: { video: Video }) {
   </>
 }
 
-/** Where a finished reel or post stands on a platform, with its link, its error, and a button to post it (again). */
+/** Where finished content stands on a platform, with its link, its error, and a button to post it (again). */
 function PostRow({ video, platform, canPost, onChanged }: { video: Video; platform: Platform; canPost: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const post = postOf(video, platform)
-  const { name, wait } = PLATFORMS[platform]
+  const { name, wait, action } = PLATFORMS[platform]
   const start = async () => {
     if (post.status === 'failed' && !window.confirm(`Posting sebelumnya gagal. Pastikan konten ini belum muncul di ${name}, lalu posting lagi?`)) return
     setBusy(true)
@@ -108,9 +108,9 @@ function PostRow({ video, platform, canPost, onChanged }: { video: Video; platfo
   }
   return <>
     {post.status === 'publishing' && <p className="muted">{wait}</p>}
-    {post.status === 'published' && <p className="muted">Diposting ke {name} {formatRelative(post.postedAt ?? undefined)}.{post.permalink && <> <a href={post.permalink} target="_blank" rel="noopener">Buka di {name} ↗</a></>}</p>}
+    {post.status === 'published' && <p className="muted">{platform === 'wordpress' ? 'Dikirim' : 'Diposting'} ke {name} {formatRelative(post.postedAt ?? undefined)}.{post.permalink && <> <a href={post.permalink} target="_blank" rel="noopener">Buka di {name} ↗</a></>}</p>}
     {post.status === 'failed' && post.error && <p className="form-error">{name}: {post.error}</p>}
-    {canPost && (post.status === null || post.status === 'failed') && <div><button type="button" className="secondary-button" disabled={busy} onClick={start}>{post.status === 'failed' ? `Coba posting lagi ke ${name}` : `Posting ke ${name}`}</button></div>}
+    {canPost && (post.status === null || post.status === 'failed') && <div><button type="button" className="secondary-button" disabled={busy} onClick={start}>{post.status === 'failed' ? `Coba ${action.toLowerCase()} lagi ke ${name}` : `${action} ke ${name}`}</button></div>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </>
 }
@@ -122,8 +122,8 @@ export function VideoItem({ video, canPost, onChanged }: { video: Video; canPost
   const [error, setError] = useState<string>()
   const status = STATUS[video.status]
   const kind = KINDS[video.kind]
-  // A blog is copied or downloaded; reels and posts can also go to Instagram and Facebook.
-  const platforms = video.kind === 'blog' ? [] : Object.keys(PLATFORMS) as Platform[]
+  // A blog can go to WordPress; reels and posts to Instagram and Facebook.
+  const platforms = PLATFORMS_OF[video.kind]
   const publishing = platforms.some((platform) => postOf(video, platform).status === 'publishing')
   const postText = [video.caption, video.hashtags].filter(Boolean).join('\n\n')
 
