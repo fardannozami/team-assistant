@@ -306,9 +306,9 @@ describe("video reels", () => {
       const cover = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
       expect(await publishArticle(site, { title: "Cara UMKM Memilih Kasir!", body: "## Kenapa\n\nKarena **cepat**.", excerpt: "Ringkas", cover, status: "draft" })).toEqual({ mediaId: "77", permalink: "https://93.184.215.14/cara-umkm/" });
       expect(calls.map((call) => call.url)).toEqual(["https://93.184.215.14/wp-json/wp/v2/media", "https://93.184.215.14/wp-json/wp/v2/media/31", "https://93.184.215.14/wp-json/wp/v2/posts"]);
-      const upload = calls[0]!.init!.headers as Record<string, string>;
-      expect(upload["content-disposition"]).toBe('attachment; filename="cara-umkm-memilih-kasir.jpg"');
-      expect(upload.authorization).toBe(`Basic ${Buffer.from("naya:abcd efgh ijkl mnop").toString("base64")}`);
+      const upload = new Headers(calls[0]!.init!.headers);
+      expect(upload.get("content-disposition")).toBe('attachment; filename="cara-umkm-memilih-kasir.jpg"');
+      expect(upload.get("authorization")).toBe(`Basic ${Buffer.from("naya:abcd efgh ijkl mnop").toString("base64")}`);
       expect(calls[0]!.init!.redirect).toBe("manual");
       const post = JSON.parse(String(calls[2]!.init!.body));
       expect(post).toMatchObject({ title: "Cara UMKM Memilih Kasir!", excerpt: "Ringkas", status: "draft", featured_media: 31 });

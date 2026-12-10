@@ -165,7 +165,7 @@ function claimTurn(workspaceId: string): Turn | null {
 
 export const claudeFallbackApi = new Hono();
 
-const internalOnly = async (c: Context, next: () => Promise<void>) => {
+const internalOnly = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (getActorRole(c) !== "internal") throw new HttpError(403, "Hanya untuk claude-worker.");
   await next();
 };

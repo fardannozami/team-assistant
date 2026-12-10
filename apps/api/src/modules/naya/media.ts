@@ -14,7 +14,7 @@ export const mediaApi = new Hono();
 const DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+=*)$/;
 
 /** Hermes' cards belong to the operator workspace; the worker (internal token) may read any. */
-const operatorOrWorker = async (c: Context, next: () => Promise<void>) => {
+const operatorOrWorker = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (getActorRole(c) !== "internal" && !isOperatorWorkspace(getWorkspaceId(c))) {
     throw new HttpError(403, "Tim AI di server ini hanya untuk workspace pengelolanya.");
   }
