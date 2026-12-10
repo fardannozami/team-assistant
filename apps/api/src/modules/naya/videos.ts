@@ -37,11 +37,11 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 export const videosApi = new Hono();
 
-const canMake = async (c: Context, next: () => Promise<void>) => {
+const canMake = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (!nayaSees(getActorRole(c), "videos")) throw new HttpError(403, "Halaman ini tidak tersedia untuk peran Anda.");
   await next();
 };
-const internalOnly = async (c: Context, next: () => Promise<void>) => {
+const internalOnly = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (getActorRole(c) !== "internal") throw new HttpError(403, "Hanya untuk video-worker.");
   await next();
 };

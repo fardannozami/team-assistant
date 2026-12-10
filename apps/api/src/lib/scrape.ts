@@ -1,4 +1,4 @@
-import { assertPublicHost } from "./net.js";
+import { publicFetch } from "./net.js";
 
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 15_000;
@@ -122,8 +122,7 @@ export async function scrapePage(input: string): Promise<ScrapedPage> {
   let url = parseScrapeUrl(input);
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   for (let hop = 0; ; hop++) {
-    await assertPublicHost(url.hostname);
-    const response = await fetch(url, {
+    const response = await publicFetch(url, {
       redirect: "manual",
       signal,
       headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" },

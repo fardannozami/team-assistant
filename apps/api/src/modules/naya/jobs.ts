@@ -56,11 +56,11 @@ export const DEFAULT_PROPOSAL_RULES = `- 120–180 kata, bahasa Inggris profesio
 
 export const jobsApi = new Hono();
 
-const canUse = async (c: Context, next: () => Promise<void>) => {
+const canUse = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (!nayaSees(getActorRole(c), "jobs")) throw new HttpError(403, "Halaman ini tidak tersedia untuk peran Anda.");
   await next();
 };
-const internalOnly = async (c: Context, next: () => Promise<void>) => {
+const internalOnly = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (getActorRole(c) !== "internal") throw new HttpError(403, "Hanya untuk job-worker.");
   await next();
 };

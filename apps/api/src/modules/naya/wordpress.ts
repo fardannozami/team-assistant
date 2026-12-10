@@ -1,6 +1,6 @@
 import { Marked } from "marked";
 import type { NayaWordPressPostStatus as WordPressPostStatus } from "@repo/shared";
-import { assertPublicHost } from "../../lib/net.js";
+import { publicFetch } from "../../lib/net.js";
 
 // WordPress publishing (REST API, /wp-json/wp/v2): a blog article becomes a post, its cover the post's
 // featured image. Signs in with a WordPress username and an Application Password (Users › Profile ›
@@ -32,10 +32,6 @@ export function wordpressBaseUrl(input: string): string {
 
 async function wp<T>(site: WordPressSite, path: string, init: { method?: "GET" | "POST"; json?: unknown; file?: { blob: Blob; name: string } } = {}): Promise<T> {
   const url = `${site.url}/wp-json${path}`;
-  // Checked before every request: the address is the admin's, but DNS can change.
-  await assertPublicHost(new URL(url).hostname).catch(() => {
-    throw new WordPressError("Alamat situs WordPress tidak mengarah ke server publik.");
-  });
   const headers: Record<string, string> = { authorization: `Basic ${Buffer.from(`${site.username}:${site.password}`).toString("base64")}`, accept: "application/json" };
   let body: BodyInit | undefined;
   if (init.file) {
@@ -48,9 +44,13 @@ async function wp<T>(site: WordPressSite, path: string, init: { method?: "GET" |
   }
   let response: Response;
   try {
-    // No redirects: following one could send the password to another host.
-    response = await fetch(url, { method: init.method ?? "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(init.file ? 5 * 60_000 : 30_000) });
-  } catch {
+    // Checked on every request (the address is the admin's, but DNS can change), and no redirects:
+    // following one could send the password to another host.
+    response = await publicFetch(url, { method: init.method ?? "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(init.file ? 5 * 60_000 : 30_000) });
+  } catch (error) {
+    if ((error as Error).message.endsWith("does not resolve to a public address")) {
+      throw new WordPressError("Alamat situs WordPress tidak mengarah ke server publik.");
+    }
     throw new WordPressError("Situs WordPress tidak bisa dihubungi. Coba lagi nanti.");
   }
   if (response.status >= 300 && response.status < 400) throw new WordPressError(`Situs WordPress mengalihkan ke ${response.headers.get("location") ?? "alamat lain"}; pakai alamat itu.`);

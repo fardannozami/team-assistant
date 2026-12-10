@@ -105,6 +105,13 @@ describe.skipIf(!url)("tenant isolation", () => {
     ).toBe(400);
   });
 
+  test("the internal token is refused when the call came through the reverse proxy", async () => {
+    const internal = { "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": ws.a.id };
+    expect((await app.request("/standups/trigger", { method: "POST", headers: internal })).status).not.toBe(401);
+    expect((await app.request("/standups/trigger", { method: "POST", headers: { ...internal, "x-forwarded-for": "203.0.113.9" } })).status).toBe(401);
+    expect((await app.request("/standups/trigger", { method: "POST", headers: { ...internal, forwarded: "for=203.0.113.9" } })).status).toBe(401);
+  });
+
   test("AI keys are per workspace, encrypted, and never returned", async () => {
     const { encryptSecret } = await import("./lib/secrets.js");
     const { resolveAiConfig } = await import("./modules/ai/settings.js");

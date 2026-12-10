@@ -79,8 +79,8 @@ export const phoneNumberSchema = z
 export const createEmployeeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   phone: phoneNumberSchema,
-  teamId: z.string().uuid().nullish(),
-  roleId: z.string().uuid().nullish(),
+  teamId: z.guid().nullish(),
+  roleId: z.guid().nullish(),
   // Optional: designers on Figma have no GitHub account.
   githubLogin: z.string().trim().max(40).nullish(),
   shift: z.enum(EMPLOYEE_SHIFTS).optional(), // day when left out
@@ -89,8 +89,8 @@ export const createEmployeeSchema = z.object({
 
 export const updateEmployeeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200).optional(),
-  teamId: z.string().uuid().nullable().optional(),
-  roleId: z.string().uuid().nullable().optional(),
+  teamId: z.guid().nullable().optional(),
+  roleId: z.guid().nullable().optional(),
   isActive: z.boolean().optional(),
   shift: z.enum(EMPLOYEE_SHIFTS).optional(),
   lead: z.enum(EMPLOYEE_LEADS).nullable().optional(),
@@ -111,7 +111,7 @@ export const updateTeamSchema = z.object({
 });
 
 export const teamMemberSchema = z.object({
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
 });
 
 /** YYYY-MM-DD that is a real calendar day (not 2024-02-31 or 2024-13-45). */
@@ -126,7 +126,7 @@ export const standupDateSchema = z
   .refine(isRealIsoDate, "Date must be a real date in YYYY-MM-DD format");
 
 export const triggerStandupSchema = z.object({
-  employeeId: z.string().uuid().optional(),
+  employeeId: z.guid().optional(),
   // Which shift's employees to prompt; day when left out.
   shift: z.enum(EMPLOYEE_SHIFTS).optional(),
   date: standupDateSchema.optional(),
@@ -162,7 +162,7 @@ export const timezoneNameSchema = z
   .trim()
   .min(1)
   .max(64)
-  .refine(isValidTimezone, (tz) => ({ message: `Unknown time zone: ${tz}` }));
+  .refine(isValidTimezone, { error: (issue) => `Unknown time zone: ${String(issue.input)}` });
 
 export const updateCalendarSettingsSchema = z.object({
   country: z.string().trim().min(1).max(64).optional(),
@@ -243,7 +243,7 @@ export type SaveCheckinConfigInput = z.infer<typeof saveCheckinConfigSchema>;
 // Worker runs send `configId`; dashboard runs send `kind`.
 export const runCheckinSchema = z.object({
   kind: checkinKindSchema.optional(),
-  configId: z.string().uuid().optional(),
+  configId: z.guid().optional(),
   resend: z.boolean().optional(),
   force: z.boolean().optional(),
 });
@@ -265,7 +265,7 @@ export const updateWebUserSchema = z
   .refine((v) => v.role !== undefined || v.isActive !== undefined, "Nothing to update");
 
 /** The team member (WhatsApp number) a dashboard account belongs to; null unlinks it. */
-export const linkUserEmployeeSchema = z.object({ employeeId: z.string().uuid().nullable() });
+export const linkUserEmployeeSchema = z.object({ employeeId: z.guid().nullable() });
 
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
 
@@ -300,13 +300,13 @@ export const auditLogQuerySchema = z
     // Days in the workspace's timezone, both inclusive.
     from: standupDateSchema.optional(),
     to: standupDateSchema.optional(),
-    actor: z.string().uuid().optional(),
+    actor: z.guid().optional(),
     source: z.enum(AUDIT_SOURCES).optional(),
     area: z.enum(Object.keys(AUDIT_AREAS) as [AuditArea, ...AuditArea[]]).optional(),
     resource: z.string().min(1).max(64).optional(),
     resourceId: z.string().min(1).max(128).optional(),
     // The id of the last row of the previous page.
-    cursor: z.string().uuid().optional(),
+    cursor: z.guid().optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
   })
   .refine((v) => !v.from || !v.to || v.from <= v.to, "Tanggal awal harus sebelum tanggal akhir");
@@ -355,7 +355,7 @@ export const projectInputSchema = z
     members: z
       .array(
         z.object({
-          employeeId: z.string().uuid(),
+          employeeId: z.guid(),
           role: z.enum(PROJECT_MEMBER_ROLES),
           sharePercent: percent,
         }),
@@ -388,9 +388,9 @@ export const feeRangeSchema = z
 export const feeStatementInputSchema = z.object({
   from: isoDate,
   to: isoDate,
-  employeeId: z.string().uuid(),
+  employeeId: z.guid(),
   // Percents replacing the tier table's, per group.
-  percents: z.record(z.enum(FEE_GROUPS), z.number().finite().min(0).max(100)).optional(),
+  percents: z.partialRecord(z.enum(FEE_GROUPS), z.number().finite().min(0).max(100)).optional(),
 });
 
 export const feeSettingsSchema = z.object({
@@ -423,7 +423,7 @@ export const figmaFileTrackSchema = z.object({
 });
 
 export const figmaAccountMapSchema = z.object({
-  employeeId: z.string().uuid().nullable(),
+  employeeId: z.guid().nullable(),
 });
 
 /** Scopes of Naya agent tokens (Hermes agents calling /mcp). */
@@ -560,7 +560,7 @@ export const nayaVideoSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
   voiceover: z.boolean().default(true),
   /** Written and designed in this brand's voice and style (its Brand Bible). */
-  brandId: z.string().uuid().optional(),
+  brandId: z.guid().optional(),
 });
 
 /**
@@ -626,11 +626,11 @@ export const nayaInstructionSchema = z.object({
    * Who reviews the result: a team member's id, "auto" (the most available sales/PM member), or a
    * whole team ("all:design", "all:development").
    */
-  pic: z.union([z.literal("auto"), z.enum(NAYA_PIC_GROUPS), z.string().uuid()]).default("auto"),
+  pic: z.union([z.literal("auto"), z.enum(NAYA_PIC_GROUPS), z.guid()]).default("auto"),
   /** Where it goes after review; omitted: suggested from the agent and title when the AI is done. */
   next: z.enum(NAYA_NEXT_STEPS).optional(),
   /** The brand the work is for: its Brand Bible goes into the agents' prompt. */
-  brandId: z.string().uuid().optional(),
+  brandId: z.guid().optional(),
 });
 
 export type NayaInstruction = z.infer<typeof nayaInstructionSchema>;
@@ -667,7 +667,7 @@ export const nayaChecklistDecisionSchema = z
 
 /** Hand a card, or one item of it, to someone else on the team (an employee id), or a card to a whole team. */
 export const nayaPicSchema = z.object({
-  pic: z.union([z.enum(NAYA_PIC_GROUPS), z.string().uuid()]).nullable(),
+  pic: z.union([z.enum(NAYA_PIC_GROUPS), z.guid()]).nullable(),
   board: z.string().max(64).optional(),
 });
 
@@ -725,7 +725,7 @@ export function nayaLeadOf(lead: string | null | undefined): NayaGroup | null {
 /** Who continues a card after review: the team (or nobody), and a member of it (null: the most available). */
 export const nayaNextSchema = z.object({
   step: z.enum(NAYA_NEXT_STEPS).optional(),
-  pic: z.string().uuid().nullable(),
+  pic: z.guid().nullable(),
   board: z.string().max(64).optional(),
 });
 

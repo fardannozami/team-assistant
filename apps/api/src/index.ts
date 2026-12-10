@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import pino from "pino";
-import { auth } from "./modules/auth/index.js";
+import { auth, isInternalCall } from "./modules/auth/index.js";
 import { employeesApi } from "./modules/employees/index.js";
 import { rolesApi } from "./modules/roles/index.js";
 import { schedulesApi } from "./modules/schedules/index.js";
@@ -24,8 +24,6 @@ import { startAllWhatsApp, stopAllWhatsApp } from "./modules/whatsapp/service.js
 import { HttpError } from "./lib/http-error.js";
 import { isBadInputError } from "./lib/db.js";
 import { clientIp, rateLimit } from "./lib/rate-limit.js";
-import { secretEnv } from "./lib/env.js";
-import { safeEqual } from "./modules/auth/login-links.js";
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 
@@ -46,7 +44,7 @@ app.use(
   cors({
     origin: corsOrigin,
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "x-internal-token"],
+    allowHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   }),
 );
@@ -56,14 +54,12 @@ app.use(
 // (10.10.0.1), so an IP is the whole company. Signed-in calls are therefore
 // counted per token (generous: the dashboards poll every 5-15 s), and only
 // calls without one per IP. The scheduler and host workers are not limited.
-const INTERNAL_API_TOKEN = secretEnv("INTERNAL_API_TOKEN", "dev-internal-token");
 const apiLimit = rateLimit({
   name: "api",
   limit: 600,
   windowMs: 60_000,
   key: (c) => {
-    const internal = c.req.header("x-internal-token");
-    if (internal && safeEqual(internal, INTERNAL_API_TOKEN)) return null;
+    if (isInternalCall(c)) return null;
     const token = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
     return token ? `token:${Bun.hash(token).toString(36)}` : clientIp(c);
   },

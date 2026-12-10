@@ -84,7 +84,7 @@ githubApi.get("/setup", async (c) => {
   let workspaceId: string;
   let actorId: string | null;
   try {
-    const payload = await verify(state, STATE_SECRET);
+    const payload = await verify(state, STATE_SECRET, "HS256");
     if (payload.purpose !== "github-install" || typeof payload.workspaceId !== "string") throw new Error("bad state");
     workspaceId = payload.workspaceId;
     actorId = typeof payload.sub === "string" ? payload.sub : null;
@@ -117,7 +117,7 @@ githubApi.post("/link", canManage, async (c) => {
   let payload: Record<string, unknown>;
   try {
     if (typeof token !== "string") throw new Error("missing token");
-    payload = await verify(token, STATE_SECRET);
+    payload = await verify(token, STATE_SECRET, "HS256");
     if (payload.purpose !== "github-link" || typeof payload.installationId !== "string") throw new Error("bad token");
   } catch {
     throw new HttpError(400, "Tautan pemasangan GitHub tidak valid atau kedaluwarsa. Coba hubungkan lagi.");
