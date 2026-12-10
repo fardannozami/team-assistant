@@ -68,6 +68,13 @@ const apiLimit = rateLimit({
     return token ? `token:${Bun.hash(token).toString(36)}` : clientIp(c);
   },
 });
+// Internal app: also reached directly (API_PUBLIC_URL, signed media links), so every response,
+// errors included, tells crawlers not to index it. robots.txt covers crawlers that honour it.
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+});
+app.get("/robots.txt", (c) => c.text("User-agent: *\nDisallow: /\n"));
 app.use("*", (c, next) => (c.req.path === "/health" || c.req.path === "/ready" ? next() : apiLimit(c, next)));
 // Sign-in codes cannot be guessed (192 bits); this only stops floods. Shared by everyone behind the NAT.
 const signInLimit = rateLimit({ name: "sign-in", limit: 60, windowMs: 60_000 });

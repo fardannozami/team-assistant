@@ -1,0 +1,3 @@
+# Internal app: keep every crawler out.
+User-agent: *
+Disallow: /

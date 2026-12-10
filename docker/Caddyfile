@@ -66,6 +66,8 @@ daily.digdaya.co {
 		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Internal app: no search engine may index anything (pages, API, files).
+		X-Robots-Tag "noindex, nofollow, noarchive"
 	}
 
 	log {
@@ -116,5 +118,10 @@ naya.digdaya.co {
 
 	handle {
 		reverse_proxy 127.0.0.1:3001
+	}
+
+	header {
+		# Internal app: no search engine may index anything (pages, API, files).
+		X-Robots-Tag "noindex, nofollow, noarchive"
 	}
 }
