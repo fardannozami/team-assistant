@@ -30,7 +30,7 @@ import { chatKey, deleteNayaAgent, listNayaAgents, nayaPermissions, saveNayaAgen
 import { proxyChat } from "./chat.js";
 import { teamToday, withOwnTasks } from "./team.js";
 import { listWorkspaceRepos } from "../github/repos.js";
-import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
+import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, reopenForReview, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyCreators, notifyHandoffs } from "./notify.js";
 import { videosApi } from "./videos.js";
@@ -224,6 +224,18 @@ for (const action of ["reject", "retry"] as const) {
     return c.json({ ok: true });
   });
 }
+
+// A card approved too early goes back to review; its checklist opens again for the same PICs.
+nayaApi.post("/tasks/:id/rereview", ...team, async (c) => {
+  allow(c, "review");
+  const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
+  const actor = await actorOf(c);
+  const id = c.req.param("id");
+  await assertSeesCard(c, id, input.board);
+  const result = await reopenForReview(getWorkspaceId(c), input.board, id, input.note, actor);
+  await audit(getWorkspaceId(c), actor.id, "naya.rereview", "kanban_task", id, { board: input.board, assignee: result.assignee, from: result.status });
+  return c.json({ ok: true });
+});
 
 // Comments between people on a card stay in Naya (the agent never reads them); comments to the
 // agent go to Hermes above.
