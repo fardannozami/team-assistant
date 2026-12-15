@@ -68,7 +68,7 @@
 .ny-app .ny-menu-item:hover { background: var(--ny-surface-3); }
 
 /* Hermes notice under the bar */
-.ny-app .ny-notice { background: var(--ny-warning-soft); border: 1px solid var(--ny-warning-line); border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); margin: 0 0 var(--ny-space-4); padding: var(--ny-space-3) var(--ny-space-4); }
+.ny-app .ny-notice { background: var(--ny-warning-surface); border: 1px solid var(--ny-warning-line); border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); margin: 0 0 var(--ny-space-4); padding: var(--ny-space-3) var(--ny-space-4); }
 .ny-app.app-office .ny-notice { margin: var(--ny-space-3) var(--ny-space-4); }
 .ny-app .ny-notice strong { color: var(--ny-warning); font: 700 var(--ny-text-md)/1.5 var(--ny-font-sans); }
 

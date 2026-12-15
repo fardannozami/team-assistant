@@ -3,7 +3,7 @@
    and `--pill-*` tokens stay as they are for Kantor and the pages not redesigned yet.
 
    Light (default, also when the attribute is missing): cool, Trello-like surfaces with white cards.
-   Dark: NAYA DIGDAYA AI STUDIO — deep forest-charcoal, warm NAYA amber, calm emerald for actions.
+   Dark: NAYA DIGDAYA AI STUDIO — neutral charcoal in clear elevation steps, warm NAYA amber, calm emerald for actions.
    Text pairs are checked for WCAG AA (≥ 4.5:1; borders of controls, focus and status lines ≥ 3:1). */
 
 :root {
@@ -48,6 +48,9 @@
   --ny-danger-line: #d6584c;
   --ny-warning: #8a5300;
   --ny-warning-soft: #fdf3e2;
+  /* Large status areas (blocked banner, notices) may be quieter than badges; equal in light. */
+  --ny-danger-surface: #fdecea;
+  --ny-warning-surface: #fdf3e2;
   --ny-warning-line: #b5720f;
   --ny-success: #1a6b4a;
   --ny-success-soft: #e3f4ec;
@@ -142,65 +145,69 @@
 }
 
 :root[data-theme="dark"] {
-  --ny-bg: #101311;
-  --ny-board-bg: #0b0e0c;
-  --ny-column-bg: #151916;
-  --ny-column-review-bg: #2a2116;
-  --ny-surface: #1c231e;
-  --ny-card-bg: #1c231e;
-  --ny-card-muted-bg: #181e1a;
-  --ny-card-border: #313831;
-  --ny-surface-2: #1a211c;
-  --ny-surface-3: #232b25;
-  --ny-header-bg: #121613;
-  --ny-drawer-bg: #151a16;
+  /* Neutral charcoal with a clear elevation ladder: board 101214 < page/columns < surface-2 < cards and
+     floating panels < hover. Colour is kept for meaning (amber Review, emerald actions, status). */
+  --ny-bg: #141619;
+  --ny-board-bg: #101214;
+  --ny-column-bg: #1a1d21;
+  --ny-column-review-bg: #1f1d19;
+  --ny-surface: #23272d;
+  --ny-card-bg: #23272d;
+  --ny-card-muted-bg: #1d2024;
+  --ny-card-border: #30353c;
+  --ny-card-border-hover: #4a525c;
+  --ny-surface-2: #1d2024;
+  --ny-surface-3: #2c3138;
+  --ny-header-bg: #16181b;
+  --ny-drawer-bg: #1a1d21;
 
-  --ny-border: #313831;
-  --ny-border-strong: #6f7d72;
+  --ny-border: #2f343b;
+  --ny-border-strong: #6c7580;
 
-  --ny-text: #eeeae3;
-  --ny-text-muted: #a7b0a7;
-  --ny-text-dim: #8c958d;
+  --ny-text: #e3e6ea;
+  --ny-text-muted: #a6aeb8;
+  --ny-text-dim: #949da8;
 
-  --ny-accent: #f2b16b;
-  --ny-accent-line: #f2b16b;
-  --ny-accent-soft: #2a2116;
+  --ny-accent: #f0b26e;
+  --ny-accent-line: #d99a52;
+  --ny-accent-soft: #2b2419;
 
-  --ny-primary: #4fb986;
-  --ny-primary-hover: #5cc795;
-  --ny-on-primary: #0b0e0c;
-  --ny-primary-soft: #203d2d;
+  --ny-primary: #56ad87;
+  --ny-primary-hover: #62b892;
+  --ny-on-primary: #0e1512;
+  --ny-primary-soft: #1b3027;
 
-  --ny-danger: #ff9d8f;
-  --ny-danger-soft: #4a231f;
-  --ny-danger-line: #d9695a;
-  --ny-warning: #eab474;
-  --ny-warning-soft: #412f1d;
-  --ny-warning-line: #f2b16b;
-  --ny-success: #74c59a;
-  --ny-success-soft: #203d2d;
-  --ny-info: #a9d4ff;
-  --ny-info-soft: #1b2a3a;
+  --ny-danger: #ff9e94;
+  --ny-danger-soft: #3a2123;
+  --ny-danger-line: #e0736a;
+  --ny-warning: #ecb877;
+  --ny-warning-soft: #33291c;
+  --ny-danger-surface: #2a1f22;
+  --ny-warning-surface: #2a251d;
+  --ny-warning-line: #d99a52;
+  --ny-success: #7ccaa0;
+  --ny-success-soft: #1b3027;
+  --ny-info: #9cc8f5;
+  --ny-info-soft: #1b2532;
 
-  --ny-prio-high: #f87171;
-  --ny-prio-medium: #fbbf24;
-  --ny-prio-low: #60a5fa;
-  --ny-prio-none: #3d4a42;
+  --ny-prio-high: #f07a7a;
+  --ny-prio-medium: #f0b84a;
+  --ny-prio-low: #6aa8f0;
+  --ny-prio-none: #48505a;
 
   --ny-focus: #8cc8ff;
-  --ny-overlay: rgb(6 9 7 / .72);
-  --ny-shadow-card: 0 1px 2px rgb(0 0 0 / .45);
-  --ny-shadow-card-hover: 0 2px 6px rgb(0 0 0 / .5);
-  --ny-card-border-hover: #46504a;
-  --ny-shadow-raised: 0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #313831;
-  --ny-shadow-drawer: 12px 0 40px rgb(0 0 0 / .45);
-  --ny-shadow-sheet: -12px 0 40px rgb(0 0 0 / .45);
+  --ny-overlay: rgb(5 6 8 / .66);
+  --ny-shadow-card: 0 1px 2px rgb(0 0 0 / .35);
+  --ny-shadow-card-hover: 0 2px 8px rgb(0 0 0 / .45);
+  --ny-shadow-raised: 0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #363c44;
+  --ny-shadow-drawer: 12px 0 40px rgb(0 0 0 / .5);
+  --ny-shadow-sheet: -12px 0 40px rgb(0 0 0 / .5);
 
-  --ny-scrollbar-thumb: rgb(238 234 227 / .12);
-  --ny-scrollbar-thumb-hover: rgb(238 234 227 / .3);
+  --ny-scrollbar-thumb: rgb(227 230 234 / .12);
+  --ny-scrollbar-thumb-hover: rgb(227 230 234 / .28);
 
-  --ny-tooltip-bg: #eeeae3;
-  --ny-tooltip-fg: #0b0e0c;
+  --ny-tooltip-bg: #e3e6ea;
+  --ny-tooltip-fg: #141619;
 
   --ny-avatar-1-bg: #1d3150; --ny-avatar-1-fg: #b8d4ff;
   --ny-avatar-2-bg: #1d3a2c; --ny-avatar-2-fg: #9fdcbc;

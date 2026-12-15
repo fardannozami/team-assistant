@@ -42,8 +42,8 @@
 /* ---------- Banners and state panels ---------- */
 
 .ny-banner { align-items: center; background: var(--ny-info-soft); border: 1px solid var(--ny-border); border-left: 3px solid var(--ny-info); border-radius: var(--ny-radius-md); color: var(--ny-text); display: flex; flex-wrap: wrap; font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); gap: var(--ny-space-1) var(--ny-space-3); padding: var(--ny-space-2) var(--ny-space-3); }
-.ny-banner[data-tone="warning"] { background: var(--ny-warning-soft); border-color: var(--ny-warning-line); border-left-color: var(--ny-warning-line); }
-.ny-banner[data-tone="danger"] { background: var(--ny-danger-soft); border-color: var(--ny-danger-line); border-left-color: var(--ny-danger-line); }
+.ny-banner[data-tone="warning"] { background: var(--ny-warning-surface); border-color: var(--ny-warning-line); border-left-color: var(--ny-warning-line); }
+.ny-banner[data-tone="danger"] { background: var(--ny-danger-surface); border-color: var(--ny-danger-line); border-left-color: var(--ny-danger-line); }
 
 .ny-state { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); color: var(--ny-text); display: grid; font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); gap: var(--ny-space-2); justify-items: start; max-width: 640px; padding: var(--ny-space-6); }
 .ny-state[data-tone="warning"] { border-left: 4px solid var(--ny-warning-line); }
