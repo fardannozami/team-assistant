@@ -1,0 +1,120 @@
+/* App shell: top bar, menu drawer, account menu (NAYA_REDESIGN_RULES.md §3.4). Colours come from
+   ny-tokens.css only. Selectors are scoped under .ny-app so they win over the older global rules
+   (header, nav a, aside, .brand…) without editing those files.
+
+   Kantor contract: on Kantor the bar is exactly --ny-header-h tall (49px, 45px at ≤ 700px), because
+   .office-stage is calc(100dvh - 49px / 45px). Nothing here changes inside .office-stage. Other pages on a
+   phone (< 768px) get a 52px bar (one roomy row: menu, NAYA / page, status dot, theme, avatar). */
+
+/* ---------- Utilities ---------- */
+
+.ny-sr-only { border: 0; clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+.ny-kbd { border: 1px solid var(--ny-border-strong); border-bottom-width: 2px; border-radius: var(--ny-radius-sm); color: var(--ny-text); font: 600 11px/1 var(--ny-font-mono); padding: 1px 5px; }
+
+/* ---------- Page background (Kantor keeps its own) ---------- */
+
+.ny-app:not(.app-office) { background: var(--ny-bg); }
+.ny-main:focus { outline: none; }
+
+.ny-skip-link { background: var(--ny-primary); border-radius: var(--ny-radius-md); color: var(--ny-on-primary); font: 600 var(--ny-text-sm)/1.2 var(--ny-font-sans); left: var(--ny-space-3); padding: var(--ny-space-2) var(--ny-space-3); position: fixed; text-decoration: none; top: -100px; z-index: calc(var(--ny-z-drawer) + 1); }
+.ny-skip-link:focus { top: var(--ny-space-2); }
+
+/* ---------- Focus ring (replaces the old amber outline inside the shell) ---------- */
+
+.ny-app :is(.ny-header, .ny-drawer, .ny-skip-link) :is(a, button):focus-visible,
+.ny-app .ny-skip-link:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+
+/* ---------- Icon button ---------- */
+
+.ny-icon-button { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--ny-radius-md); color: var(--ny-text-muted); cursor: pointer; display: inline-flex; flex: none; font: 400 18px/1 var(--ny-font-sans); height: 36px; justify-content: center; padding: 0; transition: background-color var(--ny-duration-fast) var(--ny-ease), color var(--ny-duration-fast) var(--ny-ease); width: 36px; }
+.ny-icon-button:hover, .ny-icon-button[aria-expanded="true"] { background: var(--ny-surface-3); color: var(--ny-text); }
+
+/* ---------- Top bar ---------- */
+
+.ny-app .ny-header { align-items: center; background: var(--ny-header-bg); border: 0; border-bottom: 1px solid var(--ny-border); box-sizing: border-box; color: var(--ny-text); display: flex; flex-wrap: nowrap; font: 400 var(--ny-text-md)/1.2 var(--ny-font-sans); gap: var(--ny-space-3); height: var(--ny-header-h); justify-content: space-between; letter-spacing: normal; margin: 0; padding: 0 var(--ny-space-4); position: relative; z-index: var(--ny-z-header); }
+.ny-app:not(.app-office) .ny-header { position: sticky; top: 0; }
+.ny-header-start, .ny-header-end { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-header-start { flex: 1 1 auto; }
+.ny-header-end { flex: none; }
+.ny-header-trail { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; white-space: nowrap; }
+.ny-app .ny-header-brand { border-radius: var(--ny-radius-sm); color: var(--ny-accent); font: 800 var(--ny-text-md)/1 var(--ny-font-sans); letter-spacing: .1em; padding: var(--ny-space-1) 2px; text-decoration: none; }
+.ny-header-sep { color: var(--ny-text-dim); }
+.ny-header-page { color: var(--ny-text); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Connection status: dot + text; the dot turns into "!" when stale/failed (not colour alone). */
+.ny-sync { align-items: center; border: 1px solid var(--ny-border); border-radius: var(--ny-radius-pill); color: var(--ny-text-muted); display: inline-flex; font: 500 var(--ny-text-xs)/1 var(--ny-font-sans); gap: 6px; padding: 6px 10px; white-space: nowrap; }
+.ny-sync-dot { background: var(--ny-success); border-radius: 50%; flex: none; height: 8px; width: 8px; }
+.ny-sync[data-state="pending"] .ny-sync-dot { animation: ny-pulse 1.2s ease-in-out infinite; background: var(--ny-text-dim); }
+.ny-sync[data-state="stale"] { background: var(--ny-warning-soft); border-color: var(--ny-warning-line); color: var(--ny-warning); }
+.ny-sync[data-state="failed"] { background: var(--ny-danger-soft); border-color: var(--ny-danger-line); color: var(--ny-danger); }
+.ny-sync:is([data-state="stale"], [data-state="failed"]) .ny-sync-dot { align-items: center; background: currentColor; display: inline-flex; height: 14px; justify-content: center; width: 14px; }
+.ny-sync:is([data-state="stale"], [data-state="failed"]) .ny-sync-dot::after { color: var(--ny-surface); content: '!'; font: 800 10px/1 var(--ny-font-sans); }
+@keyframes ny-pulse { 50% { opacity: .35; } }
+
+/* Account */
+.ny-account { position: relative; }
+.ny-account-button { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--ny-radius-pill); color: var(--ny-text); cursor: pointer; display: inline-flex; font: inherit; gap: var(--ny-space-2); height: 36px; max-width: 240px; padding: 0 var(--ny-space-3) 0 2px; }
+.ny-account-button:hover, .ny-account-button[aria-expanded="true"] { background: var(--ny-surface-3); }
+.ny-avatar { align-items: center; background: var(--ny-primary-soft); border-radius: 50%; color: var(--ny-success); display: inline-flex; flex: none; font: 700 var(--ny-text-xs)/1 var(--ny-font-sans); height: 32px; justify-content: center; letter-spacing: .02em; width: 32px; }
+.ny-account-text { display: grid; line-height: 1.15; min-width: 0; text-align: left; }
+.ny-account-name { font-size: var(--ny-text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-account-role { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-account-panel { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); box-shadow: var(--ny-shadow-raised); display: grid; gap: 2px; min-width: 240px; padding: 6px; position: absolute; right: 0; top: calc(100% + 6px); z-index: var(--ny-z-popover); }
+.ny-account-panel[hidden] { display: none; }
+.ny-account-who { border-bottom: 1px solid var(--ny-border); display: grid; gap: 2px; margin-bottom: var(--ny-space-1); padding: var(--ny-space-2) 10px 10px; }
+.ny-account-who-name { font-weight: 600; }
+.ny-account-who-meta { color: var(--ny-text-muted); font-size: var(--ny-text-xs); overflow-wrap: anywhere; }
+.ny-app .ny-menu-item { align-items: center; background: none; border: 0; border-radius: var(--ny-radius-md); color: var(--ny-text); cursor: pointer; display: flex; font: 500 var(--ny-text-md)/1.2 var(--ny-font-sans); gap: var(--ny-space-2); min-height: 40px; padding: var(--ny-space-2) 10px; text-align: left; text-decoration: none; width: 100%; }
+.ny-app .ny-menu-item:hover { background: var(--ny-surface-3); }
+
+/* Hermes notice under the bar */
+.ny-app .ny-notice { background: var(--ny-warning-soft); border: 1px solid var(--ny-warning-line); border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); margin: 0 0 var(--ny-space-4); padding: var(--ny-space-3) var(--ny-space-4); }
+.ny-app.app-office .ny-notice { margin: var(--ny-space-3) var(--ny-space-4); }
+.ny-app .ny-notice strong { color: var(--ny-warning); font: 700 var(--ny-text-md)/1.5 var(--ny-font-sans); }
+
+/* ---------- Menu drawer (over the page, closed by default) ---------- */
+
+.ny-drawer-backdrop { background: var(--ny-overlay); inset: 0; position: fixed; z-index: var(--ny-z-backdrop); }
+.ny-app .ny-drawer { background: var(--ny-drawer-bg); border: 0; border-right: 1px solid var(--ny-border); bottom: 0; box-shadow: var(--ny-shadow-drawer); box-sizing: border-box; color: var(--ny-text); display: flex; flex-direction: column; font: 400 var(--ny-text-md)/1.4 var(--ny-font-sans); gap: var(--ny-space-5); left: 0; overflow-y: auto; padding: var(--ny-space-4) var(--ny-space-3); position: fixed; top: 0; width: min(300px, 86vw); z-index: var(--ny-z-drawer); }
+.ny-app .ny-drawer[hidden] { display: none; }
+.ny-drawer-head { align-items: center; display: flex; gap: var(--ny-space-2); justify-content: space-between; padding-left: var(--ny-space-2); }
+.ny-app .ny-brand { border-radius: var(--ny-radius-sm); display: grid; gap: 4px; text-decoration: none; }
+.ny-brand-mark { color: var(--ny-accent); font: 800 22px/1 var(--ny-font-sans); letter-spacing: .12em; }
+.ny-brand-sub { color: var(--ny-text-muted); font: 600 10px/1 var(--ny-font-sans); letter-spacing: .16em; }
+
+.ny-app .ny-nav { display: grid; gap: 2px; margin: 0; overflow: visible; }
+.ny-app .ny-nav-link { align-items: center; background: transparent; border: 0; border-radius: var(--ny-radius-md); color: var(--ny-text-muted); cursor: pointer; display: flex; font: 500 var(--ny-text-md)/1.2 var(--ny-font-sans); gap: var(--ny-space-3); justify-content: flex-start; min-height: 40px; padding: var(--ny-space-2) 10px; position: relative; text-decoration: none; white-space: normal; }
+.ny-app .ny-nav-link:hover { background: var(--ny-surface-3); color: var(--ny-text); }
+.ny-app .ny-nav-link[aria-current="page"] { background: var(--ny-primary-soft); color: var(--ny-text); font-weight: 600; }
+.ny-app .ny-nav-link[aria-current="page"]::before { background: var(--ny-primary); border-radius: 2px; bottom: var(--ny-space-2); content: ''; left: 0; position: absolute; top: var(--ny-space-2); width: 3px; }
+.ny-nav-icon { color: var(--ny-text-dim); display: inline-flex; flex: none; font-size: var(--ny-text-lg); justify-content: center; width: 20px; }
+.ny-nav-link[aria-current="page"] .ny-nav-icon { color: var(--ny-primary); }
+.ny-app .ny-nav-external { gap: 6px; margin-top: 9px; }
+.ny-app .ny-nav-external > svg, .ny-app .ny-menu-item > svg { color: var(--ny-text-dim); flex: none; }
+.ny-app .ny-nav-external::after { border-top: 1px solid var(--ny-border); content: ''; left: 10px; position: absolute; right: 10px; top: -6px; }
+
+
+/* ---------- Narrow screens ---------- */
+
+/* Below 768px the bar is one row: menu · NAYA / page title (truncates) · status dot · theme · avatar initials.
+   The sync time and the name/role are words for screen readers only (the dot still turns into "!"). */
+@media (max-width: 767px) {
+  /* Not on Kantor (its stage height is tied to 45/49px): a 52px bar, so 44px targets have air around them. */
+  .ny-app:not(.app-office) { --ny-header-h: 52px; }
+  .ny-app .ny-header { gap: var(--ny-space-1); padding: 0 var(--ny-space-1); }
+  .ny-header-start, .ny-header-end { gap: var(--ny-space-1); }
+  .ny-header-trail { gap: 6px; }
+  /* 44px touch targets. */
+  .ny-header .ny-icon-button, .ny-drawer .ny-icon-button { height: var(--ny-tap); width: var(--ny-tap); }
+  .ny-account-button { height: var(--ny-tap); justify-content: center; padding: 0; width: var(--ny-tap); }
+  .ny-account-text { display: none; }
+  .ny-sync { background: none; border: 0; padding: 0 var(--ny-space-1); }
+  .ny-sync:is([data-state="stale"], [data-state="failed"]) { background: none; }
+  .ny-sync-text { border: 0; clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+  .ny-app .ny-nav-link { min-height: var(--ny-tap); }
+  .ny-account-panel { max-width: calc(100vw - 2 * var(--ny-space-2)); min-width: min(240px, calc(100vw - 2 * var(--ny-space-2))); }
+}
+/* Only on very narrow phones (< 360px) does the NAYA mark give way to the page title. */
+@media (max-width: 359px) {
+  .ny-header-brand, .ny-header-sep { display: none; }
+}
