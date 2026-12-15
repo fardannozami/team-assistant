@@ -7,7 +7,7 @@ import { Settings } from './pages/Settings.tsx'
 import { Content } from './pages/Content.tsx'
 import { Jobs } from './pages/Jobs.tsx'
 import { Brands } from './pages/Brands.tsx'
-import { TaskBoard } from './pages/TaskBoard.tsx'
+import { BoardPage } from './pages/board/BoardPage.tsx'
 import { MyTasks } from './pages/MyTasks.tsx'
 import { LOCKED_EVENT, loadMe, MeContext, type Me } from './access.ts'
 import { consumeAuthRedirect, setToken } from './api.ts'
@@ -77,7 +77,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     onSignedOut()
   }
 
-  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <TaskBoard/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Brands' ? <Brands/> : <Settings/>
+  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <BoardPage/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Brands' ? <Brands/> : <Settings/>
 
   // The bar sits outside <main> (a banner landmark). Kantor's stage is sized against its fixed height.
   return <div className={`app ny-app${page === 'Office' ? ' app-office' : ''}`}>
