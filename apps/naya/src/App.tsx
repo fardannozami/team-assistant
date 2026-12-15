@@ -86,7 +86,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     <NavDrawer open={menuOpen} drawerRef={drawer} pages={menu} current={page} onNavigate={navigate} onClose={closeMenu}/>
     <AppHeader page={page} menuOpen={menuOpen} menuButtonRef={menuButton} onToggleMenu={() => (menuOpen ? closeMenu() : setMenuOpen(true))} onHome={() => navigate(HOME)}
       sync={syncStatus(dashboard)} theme={theme} onToggleTheme={toggleTheme} user={me.user} onSignOut={signOut}/>
-    <main id="konten" ref={main} tabIndex={-1} className={`ny-main${page === 'Task Board' ? ' ny-main--flush' : ''}`}>
+    <main id="konten" ref={main} tabIndex={-1} className={`ny-main${page === 'Task Board' || page === 'My Tasks' ? ' ny-main--flush' : ''}`}>
       {!me.hermes && <section className="ny-notice" role="alert"><strong>Hermes belum terhubung.</strong> API daily belum diberi HERMES_BRIDGE_URL dan BRIDGE_TOKEN, jadi kantor dan papan tugas kosong.</section>}
       {content}
     </main></div>
