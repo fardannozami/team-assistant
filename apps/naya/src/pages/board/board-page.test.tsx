@@ -32,9 +32,9 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.uns
 
 const ONE_BOARD: TaskBoardSnapshot['boards'] = [{ slug: 'default', name: 'Default', current: true, total: 0 }]
 
-async function renderBoard(me: Me, tasks: Task[] = TASKS, boards: TaskBoardSnapshot['boards'] = ONE_BOARD) {
+async function renderBoard(me: Me, tasks: Task[] = TASKS, boards: TaskBoardSnapshot['boards'] = ONE_BOARD, brands: unknown[] = []) {
   const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: tasks }, boards, fetchedAt: '2026-12-15T03:00:00.000Z' }
-  const answers: Record<string, unknown> = { tasks: snapshot, cards: CARDS, people: [], office: { stations: [] }, brands: { brands: [], canEdit: false } }
+  const answers: Record<string, unknown> = { tasks: snapshot, cards: CARDS, people: [], office: { stations: [] }, brands: { brands, canEdit: false } }
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
     return new Response(JSON.stringify(answers[path] ?? {}))
@@ -242,19 +242,39 @@ describe('Papan Tugas', () => {
     expect(document.querySelector('.ny-board-bar select')).toBeNull()
   })
 
-  it('uses Radix selects for the instruction form\'s own pickers; legacy pickers stay native (G-61)', async () => {
+  it('builds the whole instruction form from redesign primitives: Radix pickers, lucide attach button (G-61, G-87)', async () => {
     const boards = [{ slug: 'default', name: 'Default', current: true, total: 5 }, { slug: 'riset', name: 'Riset', current: false, total: 0 }]
-    await renderBoard(OWNER, TASKS, boards)
+    const brands = [{ id: 'b_dig', name: 'Digdaya', isDefault: true }, { id: 'b_kopi', name: 'Kopi Nusantara', isDefault: false }]
+    await renderBoard({ ...OWNER, can: { ...OWNER.can, see: { ...OWNER.can.see, brands: true } } }, TASKS, boards, brands)
     await press('n')
     const dialog = document.querySelector('[role="dialog"]')!
     const triggers = [...dialog.querySelectorAll<HTMLElement>('[role="combobox"]')]
-    expect(triggers.map((node) => node.getAttribute('aria-label'))).toEqual(['Board', 'Setelah review'])
-    expect(triggers[1]!.textContent).toContain('Otomatis')
-    // What is left of native <select> is legacy only (PicSelect; BrandSelect when there are brands): LEGACY-HOLD.
-    const native = [...dialog.querySelectorAll('select')].filter((node) => node.getAttribute('aria-hidden') !== 'true')
-    expect(native.map((node) => node.closest('label')?.textContent ?? '').some((text) => /^(Board|Setelah review)/.test(text.trim()))).toBe(false)
-    expect(native.length).toBe(1)
-    expect(native[0]!.closest('label')?.textContent).toContain('PIC (yang mereview hasilnya)')
+    expect(triggers.map((node) => node.getAttribute('aria-label'))).toEqual(['Brand', 'Board', 'PIC (yang mereview hasilnya)', 'Setelah review'])
+    expect(triggers[0]!.textContent).toContain('Digdaya (default)') // starts on the default brand, as before
+    expect(triggers[2]!.textContent).toContain('Otomatis')
+    expect(triggers[3]!.textContent).toContain('Otomatis')
+    // No native <select> left (Radix keeps a hidden one for forms, aria-hidden), no legacy chip, no emoji.
+    expect([...dialog.querySelectorAll('select')].filter((node) => node.getAttribute('aria-hidden') !== 'true')).toHaveLength(0)
+    expect(dialog.querySelector('.select-label, .chip-button, .image-attach')).toBeNull()
+    expect(dialog.textContent).not.toMatch(/[\u{1F300}-\u{1FAFF}\u2715]/u)
+    const attach = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Lampirkan gambar')
+    expect(attach?.classList.contains('ny-btn')).toBe(true)
+    expect(attach?.querySelector('svg')).not.toBeNull()
+  })
+
+  it('shows a missing title under the Judul field and keeps the actions in the pinned footer', async () => {
+    await renderBoard(OWNER)
+    await press('n')
+    const dialog = document.querySelector('[role="dialog"]')!
+    const form = dialog.querySelector('form')!
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    const input = dialog.querySelector<HTMLInputElement>('input.ny-input')!
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    const message = document.getElementById(input.getAttribute('aria-describedby')!)
+    expect(message?.textContent).toBe('Judul wajib diisi.')
+    expect(message?.closest('.ny-field')).toBe(input.closest('.ny-field'))
+    expect(document.activeElement).toBe(input)
+    expect(dialog.querySelector('.ny-instruction-foot .ny-form-actions')?.textContent).toContain('Kirim ke Naya')
   })
 
   it('opens the filter popover with "F" and closes it with Escape', async () => {

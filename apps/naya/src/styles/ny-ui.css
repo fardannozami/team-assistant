@@ -24,6 +24,19 @@
 .ny-hint { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.5 var(--ny-font-sans); letter-spacing: normal; margin: 0; }
 .ny-count { justify-self: end; }
 .ny-form-actions { display: flex; flex-wrap: wrap; gap: var(--ny-space-2); justify-content: flex-end; }
+.ny-label-row { align-items: baseline; display: flex; gap: var(--ny-space-2); justify-content: space-between; }
+.ny-field-error { color: var(--ny-danger); font: 600 var(--ny-text-xs)/1.4 var(--ny-font-sans); margin: 0; }
+.ny-field .ny-input[aria-invalid="true"] { border-color: var(--ny-danger-line); }
+/* A quiet explanation inside a form: muted text on surface-2 with a leading lucide icon. */
+.ny-note { align-items: flex-start; background: var(--ny-surface-2); border-radius: var(--ny-radius-md); color: var(--ny-text-muted); display: flex; gap: var(--ny-space-2); padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-note svg { flex: none; margin-top: 1px; }
+.ny-note p { font: 400 var(--ny-text-xs)/1.5 var(--ny-font-sans); margin: 0; }
+
+/* Instruksi ke Naya: one type size for every control, one rhythm for every row, and the actions pinned
+   to the bottom of the scrolling modal body (its padding is space-4 space-5 space-5). */
+.ny-instruction .ny-form-grid { row-gap: var(--ny-space-4); }
+.ny-instruction .ny-textarea { font-size: var(--ny-text-sm); }
+.ny-instruction-foot { background: var(--ny-surface); border-top: 1px solid var(--ny-border); bottom: calc(-1 * var(--ny-space-5)); display: grid; gap: var(--ny-space-3); margin: 0 calc(-1 * var(--ny-space-5)) calc(-1 * var(--ny-space-5)); padding: var(--ny-space-3) var(--ny-space-5) var(--ny-space-4); position: sticky; z-index: 1; }
 
 .ny-fieldset { border: 0; display: grid; gap: 2px; margin: 0; min-width: 0; padding: 0; }
 .ny-legend { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.2 var(--ny-font-sans); letter-spacing: .06em; margin-bottom: var(--ny-space-1); padding: 0; text-transform: uppercase; }
@@ -71,10 +84,14 @@
 .ny-modal-top { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-2); margin: 0 0 2px; }
 .ny-modal-top > .ny-modal-eyebrow { margin: 0; }
 .ny-modal-body { padding: var(--ny-space-4) var(--ny-space-5) var(--ny-space-5); }
+.ny-modal-body { overscroll-behavior: contain; scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
+.ny-modal-body::-webkit-scrollbar { width: 6px; }
+.ny-modal-body::-webkit-scrollbar-track { background: transparent; }
+.ny-modal-body::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
 .ny-modal strong { font: inherit; font-weight: 700; }
 
 /* A Radix Select as a form field fills its column (the toolbar one is capped at 260px). */
-.ny-field-select { max-width: none; width: 100%; }
+.ny-field-select { font-weight: 400; max-width: none; width: 100%; }
 
 /* Legacy pickers and the image field, reused as-is inside the modal. */
 .ny-modal .select-label { align-items: stretch; color: var(--ny-text); display: grid; font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); gap: 6px; letter-spacing: normal; }
