@@ -306,6 +306,11 @@ Tests:
 - `vitest` in `apps/naya`.
 - CI does not run Hermes.
 
+**Without an API (design review):** `cd apps/naya && bun run dev:mock` serves Naya on :3001 with sample
+data drawn in the browser: no daily API, database, Docker or Hermes. Its personas, scenarios, frozen clock
+and control panel are described in `apps/naya/mock/README.md`. The harness lives in `apps/naya/mock` and
+is never part of the app's bundle.
+
 ## Upgrading Hermes
 
 Bump the tag and digest in `docker/hermes.Dockerfile` together. Use the `stable` tag's version from

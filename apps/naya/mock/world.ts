@@ -1,0 +1,496 @@
+// The mock's in-memory world: the dummy data plus what people do to it in this tab (instructions,
+// checklist decisions, new content, jobs, brands). Work "happens" on timers that run when the next
+// request comes in, so cards, content and jobs move on by themselves while the pages poll.
+// Reloading the page starts over from fixtures.ts.
+
+import { nayaBrandCompleteness, nayaBrandGaps, nayaBrandMarker, nayaNextStep, type NayaBrandInput } from '@repo/shared'
+import { rosterAgent } from '@repo/shared/naya-roster'
+import type { Me } from '../src/access.ts'
+import type { Brand } from '../src/pages/brands/brand-model.ts'
+import type { Job, Section } from '../src/pages/jobs/job-model.ts'
+import type { Platform, Video } from '../src/pages/videos/video-model.ts'
+import type { CardSummary, Checklist, ChecklistItem, ChecklistStatus, InboxEntry, Member, NayaPool, NextPlan, TeamPresence } from '../src/types.ts'
+import * as F from './fixtures.ts'
+import { dataUrlBlob } from './media.ts'
+import { SCENARIO } from './scenario.ts'
+
+export class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+const iso = () => new Date().toISOString()
+export const uuid = () => crypto.randomUUID()
+
+/* ---------- Who is asking ---------- */
+
+const STAFF = ['Owner', 'Admin', 'PM']
+const ADMINS = ['Owner', 'Admin']
+
+export function personaOf(token: string | null): F.Persona | null {
+  const key = token?.startsWith('mock-') ? token.slice(5) : ''
+  return key in F.PERSONAS ? F.PERSONAS[key as F.PersonaKey] : null
+}
+
+export function meOf(persona: F.Persona): Me {
+  const staff = STAFF.includes(persona.role)
+  const admin = ADMINS.includes(persona.role)
+  return {
+    user: { id: persona.id, name: persona.name, email: persona.email, role: persona.role, employeeId: persona.employeeId, lead: persona.lead },
+    can: {
+      instruct: staff, review: staff, comment: true, manageAgents: admin,
+      chat: F.NAYA_AGENTS.filter((agent) => agent.hasKey && agent.chatRoles.includes(persona.role)).map((agent) => agent.profile),
+      see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, brands: staff },
+    },
+    agents: F.NAYA_AGENTS,
+    hermes: true,
+  }
+}
+
+const poolOf = (employeeId: string | null) => F.PEOPLE.find((person) => person.id === employeeId)?.pool ?? null
+
+/* ---------- State ---------- */
+
+/** The review scenario (mock/scenario.ts) decides the starting data: none at all, or extra cards. */
+const seeded = <T>(make: () => T[]): T[] => (SCENARIO === 'kosong' ? [] : make())
+
+export const world = {
+  tasks: seeded(() => (SCENARIO === 'ramai' ? [...F.initialTasks(), ...F.crowdTasks()] : F.initialTasks())),
+  videos: seeded(F.initialVideos),
+  jobs: seeded(F.initialJobs),
+  brands: seeded(() => F.BRANDS.map((brand) => ({ ...brand }))),
+  videoSettings: structuredClone(F.VIDEO_SETTINGS),
+  jobSettings: { ...F.JOB_SETTINGS },
+  media: new Map<string, Blob>(),
+  jobImages: new Map<string, Blob>(),
+}
+let sequence = 0
+const next = () => ++sequence
+
+/* ---------- Time passing ---------- */
+
+const steps: { at: number; run: () => void }[] = []
+function later(ms: number, run: () => void) {
+  steps.push({ at: Date.now() + ms, run })
+}
+/** Runs whatever was due by now, oldest first. */
+export function advance(now = Date.now()) {
+  steps.sort((a, b) => a.at - b.at)
+  while (steps.length && steps[0]!.at <= now) steps.shift()!.run()
+}
+
+/* ---------- Team members ---------- */
+
+const PRESENCE_RANK: Record<TeamPresence, number> = { standby: 0, working: 1, absent: 2, resting: 3 }
+const inReview = () => world.tasks.filter((task) => task.status === 'review')
+
+export function members(): Member[] {
+  const load = new Map<string, number>()
+  for (const task of inReview()) for (const row of task.items) if (row.status === 'in_progress' && row.picEmployeeId) load.set(row.picEmployeeId, (load.get(row.picEmployeeId) ?? 0) + 1)
+  return F.PEOPLE.map((person) => ({ id: person.id, name: person.name, team: person.team, lead: person.lead, pool: person.pool, presence: person.presence, userId: person.userId, load: load.get(person.id) ?? 0 }))
+}
+
+function mostAvailable(pool: NayaPool): Member | undefined {
+  return members()
+    .filter((member) => member.pool === pool && member.presence !== 'resting')
+    .sort((a, b) => PRESENCE_RANK[a.presence] - PRESENCE_RANK[b.presence] || a.load - b.load || a.name.localeCompare(b.name))[0]
+}
+
+export const nameOf = (employeeId: string | null) => F.PEOPLE.find((person) => person.id === employeeId)?.name ?? null
+
+/* ---------- Kanban cards: who sees what, checklist, inbox ---------- */
+
+export type TaskRecord = F.TaskRecord
+export const keyOf = (task: Pick<TaskRecord, 'board' | 'id'>) => `${task.board}:${task.id}`
+export const findTask = (id: string, board?: string | null) => world.tasks.find((task) => task.id === id && task.board === (board || 'default'))
+
+/** The cards someone without the "allTasks" view may open (null: everything), as the API decides. */
+export function visibleKeys(persona: F.Persona): Set<string> | null {
+  if (STAFF.includes(persona.role)) return null
+  const me = persona.employeeId
+  const pool = poolOf(me)
+  const keys = new Set<string>()
+  for (const task of world.tasks) {
+    const own = task.pic === me || task.nextPic === me || (!!pool && task.picGroup === pool) || (!!persona.lead && task.nextStep === persona.lead && !task.continuedTo)
+    const items = task.items.filter((row) => row.picEmployeeId === me)
+    if (own || items.length) keys.add(keyOf(task))
+    for (const row of items) if (row.sourceTaskId) keys.add(`${task.board}:${row.sourceTaskId}`)
+  }
+  return keys
+}
+
+const planned = (task: TaskRecord) => (task.status === 'review' || task.status === 'done') && !task.continuesFrom && !task.continuedTo
+const stepOf = (task: TaskRecord) => task.nextStep ?? nayaNextStep({ title: task.title, assignee: task.assignee ?? null })
+
+function nextPlan(task: TaskRecord): NextPlan {
+  const step = stepOf(task)
+  if (step === 'none') return { step, pic: null, suggested: null }
+  const person = task.nextPic ? members().find((member) => member.id === task.nextPic) : mostAvailable(step)
+  return { step, pic: task.nextPic, suggested: person ? { id: person.id, name: person.name, presence: person.presence } : null }
+}
+
+function newItem(task: TaskRecord, title: string, sourceTaskId: string | null): ChecklistItem {
+  const now = iso()
+  const agent = sourceTaskId ? (findTask(sourceTaskId, task.board)?.assignee ?? null) : (task.assignee ?? null)
+  return { id: `ci-m${next()}`, title, agent, sourceTaskId, picEmployeeId: task.picGroup ? null : task.pic, status: 'in_progress', note: null, version: 1, decidedAt: null, handedAt: now, updatedAt: now }
+}
+
+/** A card in review gets its items the first time anyone looks (each subtask's result, then its own). */
+function seedItems(task: TaskRecord) {
+  if (task.status !== 'review' || task.items.length) return
+  const children = task.children.map((id) => findTask(id, task.board)).filter((child): child is TaskRecord => !!child)
+  task.items = [...children.map((child) => newItem(task, child.title, child.id)), newItem(task, children.length ? `Hasil akhir: ${task.title}` : task.title, null)]
+}
+
+export function checklistOf(task: TaskRecord): Checklist {
+  seedItems(task)
+  return {
+    status: task.status, pic: task.pic, pool: task.picPool, group: task.picGroup,
+    continuesFrom: task.continuesFrom, continuedTo: task.continuedTo, continuedStep: task.continuedStep,
+    next: planned(task) ? nextPlan(task) : null,
+    items: task.items,
+  }
+}
+
+export function cardSummaries(): (CardSummary & { pool: NayaPool | null })[] {
+  return world.tasks.map((task) => {
+    seedItems(task)
+    return {
+      board: task.board, taskId: task.id, pic: task.pic, picName: nameOf(task.pic), pool: task.picPool, group: task.picGroup,
+      next: task.status === 'review' && planned(task) ? nextPlan(task) : null,
+      done: task.items.filter((row) => row.status === 'done').length, total: task.items.length,
+    }
+  })
+}
+
+const STALE_MS = 48 * 60 * 60 * 1000
+
+/** Tugas Saya: cards in review with items waiting on this person (or on anyone who reviews). */
+export function inbox(persona: F.Persona): InboxEntry[] {
+  const me = persona.employeeId
+  const canReview = STAFF.includes(persona.role)
+  const myPool = poolOf(me)
+  const entries: InboxEntry[] = []
+  for (const task of inReview()) {
+    seedItems(task)
+    const mine = (pic: string | null) => pic === me || (!pic && (task.picGroup ? task.picGroup === myPool : canReview))
+    const waiting = task.items.length ? task.items.filter((row) => row.status === 'in_progress' && mine(row.picEmployeeId)) : mine(task.pic) ? [] : null
+    if (waiting === null || (task.items.length && !waiting.length)) continue
+    const since = waiting.length ? Math.min(...waiting.map((row) => Date.parse(row.handedAt ?? row.updatedAt))) : null
+    entries.push({ id: task.id, board: task.board, title: task.title, assignee: task.assignee ?? null, pending: waiting.length, total: task.items.length, waitingSince: since === null ? null : new Date(since).toISOString(), stale: since !== null && Date.now() - since > STALE_MS })
+  }
+  return entries.sort((a, b) => Number(b.stale) - Number(a.stale) || (a.waitingSince ?? '').localeCompare(b.waitingSince ?? ''))
+}
+
+/* ---------- Kanban work: instruct, hand over, decide, continue ---------- */
+
+const AGENT_BY_WORD: [RegExp, string][] = [
+  [/riset|prospek|research|kompetitor/i, 'naya-1a'], [/hook|email|outreach/i, 'naya-1c'], [/proposal|pitch|deck/i, 'naya-2a'],
+  [/prd|transkrip|backlog|user stor/i, 'naya-2b'], [/laporan|report|status proyek/i, 'naya-2c'], [/desain|design|ui|ux|wireframe|landing/i, 'naya-3a'],
+  [/copy|microcopy|token/i, 'naya-3b'], [/tren|trend/i, 'naya-4a'], [/studi kasus|case study|portofolio/i, 'naya-5a'],
+  [/artikel|blog|seo/i, 'naya-5b'], [/video|reels|naskah/i, 'naya-5c'], [/instagram|konten|post|visual/i, 'naya-5d'],
+]
+const pickAgent = (title: string) => AGENT_BY_WORD.find(([pattern]) => pattern.test(title))?.[1] ?? 'claude'
+const agentLabel = (code: string | undefined) => (code && rosterAgent(code)?.name) || code || 'agent'
+
+function resultFor(task: TaskRecord, version: number): string {
+  const feedback = task.items.filter((row) => row.note).map((row) => `- ${row.title}: ${row.note}`).join('\n')
+  return `## Ringkasan
+Draf **${task.title}** dari ${agentLabel(task.assignee)} (mode mock: isi ini contoh, bukan hasil AI sungguhan).
+${version > 1 ? `\n## Perubahan di versi ${version}\n${feedback || '- Menindaklanjuti feedback reviewer.'}\n` : ''}
+## Poin utama
+- Kebutuhan inti dirangkum dari instruksi dan Brand Bible.
+- Asumsi yang perlu dicek reviewer ditandai **tebal**.
+- Langkah berikutnya diusulkan di tabel bawah.
+
+## Rencana kerja
+| Langkah | Pemilik | Target |
+|---|---|---|
+| Validasi asumsi dengan klien | PIC kartu | 2 hari |
+| Susun versi final | ${agentLabel(task.assignee)} | 1 hari |
+| Serah terima ke tim | Sales/PM | 1 hari |`
+}
+
+const countTables = (markdown: string) => (markdown.match(/^\|\s*:?-{3,}/gm) ?? []).length
+
+function handOver(task: TaskRecord) {
+  if (task.status !== 'running') return
+  const version = Math.max(1, ...task.items.map((row) => row.version))
+  const now = iso()
+  task.status = 'review'
+  task.result = resultFor(task, version)
+  task.exportInfo = { tables: countTables(task.result), slides: 0 }
+  if (!task.pic && !task.picGroup) task.pic = mostAvailable(task.picPool ?? 'review')?.id ?? null
+  if (task.items.length) for (const row of task.items) { if (row.status === 'in_progress') { row.handedAt = now; row.updatedAt = now } }
+  else seedItems(task)
+  task.comments.push({ author: task.assignee ?? 'naya', body: version > 1 ? `Versi ${version} siap direview.` : 'Hasil siap direview.', createdAt: now })
+}
+
+/** Queue → the agent starts → hands over for review. */
+function work(task: TaskRecord, startIn: number, reviewIn: number) {
+  later(startIn, () => {
+    if (!['triage', 'todo', 'ready', 'scheduled'].includes(task.status)) return
+    task.status = 'running'
+    task.startedAt = iso()
+    task.assignee ??= pickAgent(task.title)
+    task.lastError = undefined
+    task.comments.push({ author: task.assignee, body: 'Mulai mengerjakan.', createdAt: iso() })
+  })
+  later(reviewIn, () => handOver(task))
+}
+
+export function instruct(input: { title: string; body?: string; pic?: string; next?: 'design' | 'development' | 'none'; board?: string; brandId?: string }, persona: F.Persona) {
+  const board = input.board || 'default'
+  const brand = input.brandId ? world.brands.find((item) => item.id === input.brandId) : undefined
+  if (input.brandId && !brand) throw new HttpError(400, 'Brand tidak dikenal.')
+  const group = input.pic === 'all:design' ? 'design' : input.pic === 'all:development' ? 'development' : null
+  const pic = !input.pic || input.pic === 'auto' || group ? null : input.pic
+  if (pic && !F.PEOPLE.some((person) => person.id === pic)) throw new HttpError(400, 'PIC tidak dikenal.')
+  const created = F.task({
+    id: `t_${300 + next()}`, board, title: input.title.trim(), status: 'triage', createdAt: iso(), createdBy: persona.name,
+    body: [input.body?.trim(), brand && nayaBrandMarker(brand)].filter(Boolean).join('\n\n'),
+    pic, picGroup: group, picPool: group ?? poolOf(pic) ?? 'review', nextStep: input.next ?? null,
+  })
+  world.tasks.unshift(created)
+  work(created, 6_000, 22_000)
+  return { id: created.id, board }
+}
+
+type Outcome = 'wait' | 'approve' | 'changes' | 'reject'
+function cardOutcome(statuses: ChecklistStatus[]): Outcome {
+  if (!statuses.length || statuses.includes('in_progress')) return 'wait'
+  if (statuses.includes('rejected')) return 'reject'
+  if (statuses.includes('feedback')) return 'changes'
+  return 'approve'
+}
+
+export function decide(task: TaskRecord, itemId: string, status: ChecklistStatus, note: string | undefined, persona: F.Persona): Outcome {
+  if (task.status !== 'review') throw new HttpError(409, 'Checklist hanya bisa diputuskan saat kartu menunggu review.')
+  const row = task.items.find((item) => item.id === itemId)
+  if (!row) throw new HttpError(404, 'Item checklist tidak dikenal.')
+  const mine = row.picEmployeeId === persona.employeeId || (!row.picEmployeeId && !!task.picGroup && task.picGroup === poolOf(persona.employeeId))
+  if (!mine && !STAFF.includes(persona.role)) throw new HttpError(403, 'Item ini milik PIC lain.')
+  if ((status === 'feedback' || status === 'rejected') && !note?.trim()) throw new HttpError(400, 'Catatan wajib diisi untuk Feedback dan Ditolak.')
+  const now = iso()
+  Object.assign(row, { status, note: note?.trim() || null, decidedAt: status === 'in_progress' ? null : now, updatedAt: now })
+  const outcome = cardOutcome(task.items.map((item) => item.status))
+  if (outcome === 'wait') return outcome
+  if (outcome === 'approve') {
+    task.status = 'done'
+    task.completedAt = now
+    task.comments.push({ author: persona.name, body: `Semua ${task.items.length} item checklist Selesai.`, createdAt: now })
+    return outcome
+  }
+  const handoff = task.items
+    .filter((item) => item.status === 'feedback' || item.status === 'rejected')
+    .map((item) => `- ${item.status === 'rejected' ? 'Ditolak' : 'Feedback'} · ${item.title} (v${item.version}): ${item.note ?? ''}`)
+    .join('\n')
+  for (const item of task.items) if (item.status !== 'done') Object.assign(item, { status: 'in_progress', decidedAt: null, handedAt: null, updatedAt: now, version: item.version + 1 })
+  if (outcome === 'changes') {
+    task.status = 'running'
+    task.comments.push({ author: persona.name, body: handoff, createdAt: now })
+    later(15_000, () => handOver(task))
+  } else {
+    task.status = 'blocked'
+    task.comments.push({ author: 'naya', body: `BLOCKED: [Ditolak oleh ${persona.name}] ${handoff}`, createdAt: now })
+  }
+  return outcome
+}
+
+export function review(task: TaskRecord, action: 'reject' | 'retry', note: string | undefined, persona: F.Persona) {
+  const now = iso()
+  if (action === 'reject') {
+    if (!note?.trim()) throw new HttpError(400, 'Alasan penolakan wajib diisi.')
+    task.status = 'blocked'
+    task.comments.push({ author: 'naya', body: `BLOCKED: [Ditolak oleh ${persona.name}] ${note.trim()}`, createdAt: now })
+    return
+  }
+  if (note?.trim()) task.comments.push({ author: persona.name, body: note.trim(), createdAt: now })
+  task.status = 'ready'
+  task.lastError = undefined
+  work(task, 4_000, 18_000)
+}
+
+export function setCardPic(task: TaskRecord, pic: string | null) {
+  const group = pic === 'all:design' ? 'design' : pic === 'all:development' ? 'development' : null
+  const person = group ? null : pic
+  if (person && !F.PEOPLE.some((member) => member.id === person)) throw new HttpError(400, 'PIC tidak dikenal.')
+  for (const row of task.items) if (row.status === 'in_progress' && row.picEmployeeId === task.pic) row.picEmployeeId = person
+  task.pic = person
+  task.picGroup = group
+  if (group) task.picPool = group
+}
+
+export function setNext(task: TaskRecord, input: { step?: 'design' | 'development' | 'none'; pic: string | null }, persona: F.Persona) {
+  const canPlan = STAFF.includes(persona.role)
+  if (input.step && input.step !== stepOf(task) && !canPlan) throw new HttpError(403, 'Hanya Sales/PM atau Admin yang bisa mengganti tim berikutnya.')
+  if (!canPlan && persona.lead !== stepOf(task)) throw new HttpError(403, 'Hanya lead tim tujuan yang bisa memilih anggotanya.')
+  const step = input.step ?? stepOf(task)
+  if (input.pic && poolOf(input.pic) !== step) throw new HttpError(400, 'Anggota itu bukan bagian dari tim tujuan.')
+  task.nextStep = step
+  task.nextPic = step === 'none' ? null : input.pic
+}
+
+export function continueCard(task: TaskRecord, step: 'design' | 'development', note: string | undefined, githubRepo: string | undefined, persona: F.Persona) {
+  if (task.status !== 'done') throw new HttpError(409, 'Kartu bisa dilanjutkan setelah semua item checklist Selesai.')
+  if (task.continuedTo) throw new HttpError(409, `Kartu ini sudah dilanjutkan (#${task.continuedTo}).`)
+  const repo = step === 'development' && githubRepo ? (githubRepo === 'new' ? `digdaya/${task.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '')}` : githubRepo) : null
+  const extra = (note ? `\n\nCatatan dari reviewer: ${note}` : '') + (repo ? `\n\nRepo GitHub proyek ini: https://github.com/${repo}` : '')
+  const created = F.task({
+    id: `t_${300 + next()}`, board: task.board, status: 'todo', createdAt: iso(), createdBy: persona.name,
+    title: (step === 'design' ? `Design requirement: ${task.title}` : `PRD & spesifikasi: ${task.title}`).slice(0, 200),
+    assignee: step === 'design' ? 'naya-3a' : 'naya-2b',
+    body: (step === 'design'
+      ? 'Lanjutan dari hasil yang sudah direview dan disetujui Sales/PM. Susun design requirement untuk desainer: tujuan, pengguna, user flow, daftar layar dan state-nya, microcopy, dan kriteria selesai.'
+      : 'Lanjutan dari hasil yang sudah direview dan disetujui Sales/PM. Susun PRD untuk developer: tujuan, fitur urut prioritas, user story dengan acceptance criteria, usulan endpoint API, dan backlog.') + extra,
+    parents: [task.id], continuesFrom: task.id, picPool: step, pic: task.nextStep === step ? task.nextPic : null, nextStep: 'none',
+  })
+  world.tasks.unshift(created)
+  task.children.push(created.id)
+  task.continuedTo = created.id
+  task.continuedStep = step
+  work(created, 5_000, 20_000)
+  return { id: created.id, board: task.board, step, githubRepo: repo }
+}
+
+/* ---------- Konten ---------- */
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+export function createVideo(input: { kind: Video['kind']; topic: string; durationSec?: number; voiceover?: boolean; notes?: string }, persona: F.Persona): Video {
+  const created = F.video({
+    id: uuid(), kind: input.kind, topic: input.topic.trim(), status: 'queued', createdAt: iso(), createdBy: persona.name,
+    durationSec: input.kind === 'reel' ? (input.durationSec ?? 30) : 0, voiceover: input.voiceover ?? true, notes: input.notes?.trim() || null,
+  })
+  world.videos.unshift(created)
+  render(created, 3_000, created.kind === 'reel' ? 20_000 : 14_000)
+  return created
+}
+
+function render(video: Video, startIn: number, doneIn: number) {
+  later(startIn, () => {
+    if (video.status !== 'queued') return
+    video.status = 'running'
+    video.startedAt = iso()
+  })
+  later(doneIn, () => finishVideo(video))
+}
+
+function finishVideo(video: Video) {
+  if (video.status !== 'running') return
+  const title = capitalize(video.topic)
+  Object.assign(video, {
+    status: 'done', finishedAt: iso(), title,
+    caption: video.kind === 'blog' ? `Ringkasan: ${title}. Panduan singkat untuk pemilik usaha.` : `${title} ✨ Simpan post ini dan bagikan ke tim Anda!${video.kind === 'reel' ? ' #umkm #digdaya' : ''}`,
+    body: video.kind === 'blog' ? `${F.BLOG_BODY}\n\n_(Artikel contoh dari mode mock untuk topik: ${video.topic})_` : null,
+    hashtags: video.kind === 'post' ? '#umkm #bisnisdigital #digdaya' : null,
+    fileBytes: video.kind === 'reel' ? 3_407_872 + video.durationSec * 40_000 : 205_000,
+  })
+  const settings = world.videoSettings
+  const targets: Platform[] = video.kind === 'blog' ? ['wordpress'] : ['instagram', 'facebook']
+  for (const platform of targets) if (settings[platform].connected && settings[platform].autoPost) publish(video, platform)
+}
+
+export function publish(video: Video, platform: Platform) {
+  video[`${platform}Status`] = 'publishing'
+  video[`${platform}Error`] = null
+  later(8_000, () => {
+    if (video[`${platform}Status`] !== 'publishing') return
+    const slug = video.id.slice(0, 8)
+    video[`${platform}Status`] = 'published'
+    video[`${platform}PostedAt`] = iso()
+    video[`${platform}Permalink`] = platform === 'wordpress' ? `${world.videoSettings.wordpress.url ?? 'https://blog.digdaya.test'}/?p=${slug}` : platform === 'instagram' ? `https://www.instagram.com/p/MOCK${slug}/` : `https://www.facebook.com/${slug}`
+  })
+}
+
+/* ---------- Job Analyzer ---------- */
+
+const hash = (text: string) => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7)
+
+export function createJob(input: { platform?: string; jobUrl?: string; pageText?: string; fields?: Job['fields']; extra?: string; goal?: number; images?: { section: Section; dataUrl: string }[] }, persona: F.Persona): Job {
+  const fields = Object.fromEntries(Object.entries(input.fields ?? {}).filter(([, value]) => typeof value === 'string' && value.trim())) as Job['fields']
+  if (!input.jobUrl?.trim() && !input.pageText?.trim() && !fields.title && !fields.desc && !input.images?.length) throw new HttpError(400, 'Isi link, teks halaman, judul/deskripsi, atau screenshot lowongan.')
+  const id = uuid()
+  for (const image of input.images ?? []) world.jobImages.set(`${id}:${image.section}`, dataUrlBlob(image.dataUrl))
+  const job: Job = {
+    id, platform: input.platform || 'Upwork', jobUrl: input.jobUrl?.trim() || null, status: 'queued', error: null, title: fields.title ?? null,
+    score: null, decision: null, winChance: null, goal: input.goal ?? 2, proposalStatus: 'Draft', proposalFormat: null, sentDate: null, tag: null,
+    createdAt: iso(), startedAt: null, finishedAt: null, createdBy: persona.name, pageText: input.pageText?.trim() || null, fields,
+    extra: input.extra?.trim() || null, imageSections: (input.images ?? []).map((image) => image.section), result: null, analysis: null, proposalText: null, externalId: null,
+  }
+  world.jobs.unshift(job)
+  analyze(job, 3_000, 15_000)
+  return job
+}
+
+export function analyze(job: Job, startIn: number, doneIn: number) {
+  later(startIn, () => {
+    if (job.status !== 'queued') return
+    job.status = 'running'
+    job.startedAt = iso()
+  })
+  later(doneIn, () => finishJob(job))
+}
+
+function finishJob(job: Job) {
+  if (job.status !== 'running') return
+  const title = job.title || job.fields.title || (job.jobUrl ? `Lowongan dari ${new URL(job.jobUrl, 'https://x.test').hostname}` : 'Lowongan tanpa judul')
+  const score = 52 + (hash(title) % 42)
+  const decision = score >= 75 ? 'APPLY' : score >= 60 ? 'CONSIDER' : 'SKIP'
+  const analyzed = F.jobFromSeed({ n: 900 + next(), title, score, decision, winChance: score >= 80 ? 'tinggi' : score >= 65 ? 'sedang' : 'rendah', goal: job.goal, createdDaysAgo: 0 })
+  Object.assign(job, {
+    status: 'done', error: null, title, score, decision, winChance: analyzed.winChance, finishedAt: iso(),
+    result: analyzed.result, analysis: analyzed.analysis, proposalText: analyzed.proposalText, fields: { ...analyzed.fields, ...job.fields },
+  })
+}
+
+export function importJobs(proposals: Record<string, unknown>[], persona: F.Persona): number {
+  let saved = 0
+  for (const record of proposals) {
+    const externalId = String(record.id ?? '') || null
+    const existing = externalId ? world.jobs.find((job) => job.externalId === externalId || job.id === externalId) : undefined
+    const score = typeof record.score === 'object' && record.score ? Number((record.score as { total?: unknown }).total) : Number(record.score)
+    const patch: Partial<Job> = {
+      ...(typeof record.title === 'string' ? { title: record.title } : {}),
+      ...(typeof record.status === 'string' ? { proposalStatus: record.status as Job['proposalStatus'] } : {}),
+      ...(typeof record.format === 'string' ? { proposalFormat: record.format } : {}),
+      ...(typeof record.sentDate === 'string' ? { sentDate: record.sentDate } : {}),
+      ...(Number.isFinite(score) ? { score } : {}),
+    }
+    if (existing) Object.assign(existing, patch)
+    else {
+      const base = F.jobFromSeed({ n: 950 + next(), title: String(record.title ?? 'Proposal impor'), score: Number.isFinite(score) ? score : 70, createdDaysAgo: 0 })
+      world.jobs.unshift({ ...base, ...patch, id: uuid(), externalId, createdBy: persona.name, result: base.result && { ...base.result, imported: true } })
+    }
+    saved++
+  }
+  return saved
+}
+
+/* ---------- Brand Bible ---------- */
+
+export type BrandRecord = (typeof world.brands)[number]
+export function withScores(brand: BrandRecord): Brand {
+  const input = brand as unknown as NayaBrandInput
+  return { ...brand, completeness: nayaBrandCompleteness(input), gaps: nayaBrandGaps(input) }
+}
+
+/* ---------- Seeded work that is still in progress when the page opens ---------- */
+
+{
+  const [reel, blog] = [world.videos.find((video) => video.id === F.uid(301)), world.videos.find((video) => video.id === F.uid(302))]
+  if (reel) later(180_000, () => finishVideo(reel))
+  if (blog) render(blog, 60_000, 240_000)
+  const posting = world.videos.find((video) => video.id === F.uid(305))
+  if (posting) later(20_000, () => {
+    posting.instagramStatus = 'published'
+    posting.instagramPostedAt = iso()
+    posting.instagramPermalink = 'https://www.instagram.com/reel/DEMO789/'
+  })
+  const [analyzing, waiting] = [world.jobs.find((job) => job.id === F.uid(411)), world.jobs.find((job) => job.id === F.uid(412))]
+  if (analyzing) later(180_000, () => finishJob(analyzing))
+  if (waiting) analyze(waiting, 90_000, 240_000)
+}
