@@ -1,0 +1,180 @@
+/* UI primitives of the redesign (src/components/ny-ui, NAYA_REDESIGN_RULES.md §3.7): Button,
+   IconButton, Input, Select, Popover, Tooltip, Dialog/Sheet, Tabs, Badge, Avatar, Skeleton.
+   Behaviour comes from Radix, icons from lucide-react; every colour from ny-tokens.css. All selectors
+   are ny-* classes (or Radix data attributes under them), so the legacy CSS and Kantor are untouched.
+
+   Control scale: 32px tall (--ny-control-h), 6px corners (--ny-radius-control), 16px icons, 13px text;
+   44px tall on phones (--ny-tap). Nothing on the control scale is a pill. */
+
+/* ---------- Type: clean system sans, smooth, tabular figures for numbers ---------- */
+
+:is(.ny-board-page, .ny-modal, .ny-popover, .ny-select-content, .ny-tooltip, .ny-header, .ny-drawer) {
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: var(--ny-font-features);
+  text-rendering: optimizeLegibility;
+}
+.ny-num { font-variant-numeric: tabular-nums; }
+:is(.ny-btn, .ny-icon-btn, .ny-badge, .ny-input-wrap, .ny-select-trigger, .ny-tabs-trigger) svg { flex: none; }
+
+/* ---------- Focus: one 2px ring, only for keyboard focus ---------- */
+
+:is(.ny-btn, .ny-icon-btn, .ny-select-trigger, .ny-tabs-trigger, .ny-input-clear):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+:is(.ny-input, .ny-textarea):focus-visible { border-color: var(--ny-focus); outline: 2px solid var(--ny-focus); outline-offset: -1px; }
+:is(.ny-btn, .ny-icon-btn, .ny-select-trigger, .ny-tabs-trigger, .ny-input-clear):focus:not(:focus-visible) { outline: none; }
+
+/* ---------- Button ---------- */
+
+.ny-btn { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; flex: none; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); gap: 6px; height: var(--ny-control-h); justify-content: center; letter-spacing: normal; padding: 0 var(--ny-space-3); text-decoration: none; transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease), color var(--ny-duration-fast) var(--ny-ease); white-space: nowrap; }
+.ny-btn:has(> svg:first-child) { padding-left: 10px; }
+.ny-btn > svg { color: var(--ny-text-muted); }
+.ny-btn:hover:not(:disabled) { background: var(--ny-surface-3); }
+.ny-btn:disabled { cursor: not-allowed; opacity: .55; }
+.ny-btn--primary { background: var(--ny-primary); border-color: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-btn--primary > svg { color: currentColor; }
+.ny-btn--primary:hover:not(:disabled) { background: var(--ny-primary-hover); border-color: var(--ny-primary-hover); }
+.ny-btn--ghost { background: transparent; border-color: transparent; }
+.ny-btn--warning { background: var(--ny-warning-soft); border-color: var(--ny-warning-line); color: var(--ny-warning); }
+.ny-btn--warning > svg { color: currentColor; }
+.ny-btn--warning:hover:not(:disabled) { background: var(--ny-warning-soft); border-color: var(--ny-warning); }
+.ny-btn--danger { background: var(--ny-surface); border-color: var(--ny-danger-line); color: var(--ny-danger); }
+.ny-btn--danger > svg { color: currentColor; }
+.ny-btn--danger:hover:not(:disabled) { background: var(--ny-danger-soft); }
+/* Toggle (aria-pressed) and an active filter: the emerald soft state; the icon also changes (not colour alone). */
+.ny-btn[aria-pressed="true"], .ny-btn[data-active] { background: var(--ny-primary-soft); border-color: var(--ny-primary); }
+.ny-btn[aria-pressed="true"] > svg, .ny-btn[data-active] > svg { color: var(--ny-primary); }
+.ny-btn[aria-pressed="true"]:hover:not(:disabled), .ny-btn[data-active]:hover:not(:disabled) { background: var(--ny-primary-soft); }
+.ny-btn-count { align-items: center; background: var(--ny-primary); border-radius: var(--ny-radius-sm); color: var(--ny-on-primary); display: inline-flex; font: 700 11px/1 var(--ny-font-sans); font-variant-numeric: tabular-nums; height: 18px; justify-content: center; min-width: 18px; padding: 0 5px; box-sizing: border-box; }
+.ny-spin { animation: ny-spin .8s linear infinite; }
+@keyframes ny-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Icon button (square, label in aria-label + Tooltip) ---------- */
+
+.ny-icon-btn { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text-muted); cursor: pointer; display: inline-flex; flex: none; height: var(--ny-control-h); justify-content: center; padding: 0; transition: background-color var(--ny-duration-fast) var(--ny-ease), color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); width: var(--ny-control-h); }
+.ny-icon-btn:hover:not(:disabled) { background: var(--ny-surface-3); color: var(--ny-text); }
+.ny-icon-btn--outline { background: var(--ny-surface); border-color: var(--ny-border-strong); }
+.ny-icon-btn[aria-busy="true"] { cursor: progress; }
+
+/* ---------- Input (optionally with a leading icon / trailing keycap or clear button) ---------- */
+
+.ny-input, .ny-textarea { background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; min-width: 0; transition: border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-input { height: var(--ny-control-h); padding: 0 10px; }
+.ny-textarea { font-size: var(--ny-text-md); min-height: 112px; padding: var(--ny-space-2) 10px; resize: vertical; width: 100%; }
+.ny-input:hover:not(:focus), .ny-textarea:hover:not(:focus) { border-color: var(--ny-text-muted); }
+.ny-input::placeholder, .ny-textarea::placeholder { color: var(--ny-text-dim); opacity: 1; }
+.ny-input[aria-invalid="true"] { border-color: var(--ny-danger-line); }
+.ny-input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.ny-input-wrap { align-items: center; display: inline-flex; min-width: 0; position: relative; }
+.ny-input-wrap > .ny-input { width: 100%; }
+.ny-input-wrap[data-leading] > .ny-input { padding-left: 32px; }
+.ny-input-wrap[data-trailing] > .ny-input { padding-right: 32px; }
+.ny-input-leading { color: var(--ny-text-dim); display: inline-flex; left: 10px; pointer-events: none; position: absolute; }
+.ny-input-trailing { align-items: center; display: inline-flex; position: absolute; right: 6px; }
+.ny-input-clear { align-items: center; background: transparent; border: 0; border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); cursor: pointer; display: inline-flex; height: 20px; justify-content: center; padding: 0; width: 20px; }
+.ny-input-clear:hover { background: var(--ny-surface-3); color: var(--ny-text); }
+
+/* ---------- Select (Radix): trigger on the control scale, list in a portal ---------- */
+
+.ny-select-trigger { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; flex: none; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); gap: var(--ny-space-2); height: var(--ny-control-h); justify-content: space-between; letter-spacing: normal; max-width: 260px; min-width: 0; padding: 0 var(--ny-space-2) 0 10px; transition: background-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-select-trigger:hover { background: var(--ny-surface-3); }
+.ny-select-trigger[data-placeholder] { color: var(--ny-text-dim); }
+.ny-select-trigger[data-disabled] { cursor: not-allowed; opacity: .55; }
+.ny-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-select-chevron { color: var(--ny-text-muted); display: inline-flex; transition: transform var(--ny-duration-fast) var(--ny-ease); }
+.ny-select-trigger[data-state="open"] .ny-select-chevron { transform: rotate(180deg); }
+.ny-select-content { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-raised); box-sizing: border-box; color: var(--ny-text); max-height: min(360px, var(--radix-select-content-available-height)); min-width: max(var(--radix-select-trigger-width), 200px); overflow: hidden; z-index: var(--ny-z-floating); }
+.ny-select-viewport { padding: var(--ny-space-1); }
+.ny-select-item { align-items: center; border-radius: var(--ny-radius-sm); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: flex; font: 400 var(--ny-text-sm)/1.2 var(--ny-font-sans); gap: var(--ny-space-2); justify-content: space-between; min-height: var(--ny-control-h); outline: none; padding: 0 var(--ny-space-2) 0 10px; user-select: none; }
+.ny-select-item[data-highlighted] { background: var(--ny-surface-3); }
+.ny-select-item[data-state="checked"] { font-weight: 600; }
+.ny-select-item[data-disabled] { color: var(--ny-text-dim); cursor: not-allowed; }
+.ny-select-check { color: var(--ny-primary); display: inline-flex; }
+.ny-select-label { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.2 var(--ny-font-sans); letter-spacing: .06em; padding: var(--ny-space-2) 10px var(--ny-space-1); text-transform: uppercase; }
+
+/* ---------- Accordion (a heading button and a hidden panel; no library) ---------- */
+
+.ny-accordion { border-top: 1px solid var(--ny-border); }
+.ny-accordion-heading { font: inherit; margin: 0; }
+.ny-accordion-trigger { align-items: center; background: transparent; border: 0; border-radius: var(--ny-radius-control); color: var(--ny-text); cursor: pointer; display: flex; font: 700 var(--ny-text-sm)/1.2 var(--ny-font-sans); gap: var(--ny-space-2); min-height: var(--ny-control-h); padding: 0 var(--ny-space-1); text-align: left; width: 100%; }
+.ny-accordion-trigger:hover { background: var(--ny-surface-3); }
+.ny-accordion-trigger:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-accordion-chevron { color: var(--ny-text-muted); flex: none; transition: transform var(--ny-duration-fast) var(--ny-ease); }
+.ny-accordion[data-open] > .ny-accordion-heading .ny-accordion-chevron { transform: rotate(90deg); }
+.ny-accordion-panel { padding: var(--ny-space-1) var(--ny-space-1) var(--ny-space-3); }
+.ny-accordion-panel[hidden] { display: none; }
+
+/* ---------- Popover (Radix, portalled) ---------- */
+
+.ny-popover { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-raised); box-sizing: border-box; color: var(--ny-text); display: grid; font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); gap: var(--ny-space-4); max-height: min(70dvh, 560px, var(--radix-popover-content-available-height)); outline: none; overflow-y: auto; padding: var(--ny-space-3) var(--ny-space-4); width: min(340px, calc(100vw - 2 * var(--ny-space-3))); z-index: var(--ny-z-floating); }
+.ny-popover :is(a, button, input, select, textarea):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-popover-actions { align-items: center; border-top: 1px solid var(--ny-border); display: flex; justify-content: space-between; padding-top: var(--ny-space-3); }
+
+/* ---------- Tooltip (Radix, portalled) ---------- */
+
+.ny-tooltip { background: var(--ny-tooltip-bg); border-radius: var(--ny-radius-sm); box-shadow: var(--ny-shadow-raised); color: var(--ny-tooltip-fg); font: 500 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: normal; max-width: 280px; padding: var(--ny-space-1) var(--ny-space-2); user-select: none; z-index: var(--ny-z-tooltip); }
+.ny-tooltip[data-state="delayed-open"], .ny-tooltip[data-state="instant-open"] { animation: ny-fade-in var(--ny-duration-fast) var(--ny-ease); }
+
+/* ---------- Dialog / Sheet (Radix, portalled). Layout of head/body: ny-ui.css (.ny-modal-*) ---------- */
+
+.ny-dialog-overlay { background: var(--ny-overlay); inset: 0; position: fixed; z-index: var(--ny-z-modal); }
+.ny-dialog-overlay[data-state="open"] { animation: ny-fade-in var(--ny-duration) var(--ny-ease); }
+.ny-modal { background: var(--ny-surface); border: 1px solid var(--ny-border); box-shadow: var(--ny-shadow-drawer); box-sizing: border-box; color: var(--ny-text); display: flex; flex-direction: column; font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); letter-spacing: normal; outline: none; position: fixed; z-index: var(--ny-z-modal); }
+.ny-modal[data-variant="center"] { border-radius: var(--ny-radius-lg); left: 50%; max-height: calc(100dvh - 12vh); top: 6vh; transform: translateX(-50%); width: min(calc(100% - 2 * var(--ny-space-4)), 640px); }
+.ny-modal[data-variant="center"].ny-modal--lg { width: min(calc(100% - 2 * var(--ny-space-4)), 1120px); }
+.ny-modal[data-variant="center"][data-state="open"] { animation: ny-dialog-in var(--ny-duration) var(--ny-ease); }
+/* The sheet slides in from the right: tablet (768–1023px) min(720px, 94vw) in one column, desktop (≥ 1024px)
+   min(1080px, 80vw) in two, phone (< 768px) a full-screen sheet (below). */
+.ny-modal[data-variant="sheet"] { border-radius: 0; border-width: 0 0 0 1px; bottom: 0; box-shadow: var(--ny-shadow-sheet); max-width: 100vw; right: 0; top: 0; width: min(720px, 94vw); }
+@media (min-width: 1024px) {
+  .ny-modal[data-variant="sheet"] { width: min(1080px, 80vw); }
+}
+.ny-modal[data-variant="sheet"][data-state="open"] { animation: ny-sheet-in var(--ny-duration) var(--ny-ease); }
+.ny-modal-body { min-height: 0; overflow-y: auto; }
+@keyframes ny-fade-in { from { opacity: 0; } }
+@keyframes ny-dialog-in { from { opacity: 0; transform: translateX(-50%) translateY(6px) scale(.98); } }
+@keyframes ny-sheet-in { from { transform: translateX(100%); } }
+
+/* ---------- Tabs (Radix) ---------- */
+
+.ny-tabs-list { border-bottom: 1px solid var(--ny-border); display: flex; gap: var(--ny-space-1); }
+.ny-tabs-trigger { background: transparent; border: 0; border-radius: var(--ny-radius-control) var(--ny-radius-control) 0 0; box-shadow: inset 0 -2px 0 transparent; color: var(--ny-text-muted); cursor: pointer; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); height: var(--ny-control-h); padding: 0 var(--ny-space-3); }
+.ny-tabs-trigger:hover { color: var(--ny-text); }
+.ny-tabs-trigger[data-state="active"] { box-shadow: inset 0 -2px 0 var(--ny-primary); color: var(--ny-text); }
+.ny-tabs-content { outline: none; padding-top: var(--ny-space-3); }
+
+/* ---------- Badge ---------- */
+
+.ny-badge { align-items: center; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); box-sizing: border-box; color: var(--ny-text-muted); display: inline-flex; flex: none; font: 600 11.5px/1 var(--ny-font-sans); font-variant-numeric: tabular-nums; gap: var(--ny-space-1); height: 20px; letter-spacing: normal; padding: 0 6px; white-space: nowrap; }
+.ny-badge[data-tone="danger"] { background: var(--ny-danger-soft); color: var(--ny-danger); }
+.ny-badge[data-tone="warning"] { background: var(--ny-warning-soft); color: var(--ny-warning); }
+.ny-badge[data-tone="success"] { background: var(--ny-success-soft); color: var(--ny-success); }
+.ny-badge[data-tone="info"] { background: var(--ny-info-soft); color: var(--ny-info); }
+.ny-badge[data-subtle] { background: transparent; font-weight: 500; padding: 0; }
+
+/* ---------- Avatar (no ring, no outline: it is never interactive) ---------- */
+
+.ny-ui-avatar { align-items: center; background: var(--ny-avatar-1-bg); border-radius: 50%; box-shadow: none; box-sizing: border-box; color: var(--ny-avatar-1-fg); display: inline-flex; flex: none; font: 600 10.5px/1 var(--ny-font-sans); height: 22px; justify-content: center; letter-spacing: .01em; outline: none; user-select: none; width: 22px; }
+.ny-ui-avatar[data-shape="square"] { border-radius: var(--ny-radius-control); }
+.ny-ui-avatar[data-size="sm"] { font-size: var(--ny-text-xs); height: 28px; width: 28px; }
+.ny-ui-avatar[data-size="md"] { font-size: var(--ny-text-xs); height: 32px; width: 32px; }
+.ny-ui-avatar[data-tone="2"] { background: var(--ny-avatar-2-bg); color: var(--ny-avatar-2-fg); }
+.ny-ui-avatar[data-tone="3"] { background: var(--ny-avatar-3-bg); color: var(--ny-avatar-3-fg); }
+.ny-ui-avatar[data-tone="4"] { background: var(--ny-avatar-4-bg); color: var(--ny-avatar-4-fg); }
+.ny-ui-avatar[data-tone="5"] { background: var(--ny-avatar-5-bg); color: var(--ny-avatar-5-fg); }
+.ny-ui-avatar[data-tone="6"] { background: var(--ny-avatar-6-bg); color: var(--ny-avatar-6-fg); }
+
+/* ---------- Skeleton ---------- */
+
+.ny-skeleton { animation: ny-pulse 1.4s ease-in-out infinite; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); display: block; height: 12px; }
+
+/* ---------- Phones: 44px tap targets on the whole control scale ---------- */
+
+@media (max-width: 767px) {
+  .ny-btn, .ny-input, .ny-select-trigger, .ny-tabs-trigger { height: var(--ny-tap); }
+  .ny-icon-btn { height: var(--ny-tap); width: var(--ny-tap); }
+  .ny-select-item { min-height: var(--ny-tap); }
+  .ny-input-clear { height: 32px; width: 32px; }
+  .ny-modal[data-variant="center"], .ny-modal[data-variant="center"].ny-modal--lg { border: 0; border-radius: 0; height: 100dvh; left: 0; max-height: none; top: 0; transform: none; width: 100%; }
+  .ny-modal[data-variant="center"][data-state="open"] { animation: ny-fade-in var(--ny-duration) var(--ny-ease); }
+  .ny-modal[data-variant="sheet"] { border: none; border-radius: 0; height: 100dvh; inset: 0; max-width: 100vw; width: 100vw; }
+}
