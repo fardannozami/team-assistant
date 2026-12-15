@@ -92,6 +92,14 @@ What each role sees follows the blueprint's access matrix (`NAYA_VIEWS` in `pack
 
 A card someone may not see answers 404 in its detail, attachments, checklist and comments, so its existence is not given away. In the PIC picker, employees get only names: who is santai and how much waits on whom is for those who assign work. In the office, employees see every colleague's avatar and presence, but only their own plan: `/team` sends a colleague's tasks empty, and the detail panel leaves the kanban out.
 
+## The board and the card detail
+
+Papan Tugas follows the flow in four columns: **Masuk**, **Dikerjakan AI**, **Review** and **Selesai**. Cards move on their own with the AI's progress and with review decisions, so there is no drag and drop and no manual status. The toolbar filters by board, person, status and text, and **PIC Saya** narrows the board to the cards that wait on you.
+
+A card opens a panel that slides in from the right: the instruction, the checklist and the result (with its files and images) on the left, the properties on the right, and the team comments and the agent's notes below. Review is decided per checklist item (Selesai, Feedback, Ditolak); a blocked card offers *Jawab & lanjutkan*. The Kantor overlay keeps the older board.
+
+Naya opens in light mode; the toggle in the top bar remembers the choice per browser.
+
 ## OpenCode in the office
 
 OpenCode gets a desk when `opencode --version` works where the bridge runs, or when its session database (`opencode.db`) is readable there. It is **Working** while one of its sessions got a message in the last 3 minutes; only times and the newest session's folder name are read.
