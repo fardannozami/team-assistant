@@ -179,7 +179,8 @@ export interface StatusOption { value: string; label: string }
 /** Status filter choices: the statuses on the board, in Hermes order (`archived` included when present). */
 export const statusOptions = (tasks: Task[]): StatusOption[] => orderedStatuses(new Set(tasks.map((task) => task.status))).map((status) => ({ value: status, label: statusLabel(status) }))
 
-export interface FilterChip { id: string; label: string; next: BoardFilters }
+/** A removable chip: what it says and the filters once it is removed (Papan Tugas and Tugas Saya). */
+export interface FilterChip<F = BoardFilters> { id: string; label: string; next: F }
 
 /** One removable chip per active value (board stays in the switcher). */
 export function filterChips(filters: BoardFilters, picLabel: (value: string) => string): FilterChip[] {
@@ -236,12 +237,13 @@ export function picAvatar(card: CardSummary | undefined): { initials: string; na
  * What a screen reader hears for a card. The button's aria-label replaces its content, so everything
  * the card shows (and what the clean card no longer shows) is said here, in reading order.
  */
-export function cardAriaLabel(task: Pick<Task, 'title' | 'status' | 'priority' | 'private'>, card: CardSummary | undefined, agent: string | null): string {
+export function cardAriaLabel(task: Pick<Task, 'title' | 'status' | 'priority' | 'private'>, card: CardSummary | undefined, agent: string | null, board?: string | null): string {
   const priority = priorityLine(task.priority)
   const checklist = card ? checklistBadge(card.done, card.total) : null
   const pic = picAvatar(card)
   return [
     task.title,
+    board && `Board ${board}`,
     statusLabel(task.status),
     priority.level !== 'none' && priority.label,
     checklist?.label,

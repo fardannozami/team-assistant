@@ -166,9 +166,10 @@ export function BoardPage() {
     <BoardToolbar boards={boardOptions(boards, all)} board={filters.board} onBoard={(board) => applyFilters({ ...filters, board })}
       sync={data ? { fetchedAt: data.fetchedAt, stale: Boolean(snapshot.status === 'ready' && snapshot.stale), busy: manualRefresh && snapshot.refreshing, onRefresh: refreshNow } : undefined}
       query={filters.query} onQuery={(query) => applyFilters({ ...filters, query })} searchRef={searchRef}
-      filter={<FilterPopover open={filterOpen} onOpenChange={setFilterOpen} count={filters.pics.length + filters.statuses.length} pics={pics} statuses={statuses}
-        selectedPics={filters.pics} selectedStatuses={filters.statuses} onTogglePic={(value) => applyFilters({ ...filters, pics: toggle(filters.pics, value) })}
-        onToggleStatus={(value) => applyFilters({ ...filters, statuses: toggle(filters.statuses, value) })} onReset={() => applyFilters({ ...filters, pics: [], statuses: [] })}/>}
+      filter={<FilterPopover open={filterOpen} onOpenChange={setFilterOpen} count={filters.pics.length + filters.statuses.length} onReset={() => applyFilters({ ...filters, pics: [], statuses: [] })} sections={[
+        { id: 'pic', legend: 'PIC', options: pics, selected: filters.pics, onToggle: (value) => applyFilters({ ...filters, pics: toggle(filters.pics, value) }), empty: 'Belum ada PIC di papan ini.' },
+        { id: 'status', legend: 'Status', options: statuses, selected: filters.statuses, onToggle: (value) => applyFilters({ ...filters, statuses: toggle(filters.statuses, value) }), hint: 'Tanpa centang: semua status kecuali Diarsipkan.' },
+      ]}/>}
       mine={canMine ? { pressed: filters.mine, onToggle: () => applyFilters({ ...filters, mine: !filters.mine }) } : undefined}
       onInstruct={canInstruct ? () => setInstructing(true) : undefined}/>
     {chips.length > 0 && <div className="ny-board-meta"><ActiveFilterChips chips={chips} onChange={applyFilters} onReset={() => applyFilters(resetFilters(filters))}/></div>}

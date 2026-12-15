@@ -5,7 +5,7 @@ import { formatTime } from '../../format.ts'
 import type { BoardOption } from './board-model.ts'
 
 /**
- * The one-row board toolbar (§4.3). Left: board switcher, search ("/"), the filter popover ("F"),
+ * The one-row board toolbar (§4.3), also on Tugas Saya (§5.1: no "PIC Saya" there, the whole page is mine). Left: board switcher, search ("/"), the filter popover ("F"),
  * "PIC Saya". Right: refresh, "Instruksi Baru" ("N"). Below 768px CSS re-orders it into two rows
  * (board · Filter · refresh, then search · PIC Saya; "Instruksi Baru" is the FAB). Every control is on the control scale (32px tall,
  * 6px corners; 44px on phones) with 16px lucide icons, so nothing in the row is a pill. The page title
@@ -13,7 +13,12 @@ import type { BoardOption } from './board-model.ts'
  * button shows only when the data is stale; otherwise refresh is a single icon button. Shortcuts are
  * named in tooltips, not in a legend. Role-gated parts come in as optional props.
  */
-export function BoardToolbar({ boards, board, onBoard, sync, query, onQuery, searchRef, filter, mine, onInstruct }: {
+export function BoardToolbar({ heading = 'Papan Tugas', scope = 'papan', searchId = 'ny-board-search', boards, board, onBoard, sync, query, onQuery, searchRef, filter, mine, onInstruct }: {
+  /** The page's (visually hidden) h1: "Papan Tugas" or "Tugas Saya". */
+  heading?: string
+  /** What the refresh button refreshes, in its name and tooltip ("Segarkan papan", "Segarkan Tugas Saya"). */
+  scope?: string
+  searchId?: string
   boards: BoardOption[]
   board: string
   onBoard: (slug: string) => void
@@ -37,12 +42,12 @@ export function BoardToolbar({ boards, board, onBoard, sync, query, onQuery, sea
   const spin = sync?.busy ? 'ny-spin' : undefined
   return <div className="ny-board-bar">
     {/* The visible title is the breadcrumb in the top bar; the page still needs its heading. */}
-    <h1 className="ny-sr-only">Papan Tugas</h1>
+    <h1 className="ny-sr-only">{heading}</h1>
     <div className="ny-board-bar-start">
       {boards.length > 1 && <Select value={board} onValueChange={onBoard} options={boardOptionsList} label="Board" className="ny-board-select"/>}
       <div className="ny-search" role="search">
-        <label className="ny-sr-only" htmlFor="ny-board-search">Cari tugas</label>
-        <Input id="ny-board-search" ref={searchRef} wrapperClassName="ny-search-field" className="ny-search-input" type="search" value={query} onChange={(event) => onQuery(event.target.value)}
+        <label className="ny-sr-only" htmlFor={searchId}>Cari tugas</label>
+        <Input id={searchId} ref={searchRef} wrapperClassName="ny-search-field" className="ny-search-input" type="search" value={query} onChange={(event) => onQuery(event.target.value)}
           placeholder="Cari judul…" title="Cari judul atau #ID (/)" autoComplete="off"
           leading={<Search {...CONTROL_ICON}/>}
           trailing={query
@@ -55,14 +60,14 @@ export function BoardToolbar({ boards, board, onBoard, sync, query, onQuery, sea
     </div>
     <div className="ny-board-bar-end">
       {sync && (sync.stale
-        ? <Tooltip content="Muat ulang papan sekarang">
+        ? <Tooltip content={`Muat ulang ${scope} sekarang`}>
           <Button variant="warning" className="ny-refresh" data-state="stale" onClick={refresh} aria-busy={sync.busy || undefined}
             icon={sync.busy ? <RefreshCw {...CONTROL_ICON} className={spin}/> : <CircleAlert {...CONTROL_ICON}/>}>
             {sync.busy ? 'Menyegarkan…' : <><span className="ny-refresh-when">Diperbarui <span className="ny-num">{formatTime(sync.fetchedAt)}</span> · </span><span className="ny-refresh-action">Segarkan</span></>}
           </Button>
         </Tooltip>
         : <Tooltip content={<>Diperbarui <span className="ny-num">{formatTime(sync.fetchedAt)}</span> · Segarkan</>}>
-          <IconButton variant="outline" className="ny-refresh-icon" onClick={refresh} aria-busy={sync.busy || undefined} label={sync.busy ? 'Menyegarkan papan' : 'Segarkan papan'}>
+          <IconButton variant="outline" className="ny-refresh-icon" onClick={refresh} aria-busy={sync.busy || undefined} label={sync.busy ? `Menyegarkan ${scope}` : `Segarkan ${scope}`}>
             <RefreshCw {...CONTROL_ICON} className={spin}/>
           </IconButton>
         </Tooltip>)}
