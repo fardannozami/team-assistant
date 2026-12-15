@@ -1,0 +1,224 @@
+/* TaskDetailDrawer (src/pages/board/detail, NAYA_REDESIGN_RULES.md §4.6): the card detail as a wide panel
+   sliding in from the right. The panel itself (position, width, shadow, motion) is the sheet variant in
+   ny-primitives.css; this file lays out its header, its columns and the sections inside them.
+   ≥ 1024px: two columns (work 64% / property rail 36%). < 1024px: one column, the rail folded into a summary
+   bar + a closed accordion (TaskDetailDrawer renders that markup from the same breakpoint, COMPACT).
+   Long content (Markdown tables and code, lastError, URLs) wraps or scrolls inside its own box; it never
+   widens the sheet.
+   Colours from ny-tokens.css only. Legacy components reused inside (Markdown, MediaImage) are restyled only
+   through .ny-task-sheet descendants. */
+
+.ny-mono { font-family: var(--ny-font-mono); font-size: .92em; }
+
+/* ---------- Sheet: sticky header, body that does not scroll by itself ---------- */
+
+.ny-task-sheet .ny-modal-head { background: var(--ny-drawer-bg); gap: var(--ny-space-4); max-height: 40dvh; overflow-y: auto; padding: var(--ny-space-3) var(--ny-space-6) var(--ny-space-3); }
+.ny-task-sheet .ny-modal-heading { display: grid; gap: var(--ny-space-1); min-width: 0; }
+.ny-task-sheet .ny-modal-title { font-size: var(--ny-text-xl); line-height: 1.25; }
+.ny-task-sheet .ny-modal-top { margin: 0; }
+.ny-task-sheet .ny-modal-eyebrow { font-family: var(--ny-font-mono); font-size: var(--ny-text-xs); font-weight: 500; letter-spacing: normal; text-transform: none; }
+.ny-task-sheet .ny-modal-actions { margin: 0; }
+.ny-crumb { overflow-wrap: anywhere; }
+.ny-task-sheet .ny-modal-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
+.ny-task-sheet .ny-modal-body > .ny-drawer-body { flex: 1 1 auto; min-height: 0; }
+.ny-task-sheet { background: var(--ny-drawer-bg); }
+
+/* ≥ 1024px: work on the left (~64%), property rail on the right (~36%), each scrolling on its own. Below: one column. */
+.ny-drawer-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1024px) {
+  .ny-drawer-body { grid-template-columns: minmax(0, 64fr) minmax(240px, 36fr); }
+}
+.ny-drawer-main, .ny-drawer-rail { box-sizing: border-box; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ny-drawer-main { display: flex; flex-direction: column; gap: var(--ny-space-5); padding: var(--ny-space-5) var(--ny-space-6) var(--ny-space-7); }
+.ny-drawer-rail { background: var(--ny-surface-2); border-left: 1px solid var(--ny-border); padding: var(--ny-space-4) var(--ny-space-5) var(--ny-space-7); }
+
+/* < 1024px: one flowing column; the summary bar and the closed "Properti, Kartu Terkait & Info Agent" accordion come first. */
+.ny-drawer-compact { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--ny-space-3); min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: var(--ny-space-4) var(--ny-space-6) var(--ny-space-7); }
+.ny-drawer-compact > .ny-drawer-main { overflow: visible; padding: 0; }
+/* Status · PIC · Prioritas on one wrapping line, then "Ganti PIC" with its label on the left. */
+.ny-summary-bar { border-bottom: 1px solid var(--ny-border); display: grid; gap: var(--ny-space-2); min-width: 0; padding-bottom: var(--ny-space-3); }
+.ny-summary-line { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--ny-text-xs); gap: var(--ny-space-2) var(--ny-space-3); min-width: 0; }
+.ny-summary-bar > .ny-field { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-summary-bar > .ny-field > .ny-label { color: var(--ny-text-muted); flex: none; font-size: var(--ny-text-xs); }
+.ny-summary-bar > .ny-field > .ny-field-select { flex: 1 1 auto; max-width: 320px; min-width: 0; width: auto; }
+.ny-compact-props { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-1) var(--ny-space-2); }
+.ny-compact-props > .ny-accordion-panel { padding-inline: 0; }
+
+/* ---------- Sections of the main column ---------- */
+
+.ny-section { display: grid; gap: var(--ny-space-2); grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ny-section-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-section-title { color: var(--ny-text); font: 700 var(--ny-text-md)/1.3 var(--ny-font-sans); margin: 0; }
+.ny-subtitle { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: var(--ny-space-2) 0 var(--ny-space-1); text-transform: uppercase; }
+.ny-button-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-form-actions--start { justify-content: flex-start; }
+.ny-form-error, .ny-form-success { border-radius: var(--ny-radius-sm); font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-form-error { background: var(--ny-danger-soft); border-left: 3px solid var(--ny-danger-line); color: var(--ny-danger); }
+.ny-form-success { background: var(--ny-success-soft); border-left: 3px solid var(--ny-success); color: var(--ny-success); }
+.ny-drawer-main .ny-banner { margin: 0; }
+.ny-banner > svg { flex: none; }
+
+/* The agent's Markdown (legacy component) in the drawer's type and colours. Tables (already in .md-table)
+   and code blocks scroll sideways inside their own box; any other long token breaks. */
+.ny-task-sheet .md { color: var(--ny-text); font-family: var(--ny-font-sans); max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.ny-task-sheet .md :is(.md-table, pre) { box-sizing: border-box; max-width: 100%; overflow-x: auto; }
+.ny-task-sheet .md :is(pre, pre code, table) { overflow-wrap: normal; }
+.ny-task-sheet .md img { height: auto; max-width: 100%; }
+.ny-task-sheet .md.ny-prose { font-size: var(--ny-text-md); line-height: 1.6; }
+.ny-task-sheet .md :is(h1, h2, h3, h4) { color: var(--ny-text); }
+.ny-task-sheet .md h2 { border-bottom-color: var(--ny-border); }
+.ny-task-sheet .md a { color: var(--ny-info); }
+.ny-task-sheet .md blockquote { background: var(--ny-surface-2); border-left-color: var(--ny-border-strong); color: var(--ny-text-muted); }
+.ny-task-sheet .md :is(code, pre) { background: var(--ny-surface-3); border-color: var(--ny-border); }
+.ny-task-sheet .md :is(th, td) { border-color: var(--ny-border); }
+.ny-task-sheet .md th { background: var(--ny-surface-3); }
+.ny-task-sheet .md tbody tr:nth-child(even) td { background: var(--ny-surface-2); }
+.ny-task-sheet .md :is(.md-email, .md-code .md-copy, .md-copy) { border-color: var(--ny-border); }
+.ny-task-sheet .md .md-email { background: var(--ny-surface-2); border-left-color: var(--ny-accent-line); }
+.ny-task-sheet .md .chip-button { background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); color: var(--ny-text); cursor: pointer; font: 600 var(--ny-text-xs)/1 var(--ny-font-sans); padding: 4px 8px; }
+.ny-task-sheet .md .eyebrow { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; }
+.ny-task-sheet .image-thumbs { margin: 0; }
+.ny-task-sheet .job-shot { color: var(--ny-text-muted); }
+.ny-task-sheet .job-shot img { border-color: var(--ny-border); }
+.ny-task-sheet :is(.image-loading, .image-missing) { background: var(--ny-surface-3); border-color: var(--ny-border); color: var(--ny-text-muted); }
+
+/* Instruksi Awal folded to two lines (review/done), with a fade. */
+.ny-instruction[data-folded] { max-height: calc(2 * 1.6em); overflow: hidden; position: relative; }
+.ny-instruction[data-folded] .md { font-size: var(--ny-text-md); }
+.ny-instruction[data-folded]::after { background: linear-gradient(transparent, var(--ny-drawer-bg)); bottom: 0; content: ''; height: 1em; left: 0; pointer-events: none; position: absolute; right: 0; }
+.ny-instruction .md > * { margin-top: 0; }
+.ny-section > .ny-link-button { justify-self: start; }
+
+/* ---------- Blocked banner (three kinds, each with title and icon) ---------- */
+
+.ny-blocked { background: var(--ny-warning-soft); border: 1px solid var(--ny-warning-line); border-left-width: 4px; border-radius: var(--ny-radius-md); display: grid; gap: var(--ny-space-2); grid-template-columns: minmax(0, 1fr); min-width: 0; padding: var(--ny-space-3) var(--ny-space-4); }
+.ny-blocked[data-kind="failed"], .ny-blocked[data-kind="rejected"], .ny-blocked[data-kind="unknown"] { background: var(--ny-danger-soft); border-color: var(--ny-danger-line); }
+.ny-blocked-title { align-items: center; color: var(--ny-text); display: flex; font: 700 var(--ny-text-md)/1.3 var(--ny-font-sans); gap: var(--ny-space-2); margin: 0; }
+.ny-blocked[data-kind="needs-answer"] .ny-blocked-title > svg { color: var(--ny-warning); }
+.ny-blocked:not([data-kind="needs-answer"]) .ny-blocked-title > svg { color: var(--ny-danger); }
+.ny-blocked-text { color: var(--ny-text); font-size: var(--ny-text-sm); margin: 0; }
+.ny-blocked-error { background: var(--ny-surface); border: 1px solid var(--ny-danger-line); border-radius: var(--ny-radius-sm); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-xs)/1.5 var(--ny-font-mono); margin: 0; max-height: 200px; max-width: 100%; min-width: 0; overflow: auto; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
+.ny-blocked-note { background: var(--ny-surface); border-left: 3px solid var(--ny-border-strong); border-radius: var(--ny-radius-sm); color: var(--ny-text); font-size: var(--ny-text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-blocked-wait { background: var(--ny-surface); border: 1px dashed var(--ny-border-strong); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-blocked-form { margin-top: var(--ny-space-1); }
+
+/* ---------- Checklist: a decision per item ---------- */
+
+.ny-checklist-items { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-item { background: var(--ny-surface); border: 1px solid var(--ny-border); border-left: 3px solid var(--ny-border-strong); border-radius: var(--ny-radius-md); display: grid; gap: var(--ny-space-2); padding: var(--ny-space-3); }
+.ny-item[data-status="done"] { border-left-color: var(--ny-success); }
+.ny-item[data-status="feedback"] { border-left-color: var(--ny-warning-line); }
+.ny-item[data-status="rejected"] { border-left-color: var(--ny-danger-line); }
+.ny-item-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-item-title { flex: 1 1 12ch; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ny-item-version { color: var(--ny-text-muted); }
+.ny-item-meta { align-items: end; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-4); }
+.ny-item-meta .ny-field { min-width: 200px; }
+.ny-item-note { background: var(--ny-surface-2); border-radius: var(--ny-radius-sm); color: var(--ny-text); font-size: var(--ny-text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
+.ny-item-note[data-previous] { color: var(--ny-text-muted); }
+.ny-item-actions { display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-item-note-form { border-top: 1px solid var(--ny-border); padding-top: var(--ny-space-3); }
+
+/* ---------- Image attach, downloads, attachments ---------- */
+
+.ny-attach { display: grid; gap: var(--ny-space-2); }
+.ny-attach-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-attach-thumbs li { position: relative; }
+.ny-attach-remove { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: 50%; color: var(--ny-text); cursor: pointer; display: inline-flex; height: 22px; justify-content: center; padding: 0; position: absolute; right: -6px; top: -6px; width: 22px; }
+.ny-attach-remove:hover { background: var(--ny-surface-3); }
+.ny-attachments { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-attachment { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-attachment-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-3); justify-content: space-between; }
+.ny-attachment-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ny-attachment-name small { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-attachment-text { box-sizing: border-box; max-width: 100%; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); color: var(--ny-text); font: 400 var(--ny-text-xs)/1.5 var(--ny-font-mono); margin: var(--ny-space-2) 0 0; max-height: 320px; overflow: auto; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
+
+/* ---------- Activity tabs ---------- */
+
+.ny-activity .ny-tabs-list { gap: var(--ny-space-1); overflow-x: auto; }
+.ny-activity .ny-tabs-trigger { align-items: center; display: inline-flex; flex: none; gap: 6px; }
+.ny-tab-badge { background: var(--ny-surface-3); border-radius: var(--ny-radius-pill); color: var(--ny-text-muted); font: 600 11px/1 var(--ny-font-sans); padding: 3px 6px; }
+.ny-activity .ny-tabs-content { display: grid; gap: var(--ny-space-3); }
+.ny-timeline { display: grid; gap: var(--ny-space-3); list-style: none; margin: 0; padding: 0; }
+.ny-timeline > li { border-left: 2px solid var(--ny-border); display: grid; gap: var(--ny-space-1); padding-left: var(--ny-space-3); }
+.ny-timeline-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-timeline-head small, .ny-history small { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-history { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-history > li { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-3); }
+.ny-runs > li { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); display: grid; gap: var(--ny-space-1); padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-history-kind { font-weight: 600; }
+.ny-history-detail { color: var(--ny-text-muted); font-size: var(--ny-text-sm); overflow-wrap: anywhere; }
+.ny-comment-form { border-top: 1px solid var(--ny-border); padding-top: var(--ny-space-3); }
+
+/* ---------- Property rail ---------- */
+
+.ny-rail { display: grid; gap: var(--ny-space-5); }
+.ny-rail-section { display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-rail-title { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-status-row { align-items: center; display: flex; gap: var(--ny-space-1); }
+.ny-status-row .ny-icon-btn { height: 28px; width: 28px; }
+.ny-steps { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.ny-steps > li { align-items: center; color: var(--ny-text-dim); display: flex; font-size: var(--ny-text-xs); gap: var(--ny-space-2); }
+.ny-steps > li > span { align-items: center; background: var(--ny-surface-3); border-radius: 50%; display: inline-flex; font-weight: 700; height: 18px; justify-content: center; width: 18px; }
+.ny-steps > li[data-state="past"] { color: var(--ny-text-muted); }
+.ny-steps > li[data-state="past"] > span { background: var(--ny-success-soft); color: var(--ny-success); }
+.ny-steps > li[data-state="now"] { color: var(--ny-text); font-weight: 700; }
+.ny-steps > li[data-state="now"] > span { background: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-pic { align-items: center; display: inline-flex; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
+.ny-pic-name { font-weight: 600; overflow-wrap: anywhere; }
+.ny-props { display: grid; gap: var(--ny-space-2) var(--ny-space-3); grid-template-columns: minmax(80px, auto) minmax(0, 1fr); margin: 0; }
+/* The legacy global dt/dd/small rules (tokens.css, office-room.css: mono, uppercase) are reset here, inside the drawer only. */
+.ny-props dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0; padding-top: 2px; text-transform: none; }
+.ny-props dd { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ny-task-sheet small { font-family: var(--ny-font-sans); letter-spacing: normal; }
+.ny-props-pair { display: contents; }
+.ny-prio-value, .ny-vis { align-items: center; display: inline-flex; gap: var(--ny-space-2); }
+.ny-prio-dot { background: var(--ny-prio-none); border-radius: 50%; flex: none; height: 10px; width: 10px; }
+.ny-prio-dot[data-level="high"] { background: var(--ny-prio-high); }
+.ny-prio-dot[data-level="medium"] { background: var(--ny-prio-medium); }
+.ny-prio-dot[data-level="low"] { background: var(--ny-prio-low); }
+.ny-related { display: grid; gap: 2px; }
+.ny-related .ny-subtitle { margin: 0; }
+.ny-related-list { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.ny-related-list .ny-link-button { text-align: left; }
+.ny-skills { display: flex; flex-wrap: wrap; gap: var(--ny-space-1); }
+.ny-rail-accordion { margin-top: calc(-1 * var(--ny-space-2)); }
+.ny-continue { display: grid; gap: var(--ny-space-2); }
+
+/* The drawer's own hints (the board's .ny-hint is 12px muted already). */
+.ny-task-sheet .ny-hint { overflow-wrap: anywhere; }
+.ny-task-sheet .ny-link-button { overflow-wrap: anywhere; }
+
+/* Tablet (768–1023px): the one-column sheet keeps the desktop header. */
+
+/* Phone (< 768px), full-screen sheet. Sticky header on a 2x2 grid:
+     [board / #id … (truncates)] [Privat]   [Tolak] [X]
+     [the full title, 16px, wraps anywhere ...........]  */
+@media (max-width: 767px) {
+  .ny-task-sheet .ny-modal-head { align-items: center; display: grid; gap: 6px var(--ny-space-2); grid-template-columns: minmax(0, 1fr) auto; padding: var(--ny-space-2) var(--ny-space-3) 10px var(--ny-space-4); }
+  .ny-task-sheet .ny-modal-heading { display: contents; }
+  .ny-task-sheet .ny-modal-top { flex-wrap: nowrap; grid-column: 1; grid-row: 1; min-width: 0; }
+  .ny-task-sheet .ny-modal-eyebrow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ny-task-sheet .ny-crumb { overflow-wrap: normal; }
+  .ny-task-sheet .ny-modal-top > .ny-badge { flex: none; }
+  .ny-task-sheet .ny-modal-actions { gap: var(--ny-space-1); grid-column: 2; grid-row: 1; margin: 0; }
+  .ny-task-sheet .ny-reject-card { height: 36px; padding: 0 10px; }
+  .ny-task-sheet .ny-reject-more { display: none; }
+  .ny-task-sheet .ny-modal-close { height: 40px; min-height: 36px; min-width: 36px; width: 40px; }
+  .ny-task-sheet .ny-modal-title { font-size: 16px; grid-column: 1 / -1; grid-row: 2; line-height: 1.35; overflow-wrap: anywhere; }
+  .ny-drawer-compact { padding: var(--ny-space-3) var(--ny-space-4) var(--ny-space-7); }
+  .ny-summary-bar > .ny-field > .ny-field-select { max-width: none; }
+  .ny-attach-remove { height: 28px; width: 28px; }
+  /* Activity tabs share the row by their content, on one line each. */
+  .ny-activity .ny-tabs-list { gap: var(--ny-space-1); overflow-x: visible; }
+  .ny-activity .ny-tabs-trigger { flex: 1 1 auto; font-size: 12px; gap: var(--ny-space-1); justify-content: center; min-width: 0; padding: var(--ny-space-2) 6px; white-space: nowrap; }
+  .ny-activity .ny-tab-badge { font-size: 10.5px; padding: 2px 5px; }
+}
+
+/* Checklist below 640px: title and metadata first, the decision buttons on their own wrapping row. */
+@media (max-width: 639px) {
+  .ny-item-meta { display: grid; gap: var(--ny-space-1); grid-template-columns: minmax(0, 1fr); }
+  .ny-item-meta .ny-field { min-width: 0; }
+  .ny-item-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ny-item-actions > .ny-btn { flex: 1 1 auto; padding: 0 10px; }
+}
