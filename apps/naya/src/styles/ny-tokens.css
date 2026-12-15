@@ -1,0 +1,215 @@
+/* Redesign tokens (NAYA_REDESIGN_RULES.md §3.1). The ONLY file in the redesign allowed to hold
+   literal colours: every `ny-*` component reads these variables. The older `--c-*`, `--surface…`
+   and `--pill-*` tokens stay as they are for Kantor and the pages not redesigned yet.
+
+   Light (default, also when the attribute is missing): cool, Trello-like surfaces with white cards.
+   Dark: NAYA DIGDAYA AI STUDIO — deep forest-charcoal, warm NAYA amber, calm emerald for actions.
+   Text pairs are checked for WCAG AA (≥ 4.5:1; borders of controls, focus and status lines ≥ 3:1). */
+
+:root {
+  /* Surfaces */
+  --ny-bg: #f3f5f8;
+  --ny-board-bg: #eef1f5;
+  --ny-column-bg: #e8ecf2;
+  --ny-column-review-bg: #fbf3e4;
+  --ny-surface: #ffffff;
+  --ny-card-bg: #ffffff;
+  --ny-card-muted-bg: #f4f6f9;
+  --ny-card-border: #e1e6ed;
+  --ny-card-border-hover: #c3ccd8;
+  --ny-surface-2: #f7f8fa;
+  --ny-surface-3: #edf0f4;
+  --ny-header-bg: #ffffff;
+  --ny-drawer-bg: #ffffff;
+
+  /* Lines */
+  --ny-border: #dde2ea;
+  --ny-border-strong: #7d8a9c;
+
+  /* Text */
+  --ny-text: #172b4d;
+  --ny-text-muted: #505f79;
+  --ny-text-dim: #5b6880;
+
+  /* NAYA amber: brand mark, Review emphasis */
+  --ny-accent: #94560a;
+  --ny-accent-line: #b5720f;
+  --ny-accent-soft: #fbf3e4;
+
+  /* Emerald: primary actions, active navigation */
+  --ny-primary: #1f7a55;
+  --ny-primary-hover: #19664a;
+  --ny-on-primary: #ffffff;
+  --ny-primary-soft: #e3f4ec;
+
+  /* Status */
+  --ny-danger: #ae2a19;
+  --ny-danger-soft: #fdecea;
+  --ny-danger-line: #d6584c;
+  --ny-warning: #8a5300;
+  --ny-warning-soft: #fdf3e2;
+  --ny-warning-line: #b5720f;
+  --ny-success: #1a6b4a;
+  --ny-success-soft: #e3f4ec;
+  --ny-info: #1f5bb5;
+  --ny-info-soft: #e9f0fb;
+
+  /* Priority line on a card and the dot in the detail (G-05: a larger number is more important) */
+  --ny-prio-high: #dc2626;
+  --ny-prio-medium: #e09100;
+  --ny-prio-low: #3b82f6;
+  --ny-prio-none: #c7d0cb;
+
+  /* Focus, overlay, elevation */
+  --ny-focus: #0c66e4;
+  --ny-overlay: rgb(9 30 66 / .45);
+  --ny-shadow-card: 0 1px 2px rgba(16, 24, 40, .06);
+  --ny-shadow-card-hover: 0 2px 6px rgba(16, 24, 40, .1), 0 1px 2px rgba(16, 24, 40, .06);
+  --ny-shadow-raised: 0 8px 24px rgb(9 30 66 / .16), 0 0 1px rgb(9 30 66 / .3);
+  --ny-shadow-drawer: 12px 0 40px rgb(9 30 66 / .18);
+  /* The task detail sheet slides in from the right: its shadow falls to the left. */
+  --ny-shadow-sheet: -12px 0 40px rgb(9 30 66 / .18);
+
+  /* Thin column scrollbars: faint at rest, clear on hover */
+  --ny-scrollbar-thumb: rgb(9 30 66 / .14);
+  --ny-scrollbar-thumb-hover: rgb(9 30 66 / .34);
+
+  /* Tooltip (inverted surface) */
+  --ny-tooltip-bg: #172b4d;
+  --ny-tooltip-fg: #ffffff;
+
+  /* Avatar palette (§3.7): six bg/fg pairs, each fg ≥ 4.5:1 on its bg. Picked by avatarTone(); teams by role. */
+  --ny-avatar-1-bg: #dbe7fb; --ny-avatar-1-fg: #1d4f9c;
+  --ny-avatar-2-bg: #d8f0e3; --ny-avatar-2-fg: #17603f;
+  --ny-avatar-3-bg: #fbead0; --ny-avatar-3-fg: #7a4a05;
+  --ny-avatar-4-bg: #e8e0fb; --ny-avatar-4-fg: #5b3aa8;
+  --ny-avatar-5-bg: #fbe0e6; --ny-avatar-5-fg: #9c2a48;
+  --ny-avatar-6-bg: #d5eef0; --ny-avatar-6-fg: #19616a;
+
+  /* Type: system fonts only (no web-font download, G-16) */
+  --ny-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --ny-font-features: 'kern' 1, 'liga' 1, 'calt' 1;
+  --ny-font-mono: ui-monospace, SFMono-Regular, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
+  --ny-text-xs: 12px;
+  --ny-text-sm: 13px;
+  --ny-text-md: 14px;
+  --ny-text-lg: 16px;
+  --ny-text-xl: 20px;
+  --ny-text-2xl: 24px;
+
+  /* Shape and space (4px grid) */
+  --ny-radius-sm: 4px;
+  --ny-radius-md: 8px;
+  --ny-radius-lg: 12px;
+  --ny-radius-pill: 999px;
+  --ny-radius-control: 6px;
+  --ny-space-1: 4px;
+  --ny-space-2: 8px;
+  --ny-space-3: 12px;
+  --ny-space-4: 16px;
+  --ny-space-5: 20px;
+  --ny-space-6: 24px;
+  --ny-space-7: 32px;
+  --ny-space-8: 40px;
+  --ny-tap: 44px;
+
+  /* Control scale (§3.7): every toolbar control is exactly this tall, with --ny-radius-control corners.
+     Phones (< 768px) use --ny-tap instead. */
+  --ny-control-h: 32px;
+  --ny-card-min-h: 72px;
+
+  /* Layers: below Kantor's .office-backdrop (50), the drawer backdrop (55) and drawer (60),
+     except modals (70), which only open while the drawer is closed. */
+  --ny-z-sticky: 9;
+  --ny-z-fab: 30;
+  --ny-z-header: 40;
+  --ny-z-popover: 45;
+  --ny-z-backdrop: 55;
+  --ny-z-drawer: 60;
+  --ny-z-modal: 70;
+  /* Portalled floating layers (select list, popover, tooltip) sit above modals so they work inside one. */
+  --ny-z-floating: 75;
+  --ny-z-tooltip: 80;
+
+  /* Shell. On Kantor the header height is a contract: .office-stage is calc(100dvh - 49px),
+     and calc(100dvh - 45px) at ≤ 700px (shell-office-panel.css). */
+  --ny-header-h: 49px;
+
+  /* Motion (the global prefers-reduced-motion rule in office-room.css still applies) */
+  --ny-ease: cubic-bezier(.2, .8, .2, 1);
+  --ny-duration-fast: 120ms;
+  --ny-duration: 180ms;
+}
+
+:root[data-theme="dark"] {
+  --ny-bg: #101311;
+  --ny-board-bg: #0b0e0c;
+  --ny-column-bg: #151916;
+  --ny-column-review-bg: #2a2116;
+  --ny-surface: #1c231e;
+  --ny-card-bg: #1c231e;
+  --ny-card-muted-bg: #181e1a;
+  --ny-card-border: #313831;
+  --ny-surface-2: #1a211c;
+  --ny-surface-3: #232b25;
+  --ny-header-bg: #121613;
+  --ny-drawer-bg: #151a16;
+
+  --ny-border: #313831;
+  --ny-border-strong: #6f7d72;
+
+  --ny-text: #eeeae3;
+  --ny-text-muted: #a7b0a7;
+  --ny-text-dim: #8c958d;
+
+  --ny-accent: #f2b16b;
+  --ny-accent-line: #f2b16b;
+  --ny-accent-soft: #2a2116;
+
+  --ny-primary: #4fb986;
+  --ny-primary-hover: #5cc795;
+  --ny-on-primary: #0b0e0c;
+  --ny-primary-soft: #203d2d;
+
+  --ny-danger: #ff9d8f;
+  --ny-danger-soft: #4a231f;
+  --ny-danger-line: #d9695a;
+  --ny-warning: #eab474;
+  --ny-warning-soft: #412f1d;
+  --ny-warning-line: #f2b16b;
+  --ny-success: #74c59a;
+  --ny-success-soft: #203d2d;
+  --ny-info: #a9d4ff;
+  --ny-info-soft: #1b2a3a;
+
+  --ny-prio-high: #f87171;
+  --ny-prio-medium: #fbbf24;
+  --ny-prio-low: #60a5fa;
+  --ny-prio-none: #3d4a42;
+
+  --ny-focus: #8cc8ff;
+  --ny-overlay: rgb(6 9 7 / .72);
+  --ny-shadow-card: 0 1px 2px rgb(0 0 0 / .45);
+  --ny-shadow-card-hover: 0 2px 6px rgb(0 0 0 / .5);
+  --ny-card-border-hover: #46504a;
+  --ny-shadow-raised: 0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #313831;
+  --ny-shadow-drawer: 12px 0 40px rgb(0 0 0 / .45);
+  --ny-shadow-sheet: -12px 0 40px rgb(0 0 0 / .45);
+
+  --ny-scrollbar-thumb: rgb(238 234 227 / .12);
+  --ny-scrollbar-thumb-hover: rgb(238 234 227 / .3);
+
+  --ny-tooltip-bg: #eeeae3;
+  --ny-tooltip-fg: #0b0e0c;
+
+  --ny-avatar-1-bg: #1d3150; --ny-avatar-1-fg: #b8d4ff;
+  --ny-avatar-2-bg: #1d3a2c; --ny-avatar-2-fg: #9fdcbc;
+  --ny-avatar-3-bg: #3d2c14; --ny-avatar-3-fg: #f2c98d;
+  --ny-avatar-4-bg: #302448; --ny-avatar-4-fg: #cfbdfa;
+  --ny-avatar-5-bg: #45202b; --ny-avatar-5-fg: #f5b3c3;
+  --ny-avatar-6-bg: #173a3e; --ny-avatar-6-fg: #9fdde3;
+}
+
+@media (max-width: 700px) {
+  :root { --ny-header-h: 45px; }
+}

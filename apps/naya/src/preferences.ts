@@ -10,11 +10,11 @@ function writeStored(key: string, value: string): void {
   try { window.localStorage.setItem(key, value) } catch { /* storage may be blocked */ }
 }
 
+/** A stored choice wins; otherwise light (the default for everyone, also on Kantor; G-15). */
 export function initialTheme(): Theme {
-  if (typeof window === 'undefined') return 'dark'
+  if (typeof window === 'undefined') return 'light'
   const stored = readStored('naya.theme')
-  if (stored === 'light' || stored === 'dark') return stored
-  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  return stored === 'light' || stored === 'dark' ? stored : 'light'
 }
 
 /** Theme preference, remembered per browser. */
