@@ -79,7 +79,8 @@
 .ny-select-trigger:hover { background: var(--ny-surface-3); }
 .ny-select-trigger[data-placeholder] { color: var(--ny-text-dim); }
 .ny-select-trigger[data-disabled] { cursor: not-allowed; opacity: .55; }
-.ny-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* line-height above 1 so descenders (g, y, p) are not clipped by overflow: hidden. */
+.ny-select-value { line-height: 1.3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ny-select-chevron { color: var(--ny-text-muted); display: inline-flex; transition: transform var(--ny-duration-fast) var(--ny-ease); }
 .ny-select-trigger[data-state="open"] .ny-select-chevron { transform: rotate(180deg); }
 .ny-select-content { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-raised); box-sizing: border-box; color: var(--ny-text); max-height: min(360px, var(--radix-select-content-available-height)); min-width: max(var(--radix-select-trigger-width), 200px); overflow: hidden; z-index: var(--ny-z-floating); }
