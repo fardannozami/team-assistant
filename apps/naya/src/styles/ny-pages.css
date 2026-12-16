@@ -183,7 +183,8 @@
 .ny-content-progress > svg, .ny-content-error > svg { flex: none; margin-top: 3px; }
 .ny-content-error { align-items: flex-start; background: var(--ny-danger-surface); border-left: 3px solid var(--ny-danger-line); border-radius: var(--ny-radius-sm); color: var(--ny-danger); display: flex; font-size: var(--ny-text-sm); gap: var(--ny-space-2); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); }
 .ny-content-error > span { min-width: 0; }
-.ny-content-error--inline { flex-basis: 100%; }
+/* CopyButton (ny-ui): its alert takes a row of its own inside a wrapping action row. */
+.ny-copy-error { flex-basis: 100%; overflow-wrap: anywhere; }
 
 .ny-content-media { display: grid; gap: var(--ny-space-2); justify-items: start; min-width: 0; }
 .ny-content-media-frame { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; display: block; max-width: 100%; overflow: hidden; }

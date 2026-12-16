@@ -1,8 +1,8 @@
-import { Check, Copy, Download, ExternalLink, LoaderCircle, Play, Send, Trash2, TriangleAlert } from 'lucide-react'
+import { Download, ExternalLink, LoaderCircle, Play, Send, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiPost } from '../../access.ts'
 import { apiFetch } from '../../api.ts'
-import { Badge, Button, CARD_ICON, CONTROL_ICON, ConfirmDialog, Skeleton } from '../../components/ny-ui/index.ts'
+import { Badge, Button, CARD_ICON, CONTROL_ICON, ConfirmDialog, CopyButton, Skeleton } from '../../components/ny-ui/index.ts'
 import { formatBytes, formatDateTime, formatRelative } from '../../format.ts'
 import { Markdown } from '../../markdown.tsx'
 import { describeFailure } from '../../request-state.ts'
@@ -58,28 +58,6 @@ function ContentFile({ video }: { video: Video }) {
     </span>
     <a className="ny-btn" href={file.url} download={`${video.kind}-${video.id.slice(0, 8)}.${ext}`}><Download {...CONTROL_ICON}/>Unduh {ext.toUpperCase()}</a>
   </div>
-}
-
-/** Copies `text`; the button says "Tersalin" with a check for two seconds. */
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false)
-  const [error, setError] = useState(false)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setError(false)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setError(true)
-    }
-  }
-  return <>
-    <Button onClick={copy} icon={copied ? <Check {...CONTROL_ICON}/> : <Copy {...CONTROL_ICON}/>} data-copied={copied || undefined}>
-      {copied ? 'Tersalin' : label}
-    </Button>
-    {error && <p className="ny-content-error ny-content-error--inline" role="alert">Tidak bisa menyalin; pilih teksnya lalu salin manual.</p>}
-  </>
 }
 
 /** A caption (with hashtags for a post) to read and copy. */
