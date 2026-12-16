@@ -1,0 +1,95 @@
+# Naya: mode mock (data contoh, tanpa API)
+
+Menjalankan Naya dengan data dummy di browser, untuk melihat dan mendesain ulang semua tampilan.
+Tidak perlu API daily, database, Docker, atau Hermes.
+
+```sh
+cd apps/naya
+bun run dev:mock        # http://localhost:3001
+```
+
+## Cara kerja
+
+- `vite.mock.config.ts` memasang `VITE_API_URL=/__mock` dan memuat `mock/install.ts` sebelum aplikasi.
+- `install.ts` menjawab semua request ke `/__mock/*` di browser (patch `window.fetch`). Kode Naya di `src/` tidak diubah.
+- `router.ts` meniru endpoint `/naya/*` dari `apps/api`, termasuk batasan per peran (403/404 yang sama).
+- `world.ts` menyimpan state di memori. Pekerjaan berjalan sendiri: instruksi baru masuk Antre, lalu Dikerjakan AI, lalu Review (±20 detik); konten dan analisis job juga selesai sendiri.
+- `fixtures.ts` berisi data contoh (tim, agent, kartu Kanban, cron, konten, job, brand). Waktu relatif terhadap saat halaman dibuka.
+- `media.ts` menggambar sampul, post, dan screenshot sebagai SVG; Reels direkam dari canvas (WebM) di browser.
+
+Muat ulang halaman = data kembali ke awal.
+
+## Panel kontrol review
+
+Klik pil kuning **MOCK** (tengah atas; di layar < 768px pindah ke kiri bawah). Isinya:
+
+| Kontrol | Efek |
+|---|---|
+| Masuk sebagai | Ganti persona atau Keluar (muat ulang). |
+| Tema | Terang / Gelap. Memakai tombol tema aplikasi bila ada, jadi tanpa muat ulang. |
+| Skenario data | Lihat tabel di bawah (muat ulang; disimpan di `localStorage['naya_mock_scenario']`). |
+| Bekukan waktu | Pekerjaan yang dijadwalkan (kartu pindah kolom, konten/job selesai) ditahan selama dicentang (`naya_mock_freeze`). |
+| Reset data contoh | Muat ulang; data kembali ke awal. |
+
+| Skenario | Yang terjadi |
+|---|---|
+| Normal | Data contoh lengkap. |
+| Memuat terus | Semua GET (kecuali `me`) tidak pernah dijawab: tampilan memuat. |
+| Data basi | Tiap endpoint menjawab di 5 detik pertama, lalu 503: data lama tetap tampil (stale). |
+| Gagal total | Semua request (kecuali `me`) gagal seperti API mati (fetch ditolak). |
+| Sebagian gagal | `GET tasks` tanpa board Marketing dan dengan `failedBoards: ["marketing"]`. Konten: `GET videos/settings` dijawab 503 selama 8 detik sejak dibaca pertama (panel pengaturan error + `Coba lagi`; coba lagi sesudahnya berhasil), dan Instagram `available: false` (server tanpa `API_PUBLIC_URL`: peringatan di panel Instagram, tombol posting Instagram tidak ada). |
+| Kosong | Tanpa kartu, konten, job, dan brand. |
+| Ramai (30+ kartu) | Ditambah 36 kartu (`t_901`–`t_936`) di semua kolom, kedua board. |
+
+Kartu khusus untuk review redesign (selalu ada di skenario Normal dan Ramai):
+
+| Kartu | Kasus |
+|---|---|
+| `t_120` | Review, checklist 0/8 (5 item milik Ayu) |
+| `t_123` | Selesai, checklist 8/8, lanjut ke Developer |
+| `t_107`, `t_122` | Blocked dengan `lastError` (agent gagal); `t_122` milik Rizky |
+| `t_108` | Blocked karena ditolak (komentar `BLOCKED: [Ditolak oleh …]`) |
+| `t_121` | Blocked menunggu jawaban (tanpa `lastError`), milik Ayu |
+| `t_124` | Kartu privat (`private: true`) |
+| `t_125` | Judul 193 karakter dengan token tanpa spasi 56 karakter |
+
+Konten contoh untuk review halaman Konten (Owner/Admin; skenario Normal):
+
+| Konten | Kasus |
+|---|---|
+| Reels "3 cara UMKM…" | `running` (selesai sendiri ±3 menit) |
+| Post "Testimoni pelanggan…" | `running` (selesai sendiri ±4 menit) |
+| Blog "Checklist sebelum membuat website…" | `queued`, lalu diproses |
+| Post "Promo akhir tahun…" | Instagram terposting, Facebook gagal (konfirmasi posting ulang) |
+| Blog "Panduan QRIS untuk warung…" | Selesai, kirim ke WordPress gagal (konfirmasi kirim ulang); judul panjang (2 baris + tooltip) |
+| Reels "Behind the scenes…" | Instagram sedang memposting |
+| Reels "Tips foto produk…" | Gagal dibuat (pesan error) |
+
+## Ganti peran
+
+Lewat **Masuk sebagai** di panel MOCK:
+
+| Akun | Peran | Yang terlihat |
+|---|---|---|
+| Raka Pratama | Owner | Semua halaman |
+| Sinta Maharani | Admin | Semua halaman (Tugas Saya kosong) |
+| Dimas Saputra | PM | Semua kecuali Konten |
+| Ayu Lestari | Employee, lead desain | Kartu miliknya/timnya; tanpa Agent, Konten, Job, Brand |
+| Rizky Firmansyah | Employee, developer | Kartu miliknya saja |
+
+Pilih **Keluar** untuk melihat layar masuk; tombol "Masuk dengan Google" membuka halaman pilih akun.
+Kunjungan pertama otomatis masuk sebagai Owner.
+
+## Cek tipe
+
+`bun run check-types` hanya memeriksa `src/`. Untuk `mock/` (tanpa ikut ke build produksi):
+
+```sh
+cd apps/naya
+bunx tsc -p mock/tsconfig.json
+```
+
+## Batasan
+
+- Unduhan .docx, .xlsx, dan .pptx hanya dibuat API asli; di mock tersedia .doc, .xls, dan CSV.
+- Jawaban chat agent adalah teks contoh.

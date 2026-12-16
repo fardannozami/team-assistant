@@ -1,0 +1,163 @@
+/* Papan Tugas (src/pages/board, NAYA_REDESIGN_RULES.md §4.3–4.5). Colours from ny-tokens.css only.
+   Layout: desktop ≥ 1280 four equal grid columns that scroll on their own; tablet 768–1279 two columns
+   per screen with horizontal snap and jump buttons (toolbar on one row); phone < 768 one column behind
+   sticky tabs + FAB (toolbar on two rows). No viewport ever scrolls sideways: every row that could
+   outgrow the screen has min-width: 0 on its flexible child.
+   Cards are buttons: there is no drag and drop anywhere. Controls follow the control scale of
+   ny-primitives.css (32px, 6px corners); spacing is on the 4px grid. */
+
+.ny-app .ny-main--flush { max-width: none; padding: 0; }
+.ny-main--flush > .ny-notice { margin: var(--ny-space-3) var(--ny-space-4) 0; }
+
+.ny-board-page { box-sizing: border-box; color: var(--ny-text); display: flex; flex-direction: column; font: 400 var(--ny-text-md)/1.4 var(--ny-font-sans); gap: var(--ny-space-2); letter-spacing: normal; min-height: calc(100dvh - var(--ny-header-h)); padding-bottom: var(--ny-space-3); }
+.ny-board-page > .ny-banner, .ny-board-page > .ny-state { margin: 0 var(--ny-space-4); }
+.ny-board-page strong { font: inherit; font-weight: 700; }
+
+/* ---------- Toolbar: one row, every control 32px tall with 6px corners ---------- */
+
+.ny-board-bar { align-items: center; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-4); justify-content: space-between; min-height: 48px; padding: var(--ny-space-2) var(--ny-space-4); }
+.ny-board-bar-start, .ny-board-bar-end { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
+.ny-board-bar-end { margin-left: auto; }
+.ny-board-select { min-width: 160px; }
+
+.ny-search { align-items: center; display: flex; }
+.ny-search-field { width: clamp(200px, 20vw, 280px); }
+.ny-search-kbd { font-size: 11px; line-height: 14px; pointer-events: none; }
+.ny-search-field:focus-within .ny-search-kbd { display: none; }
+
+/* Stale only: "Diperbarui 10:42:05 · Segarkan" (warning button). Normal: the refresh icon button. */
+.ny-refresh-action { font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.ny-refresh[aria-busy="true"] { cursor: progress; }
+
+/* Only rendered while at least one filter is on. */
+.ny-board-meta { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); padding: 0 var(--ny-space-4); }
+.ny-chips { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-chip-remove { align-items: center; background: var(--ny-primary-soft); border: 1px solid var(--ny-primary); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; font: 500 var(--ny-text-xs)/1 var(--ny-font-sans); gap: 6px; height: 28px; max-width: 280px; padding: 0 var(--ny-space-2) 0 10px; }
+.ny-chip-remove:hover { border-color: var(--ny-primary-hover); }
+.ny-chip-remove > svg { color: var(--ny-text-muted); flex: none; }
+.ny-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Board and columns ---------- */
+
+/* position: relative on the scrollers: the visually hidden texts in cards (absolute) then stay inside the
+   board's sideways scroll (tablet) and the columns' own scroll (desktop) instead of widening the page. */
+.ny-board { box-sizing: border-box; display: grid; gap: var(--ny-space-3); padding: 0 var(--ny-space-4); position: relative; }
+.ny-col { background: var(--ny-column-bg); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+/* Review: warm background + a 2px amber top line (1px border + 1px inset), so its header keeps the same
+   height as the others and the first cards line up across all four columns. Same width as the rest. */
+.ny-col[data-stage="review"] { background: var(--ny-column-review-bg); border-top-color: var(--ny-accent); box-shadow: inset 0 1px 0 var(--ny-accent); }
+.ny-col[hidden] { display: none; }
+.ny-col-head { align-items: center; box-sizing: border-box; display: flex; flex: none; gap: var(--ny-space-2); height: 40px; padding: 0 var(--ny-space-2) 0 var(--ny-space-3); }
+.ny-col-title { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.2 var(--ny-font-sans); letter-spacing: .01em; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-col-count { color: var(--ny-text-muted); font: 500 var(--ny-text-xs)/1 var(--ny-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ny-col-add { height: 28px; margin-left: auto; width: 28px; }
+.ny-col-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; padding: 0 var(--ny-space-2) var(--ny-space-2); scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
+.ny-col-body:hover { scrollbar-color: var(--ny-scrollbar-thumb-hover) transparent; }
+.ny-col-body::-webkit-scrollbar { height: 6px; width: 6px; }
+.ny-col-body::-webkit-scrollbar-track { background: transparent; }
+.ny-col-body::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
+.ny-col-body:hover::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb-hover); }
+.ny-col-list { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-col-item { margin: 0; min-width: 0; }
+.ny-col-empty { border: 1px dashed var(--ny-border-strong); border-radius: var(--ny-radius-md); color: var(--ny-text-muted); display: grid; font-size: var(--ny-text-sm); gap: var(--ny-space-1); justify-items: center; margin: 0; padding: var(--ny-space-4) var(--ny-space-3); text-align: center; }
+.ny-col-empty p { margin: 0; }
+
+/* ---------- Card: priority bar · title · micro footer, stable height ---------- */
+
+.ny-card { appearance: none; background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: flex; flex-direction: column; font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); gap: var(--ny-space-2); justify-content: space-between; letter-spacing: normal; margin: 0; min-height: var(--ny-card-min-h); padding: var(--ny-space-3); text-align: left; transition: border-color var(--ny-duration-fast) var(--ny-ease), box-shadow var(--ny-duration-fast) var(--ny-ease), opacity var(--ny-duration-fast) var(--ny-ease); width: 100%; }
+.ny-card:hover { border-color: var(--ny-card-border-hover); box-shadow: var(--ny-shadow-card-hover); }
+/* 3px red line on the left; padding shrinks by the extra 2px so the content does not shift. */
+.ny-card[data-blocked] { border-left: 3px solid var(--ny-danger-line); padding-left: 10px; }
+
+/* Selesai: a calm surface so it does not compete with Dikerjakan AI and Review. */
+.ny-col[data-stage="done"] .ny-card { background: var(--ny-card-muted-bg); opacity: .82; }
+.ny-col[data-stage="done"] .ny-card:hover, .ny-col[data-stage="done"] .ny-card:focus-visible { opacity: 1; }
+
+.ny-card-main { display: flex; flex-direction: column; gap: var(--ny-space-2); min-width: 0; }
+/* The same 32x4px line on every card (corner radius 999px), so all titles line up. Colour = level; the
+   level is also the tooltip and the accessible name, never colour alone. */
+.ny-card-prio { background: var(--ny-prio-none); border-radius: var(--ny-radius-pill); display: block; flex: none; height: 4px; width: 32px; }
+.ny-card-prio[data-level="high"] { background: var(--ny-prio-high); }
+.ny-card-prio[data-level="medium"] { background: var(--ny-prio-medium); }
+.ny-card-prio[data-level="low"] { background: var(--ny-prio-low); }
+
+.ny-card-title { -webkit-box-orient: vertical; color: var(--ny-text); display: -webkit-box; font-size: 13.5px; font-weight: 500; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere; }
+
+.ny-card-foot { align-items: center; color: var(--ny-text-muted); display: flex; flex: none; font-size: 11.5px; gap: var(--ny-space-2); height: 22px; justify-content: space-between; min-width: 0; }
+.ny-card-badges { align-items: center; display: flex; flex: 1 1 auto; gap: var(--ny-space-2); min-width: 0; overflow: hidden; white-space: nowrap; }
+.ny-card-lock { color: var(--ny-text-muted); display: inline-flex; flex: none; }
+.ny-card-agent { align-items: center; display: inline-flex; gap: 6px; min-width: 0; }
+.ny-card-agent-dot { background: var(--ny-info); border-radius: 50%; flex: none; height: 6px; width: 6px; }
+.ny-card-agent-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-card-avatar { margin-left: auto; }
+
+/* ---------- Phone tabs, tablet jump buttons, FAB ---------- */
+
+.ny-board-tabs { background: var(--ny-bg); display: grid; gap: var(--ny-space-1); grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--ny-space-2) var(--ny-space-3); position: sticky; top: var(--ny-header-h); z-index: var(--ny-z-sticky); }
+.ny-tab { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text-muted); cursor: pointer; display: flex; font: 600 var(--ny-text-xs)/1.15 var(--ny-font-sans); gap: var(--ny-space-1); justify-content: center; min-height: var(--ny-tap); min-width: 0; overflow: hidden; padding: var(--ny-space-2) var(--ny-space-1); text-align: center; white-space: nowrap; }
+.ny-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ny-tab[aria-selected="true"] { background: var(--ny-primary-soft); border-color: var(--ny-primary); box-shadow: inset 0 -2px 0 var(--ny-primary); color: var(--ny-text); }
+.ny-tab-count { flex: none; font-variant-numeric: tabular-nums; font-weight: 500; }
+
+.ny-board-jump { display: none; gap: var(--ny-space-2); padding: 0 var(--ny-space-4); }
+.ny-jump { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; flex: 1 1 0; font: 600 var(--ny-text-xs)/1 var(--ny-font-sans); gap: 6px; height: var(--ny-control-h); justify-content: center; min-width: 0; overflow: hidden; padding: 0 var(--ny-space-3); white-space: nowrap; }
+.ny-jump-count { color: var(--ny-text-muted); font-variant-numeric: tabular-nums; }
+
+.ny-fab { align-items: center; background: var(--ny-primary); border: 0; border-radius: var(--ny-radius-lg); bottom: max(var(--ny-space-4), env(safe-area-inset-bottom)); box-shadow: var(--ny-shadow-raised); color: var(--ny-on-primary); cursor: pointer; display: none; font: 600 var(--ny-text-md)/1 var(--ny-font-sans); gap: var(--ny-space-2); min-height: 52px; min-width: 52px; padding: 0 var(--ny-space-5) 0 var(--ny-space-4); position: fixed; right: var(--ny-space-4); z-index: var(--ny-z-fab); }
+.ny-fab:hover { background: var(--ny-primary-hover); }
+
+/* Desktop: four equal columns side by side, each scrolling on its own under its header. */
+@media (min-width: 1280px) {
+  .ny-board-page { height: calc(100dvh - var(--ny-header-h)); }
+  .ny-board-bar, .ny-board-bar-start, .ny-board-bar-end { flex-wrap: nowrap; }
+  .ny-board { flex: 1 1 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+}
+
+/* Tablet: two columns per screen (each calc(50% - 6px), 12px apart), snapping sideways; four jump buttons on
+   one row. The toolbar stays one row: the search field gives way first (it shrinks, never below 140px), the
+   board name truncates, and a stale refresh says only "Segarkan" (the time is in the banner under it). */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .ny-board-page { height: calc(100dvh - var(--ny-header-h)); }
+  .ny-board-bar { flex-wrap: nowrap; gap: var(--ny-space-2) var(--ny-space-3); }
+  .ny-board-bar-start { flex: 1 1 auto; flex-wrap: nowrap; }
+  .ny-board-bar-end { flex: none; flex-wrap: nowrap; }
+  .ny-board-select { flex: 0 1 auto; max-width: 200px; min-width: 120px; }
+  .ny-search { flex: 0 1 280px; min-width: 140px; }
+  .ny-search-field { width: 100%; }
+  .ny-board { flex: 1 1 auto; grid-auto-columns: calc(50% - var(--ny-space-3) / 2); grid-auto-flow: column; grid-template-rows: minmax(0, 1fr); min-height: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding: 0 var(--ny-space-4); scroll-snap-type: x mandatory; }
+  .ny-col { scroll-snap-align: start; }
+  .ny-board-jump { display: flex; flex-wrap: nowrap; }
+}
+@media (max-width: 1023px) {
+  .ny-refresh-when { display: none; }
+}
+
+/* Phone: one column behind the tabs, the page scrolls; "Baru" floats. Controls are 44px (ny-primitives.css).
+   Toolbar on two rows of a grid, so nothing is left alone on a row:
+     row 1  [Board ............] [Filter] [Segarkan]
+     row 2  [Cari judul… .........] [ PIC Saya ]     (PIC Saya spans Filter + Segarkan; without it the search spans the row)
+   With one board only, the search takes the board's place in row 1. "Instruksi Baru" is the FAB here. */
+@media (max-width: 767px) {
+  .ny-board-bar { display: grid; gap: var(--ny-space-2); grid-template-columns: minmax(0, 1fr) auto auto; padding: var(--ny-space-2) var(--ny-space-3); }
+  .ny-board-bar-start, .ny-board-bar-end { display: contents; }
+  .ny-board-select { grid-column: 1; grid-row: 1; max-width: none; min-width: 0; width: 100%; }
+  .ny-filter-button { grid-column: 2; grid-row: 1; }
+  .ny-refresh-icon, .ny-refresh { grid-column: 3; grid-row: 1; }
+  .ny-search { grid-column: 1; grid-row: 2; min-width: 0; }
+  .ny-search-field { width: 100%; }
+  .ny-toggle { grid-column: 2 / 4; grid-row: 2; }
+  .ny-board-bar:not(:has(.ny-toggle)) .ny-search { grid-column: 1 / -1; }
+  .ny-board-bar:not(:has(.ny-board-select)) .ny-search { grid-column: 1; grid-row: 1; }
+  .ny-board-bar:not(:has(.ny-board-select)) .ny-toggle { grid-column: 1 / -1; }
+  .ny-search-kbd { display: none; }
+  .ny-board-new { display: none; }
+  .ny-board-meta { padding: 0 var(--ny-space-3); }
+  .ny-chip-remove { height: 36px; max-width: 100%; }
+  .ny-board-tabs { gap: var(--ny-space-1); padding: var(--ny-space-2) var(--ny-space-3); }
+  .ny-tab { font-size: 12px; }
+  /* 88px under the last card: it never hides behind the floating "Baru" (52px + 16px + air). */
+  .ny-board { padding: 0 var(--ny-space-3) 88px; }
+  .ny-board-page > .ny-banner, .ny-board-page > .ny-state { margin: 0 var(--ny-space-3); }
+  .ny-col-add { height: var(--ny-tap); width: var(--ny-tap); }
+  .ny-fab { display: inline-flex; }
+}

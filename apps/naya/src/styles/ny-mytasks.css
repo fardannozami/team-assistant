@@ -1,0 +1,85 @@
+/* Tugas Saya (src/pages/MyTasks.tsx, NAYA_REDESIGN_RULES.md §5.1, Fase 4): a grouped action list, centred.
+   Colours from ny-tokens.css only. The toolbar, chips, banners, state panels, badges, avatars and the FAB are
+   the Papan Tugas ones (ny-board.css, ny-ui.css, ny-primitives.css); this file adds the list container, the
+   group headers and the task rows. No drag and drop. Spacing on the 4px grid.
+   Token names in the Fase 4 brief map to existing tokens (G-82): --ny-bg-card = --ny-card-bg,
+   --ny-border-subtle = --ny-card-border, --ny-text-primary = --ny-text, --ny-text-secondary = --ny-text-muted,
+   --ny-status-blocked-err = --ny-danger-line, --ny-status-review = --ny-accent-line. */
+
+.ny-mytasks { box-sizing: border-box; color: var(--ny-text); display: flex; flex-direction: column; font: 400 var(--ny-text-md)/1.4 var(--ny-font-sans); gap: var(--ny-space-3); letter-spacing: normal; margin: 0 auto; max-width: 1040px; padding: var(--ny-space-2) var(--ny-space-6) var(--ny-space-7); width: 100%; }
+.ny-mytasks strong { font: inherit; font-weight: 700; }
+/* The shared toolbar and chip row sit on the list's own edges (no extra inset). */
+.ny-mytasks .ny-board-bar, .ny-mytasks .ny-board-meta { padding-left: 0; padding-right: 0; }
+.ny-mytasks .ny-state { max-width: none; }
+.ny-mytasks :is(a, button, input:not(.ny-input), [tabindex]):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-mytasks :is(a, button, [tabindex]):focus:not(:focus-visible) { outline: none; }
+
+/* ---------- Groups: Tertahan · Perlu Review · Sedang Berjalan & Antrean · Selesai (folded) ---------- */
+
+.ny-task-groups { display: grid; gap: var(--ny-space-6); min-width: 0; }
+.ny-group { display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-group-head { border-bottom: 1px solid var(--ny-border); color: var(--ny-text); font: 600 var(--ny-text-sm)/1.2 var(--ny-font-sans); letter-spacing: .01em; margin: 0; padding-bottom: var(--ny-space-1); }
+/* Soft accents: red for Tertahan, the amber of the Review column for Perlu Review (a 2px line under the header). */
+.ny-group[data-group="blocked"] .ny-group-head { border-bottom: 2px solid var(--ny-danger-line); }
+.ny-group[data-group="review"] .ny-group-head { border-bottom: 2px solid var(--ny-accent-line); }
+.ny-group-heading, .ny-group-toggle { align-items: center; display: flex; gap: var(--ny-space-2); min-height: var(--ny-control-h); min-width: 0; }
+.ny-group-toggle { appearance: none; background: transparent; border: 0; border-radius: var(--ny-radius-control); color: inherit; cursor: pointer; font: inherit; letter-spacing: inherit; margin: 0; padding: 0 var(--ny-space-2) 0 0; text-align: left; width: 100%; }
+.ny-group-toggle:hover .ny-group-title { text-decoration: underline; text-underline-offset: 2px; }
+.ny-group-chevron { color: var(--ny-text-muted); flex: none; transition: transform var(--ny-duration-fast) var(--ny-ease); }
+.ny-group-toggle[aria-expanded="true"] .ny-group-chevron { transform: rotate(90deg); }
+.ny-group-icon { color: var(--ny-text-muted); display: inline-flex; flex: none; }
+.ny-group[data-group="blocked"] .ny-group-icon { color: var(--ny-danger); }
+.ny-group[data-group="review"] .ny-group-icon { color: var(--ny-accent); }
+.ny-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-group-count { background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); flex: none; font: 600 var(--ny-text-xs)/20px var(--ny-font-sans); font-variant-numeric: tabular-nums; height: 20px; padding: 0 6px; white-space: nowrap; }
+.ny-group[data-group="blocked"] .ny-group-count { background: var(--ny-danger-soft); color: var(--ny-danger); }
+.ny-group[data-group="review"] .ny-group-count { background: var(--ny-accent-soft); color: var(--ny-accent); }
+
+/* ---------- Rows: priority bar · title + micro line · badges, avatar, chevron ---------- */
+
+.ny-task-list { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; min-width: 0; padding: 0; }
+.ny-task-list[hidden] { display: none; }
+.ny-task-item { margin: 0; min-width: 0; }
+.ny-row { align-items: center; appearance: none; background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: flex; font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); gap: var(--ny-space-3); letter-spacing: normal; margin: 0; min-height: 52px; min-width: 0; padding: var(--ny-space-3) 14px; text-align: left; transition: border-color var(--ny-duration-fast) var(--ny-ease), box-shadow var(--ny-duration-fast) var(--ny-ease), opacity var(--ny-duration-fast) var(--ny-ease); width: 100%; }
+.ny-row:hover { border-color: var(--ny-card-border-hover); box-shadow: var(--ny-shadow-card-hover); }
+/* Selesai: a calm surface, full strength on hover or focus. */
+.ny-group[data-group="done"] .ny-row { background: var(--ny-card-muted-bg); opacity: .8; }
+.ny-group[data-group="done"] .ny-row:hover, .ny-group[data-group="done"] .ny-row:focus-visible { opacity: 1; }
+
+/* Vertical 4 by 24px bar in the four priority colours of Papan Tugas; level = tooltip + accessible name. */
+.ny-row-prio { background: var(--ny-prio-none); border-radius: var(--ny-radius-pill); display: block; flex: none; height: 24px; width: 4px; }
+.ny-row-prio[data-level="high"] { background: var(--ny-prio-high); }
+.ny-row-prio[data-level="medium"] { background: var(--ny-prio-medium); }
+.ny-row-prio[data-level="low"] { background: var(--ny-prio-low); }
+
+.ny-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.ny-row-title { color: var(--ny-text); font-size: var(--ny-text-md); font-weight: 500; line-height: 1.4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-row-sub { align-items: center; color: var(--ny-text-muted); display: flex; flex-wrap: wrap; font-size: var(--ny-text-xs); gap: 2px var(--ny-space-3); line-height: 1.4; min-width: 0; }
+.ny-row-sub > span { align-items: center; display: inline-flex; gap: var(--ny-space-1); min-width: 0; }
+.ny-row-board { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-row-agent-name { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ny-row-meta { align-items: center; display: flex; flex: none; gap: 10px; }
+.ny-row-chevron { color: var(--ny-text-muted); flex: none; }
+
+/* ---------- Empty after a filter, skeleton ---------- */
+
+.ny-list-empty { border: 1px dashed var(--ny-border-strong); border-radius: var(--ny-radius-md); color: var(--ny-text-muted); display: grid; font-size: var(--ny-text-sm); gap: var(--ny-space-1); justify-items: center; padding: var(--ny-space-6) var(--ny-space-4); text-align: center; }
+.ny-list-empty p { margin: 0; }
+.ny-row--skeleton { cursor: default; }
+.ny-row--skeleton:hover { border-color: var(--ny-card-border); box-shadow: var(--ny-shadow-card); }
+.ny-row--skeleton .ny-row-main { gap: var(--ny-space-2); }
+
+/* Phone: 16px sides, 88px under the list (clear of the floating "Baru"); the toolbar is the two-row grid of
+   ny-board.css. A row becomes a small grid: bar · title (two lines) · chevron on top, the badges and avatar
+   wrapping on their own line under the title, so nothing ever pushes the page sideways. */
+@media (max-width: 767px) {
+  .ny-mytasks { padding: var(--ny-space-2) var(--ny-space-4) 88px; }
+  .ny-task-groups { gap: var(--ny-space-5); }
+  .ny-row { align-items: start; column-gap: var(--ny-space-3); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; row-gap: var(--ny-space-2); }
+  .ny-row-prio { grid-column: 1; grid-row: 1; margin-top: 2px; }
+  .ny-row-main { grid-column: 2; grid-row: 1; }
+  .ny-row-chevron { grid-column: 3; grid-row: 1; margin-top: 2px; }
+  .ny-row-meta { flex-wrap: wrap; grid-column: 2 / -1; grid-row: 2; min-width: 0; }
+  .ny-row-title { -webkit-box-orient: vertical; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
+}

@@ -1,0 +1,563 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MeContext, type Me } from '../../../access.ts'
+import { COMPACT, PHONE } from '../../../design/use-media-query.ts'
+import type { CardSummary, Checklist, ChecklistItem, Member, Task, TaskBoardSnapshot, TaskDetail, TeamComment } from '../../../types.ts'
+import { BoardPage } from '../BoardPage.tsx'
+
+const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+testEnvironment.IS_REACT_ACT_ENVIRONMENT = true
+
+const see = (all: boolean) => ({ allTasks: all, agents: all, calendar: all, usage: all, videos: all, jobs: all, brands: false })
+const OWNER: Me = { user: { id: 'u1', name: 'Raka Pratama', email: 'raka@digdaya.test', role: 'Owner', employeeId: 'e-raka', lead: null }, can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: see(true) }, agents: [], hermes: true }
+const EMPLOYEE: Me = { user: { id: 'u2', name: 'Ayu Lestari', email: 'ayu@digdaya.test', role: 'Employee', employeeId: 'e-ayu', lead: null }, can: { instruct: false, review: false, comment: true, manageAgents: false, chat: [], see: see(false) }, agents: [], hermes: true }
+
+// ---------- Fixtures: a board with every kind of card the drawer shows ----------
+
+const member = (id: string, name: string, pool: Member['pool']): Member => ({ id, name, team: null, lead: null, pool, presence: 'standby', userId: null, load: 0 })
+const PEOPLE: Member[] = [member('e-raka', 'Raka Pratama', 'review'), member('e-ayu', 'Ayu Lestari', 'design'), member('e-bagas', 'Bagas Nugroho', 'development')]
+
+const TASKS: Task[] = [
+  { id: 't_todo', title: 'Riset prospek FMCG', status: 'todo', board: 'default', priority: 2 },
+  { id: 't_fail', title: 'Perbaiki crawler', status: 'blocked', board: 'default', priority: 3 },
+  { id: 't_rej', title: 'Naskah ditolak', status: 'blocked', board: 'default' },
+  { id: 't_ask', title: 'Butuh jawaban harga', status: 'blocked', board: 'default', priority: 1 },
+  { id: 't_rev', title: 'Proposal Toko Maju Jaya', status: 'review', board: 'default', priority: 3, private: true },
+  { id: 't_done', title: 'Laporan mingguan', status: 'done', board: 'default' },
+  { id: 't_parent', title: 'Riset kompetitor', status: 'done', board: 'default' },
+]
+const CARDS: CardSummary[] = [
+  { board: 'default', taskId: 't_rev', pic: 'e-ayu', picName: 'Ayu Lestari', group: null, next: { step: 'development', pic: null, suggested: { id: 'e-bagas', name: 'Bagas Nugroho', presence: 'standby' } }, done: 0, total: 3 },
+]
+
+const BODY = 'Susun proposal dan pitch deck 10 slide untuk Toko Maju Jaya dari catatan meeting discovery.\n\nFokus pada manfaat bagi kasir.\n\nTambahkan ringkasan biaya.'
+const base = (id: string, extra: Partial<TaskDetail> = {}): TaskDetail => {
+  const task = TASKS.find((item) => item.id === id)!
+  return { id, title: task.title, status: task.status, priority: task.priority, skills: [], parents: [], children: [], comments: [], events: [], runs: [], body: 'Kerjakan sesuai brief.', ...extra }
+}
+const DETAILS: Record<string, TaskDetail> = {
+  t_todo: base('t_todo', { assignee: 'claude', model: 'claude-sonnet', skills: ['research', 'web'], createdAt: '2026-12-13T03:00:00.000Z', createdBy: 'Raka Pratama', events: [{ kind: 'created', detail: 'Raka Pratama', createdAt: '2026-12-13T03:00:00.000Z' }], runs: [{ id: 'run_1', profile: 'claude', status: 'finished', outcome: 'completed', summary: 'Selesai.', startedAt: '2026-12-13T04:00:00.000Z' }], comments: [{ author: 'claude', body: 'Catatan **agent** pertama' }] }),
+  t_fail: base('t_fail', { lastError: 'TimeoutError: crawler berhenti setelah 30 detik', comments: [{ author: 'naya', body: 'BLOCKED: [Ditolak oleh Raka] bukan untuk yang ini' }] }),
+  t_rej: base('t_rej', { comments: [{ author: 'naya', body: 'BLOCKED: [Ditolak oleh Raka Pratama] kurang data harga' }] }),
+  t_ask: base('t_ask', { comments: [{ author: 'agent', body: 'BLOCKED: Perlu keputusan harga paket' }] }),
+  t_rev: base('t_rev', { body: BODY, result: '## Hasil\n\nRingkasan proposal.', parents: ['t_parent', 't_missing'], children: [] }),
+  t_done: base('t_done', { result: 'Selesai.' }),
+  t_parent: base('t_parent', { title: 'Riset kompetitor', body: 'Bandingkan tiga aplikasi.' }),
+}
+const item = (id: string, title: string, status: ChecklistItem['status'], pic: string | null, extra: Partial<ChecklistItem> = {}): ChecklistItem =>
+  ({ id, title, agent: null, sourceTaskId: null, picEmployeeId: pic, status, note: null, version: 1, decidedAt: null, handedAt: null, updatedAt: '2026-12-14T03:00:00.000Z', ...extra })
+const NEXT: Checklist['next'] = { step: 'development', pic: null, suggested: { id: 'e-bagas', name: 'Bagas Nugroho', presence: 'standby' } }
+const CHECKLISTS: Record<string, Checklist> = {
+  t_rev: { status: 'review', pic: 'e-ayu', pool: 'review', group: null, next: NEXT, continuesFrom: null, continuedTo: null, continuedStep: null,
+    items: [item('i1', 'Slide ringkasan', 'in_progress', 'e-ayu'), item('i2', 'Tabel harga', 'in_progress', 'e-raka'), item('i3', 'Naskah penutup', 'done', 'e-ayu', { note: 'Sudah rapi', decidedAt: '2026-12-14T05:00:00.000Z' })] },
+  t_done: { status: 'done', pic: 'e-raka', pool: 'review', group: null, next: NEXT, continuesFrom: null, continuedTo: null, continuedStep: null, items: [item('d1', 'Item selesai', 'done', 'e-raka')] },
+}
+const TEAM_COMMENTS: Record<string, TeamComment[]> = { t_rev: [{ id: 'c1', author: 'Dimas Saputra', body: 'Tolong cek harga di slide 3', createdAt: '2026-12-14T06:00:00.000Z' }] }
+
+// ---------- Harness ----------
+
+interface Post { path: string; body: Record<string, unknown> }
+let root: Root | undefined
+let posts: Post[] = []
+afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); document.body.replaceChildren(); posts = [] })
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+
+async function mount(me: Me, { phone = false, tablet = false }: { phone?: boolean; tablet?: boolean } = {}) {
+  const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: TASKS }, boards: [{ slug: 'default', name: 'Default', current: true, total: TASKS.length }], fetchedAt: '2026-12-15T03:00:00.000Z' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
+    if (init?.method === 'POST') {
+      const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      posts.push({ path, body })
+      return json(/\/checklist\/[^/]+$/.test(path) ? { outcome: 'wait' } : { ok: true })
+    }
+    if (path === 'tasks') return json(snapshot)
+    if (path === 'cards') return json(CARDS)
+    if (path === 'people') return json(PEOPLE)
+    if (path === 'office') return json({ stations: [] })
+    if (path === 'brands') return json({ brands: [], canEdit: false })
+    const match = /^tasks\/([^/]+)(?:\/(.+))?$/.exec(path)
+    if (match) {
+      const [, id, rest] = match
+      if (!rest) return DETAILS[id!] ? json({ task: { availability: 'available', data: DETAILS[id!] }, fetchedAt: '2026-12-15T03:00:00.000Z' }) : json({ error: 'Task tidak dikenal.' }, 404)
+      if (rest === 'checklist') return CHECKLISTS[id!] ? json(CHECKLISTS[id!]) : json({ status: 'working', pic: null, pool: 'review', group: null, next: null, continuesFrom: null, continuedTo: null, continuedStep: null, items: [] })
+      if (rest === 'team-comments') return json(TEAM_COMMENTS[id!] ?? [])
+      if (rest === 'attachments') return json({ attachments: [] })
+      return json({ error: 'Belum ada hasil.' }, 404)
+    }
+    return json({})
+  }))
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === PHONE ? phone : query === COMPACT ? phone || tablet : false, media: query, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {} }))
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  await act(async () => { root!.render(<MeContext.Provider value={me}><BoardPage/></MeContext.Provider>) })
+  await settle()
+}
+
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
+const cardOf = (title: string) => [...document.querySelectorAll<HTMLButtonElement>('.ny-card')].find((node) => node.querySelector('.ny-card-title')?.textContent === title)!
+const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][data-variant="sheet"]')
+const text = () => drawer()?.textContent ?? ''
+const buttonIn = (scope: ParentNode, label: string | RegExp) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((node) => (typeof label === 'string' ? node.textContent?.trim() === label : label.test(node.textContent?.trim() ?? '')))
+const click = async (element: Element | undefined) => { expect(element).toBeDefined(); await act(async () => { (element as HTMLElement).click() }); await settle() }
+
+async function openCard(title: string) {
+  const card = cardOf(title)
+  expect(card, title).toBeDefined()
+  await act(async () => { card.focus() })
+  await click(card)
+  expect(drawer(), title).not.toBeNull()
+  return card
+}
+const type = async (field: HTMLTextAreaElement | HTMLInputElement, value: string) => {
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
+    setValue.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+/** Radix defers an outside press to the click that follows it (on the overlay, in a real browser too). */
+const clickBackdrop = async () => {
+  const overlay = document.querySelector('.ny-dialog-overlay')!
+  await act(async () => { overlay.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); overlay.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+}
+const headings = (scope: ParentNode) => [...scope.querySelectorAll('h3')].map((node) => node.textContent?.trim())
+
+describe('TaskDetailDrawer: the shell', () => {
+  it('is a right slide-over (the sheet variant), not a centred popup, with a sticky header', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const sheet = drawer()!
+    expect(sheet.getAttribute('data-variant')).toBe('sheet')
+    expect(sheet.getAttribute('aria-modal')).toBe('true')
+    expect(sheet.getAttribute('aria-labelledby')).toBeTruthy()
+    expect(document.querySelector('[data-variant="center"]')).toBeNull()
+    // Header: breadcrumb {board} / #{id}, "Privat", Tolak Kartu, close, and the full title.
+    const head = sheet.querySelector('.ny-modal-head')!
+    expect(head.querySelector('.ny-crumb')?.textContent).toBe('default / #t_rev')
+    expect(head.textContent).toContain('Privat')
+    expect(buttonIn(head, 'Tolak Kartu')).toBeDefined()
+    expect(head.querySelector('[aria-label="Tutup detail Proposal Toko Maju Jaya"]')).not.toBeNull()
+    expect(head.querySelector('.ny-modal-title')?.textContent).toBe('Proposal Toko Maju Jaya')
+    // The two columns of a desktop: the work, then the property rail.
+    expect(sheet.querySelector('.ny-drawer-main')).not.toBeNull()
+    expect(sheet.querySelector('aside.ny-drawer-rail')?.getAttribute('aria-label')).toBe('Properti kartu')
+    // The legacy dialog is gone from the board.
+    expect(document.querySelector('.task-detail')).toBeNull()
+  })
+
+  it('shows no "Privat" badge on a card that is not private', async () => {
+    await mount(OWNER)
+    await openCard('Riset prospek FMCG')
+    expect(drawer()!.querySelector('.ny-modal-head')!.textContent).not.toContain('Privat')
+  })
+
+  it('puts the checklist and result first and folds the instruction for a review card; the instruction first otherwise', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const main = drawer()!.querySelector('.ny-drawer-main')!
+    expect(headings(main).slice(0, 3)).toEqual(['Checklist Tim', 'Hasil Kerja', 'Instruksi Awal'])
+    const folded = main.querySelector('.ny-instruction')!
+    expect(folded.hasAttribute('data-folded')).toBe(true)
+    const more = buttonIn(main, 'Tampilkan semua')!
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await click(more)
+    expect(main.querySelector('.ny-instruction')!.hasAttribute('data-folded')).toBe(false)
+    expect(buttonIn(main, 'Ringkas')).toBeDefined()
+    await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await settle()
+
+    await openCard('Riset prospek FMCG')
+    expect(headings(drawer()!.querySelector('.ny-drawer-main')!)[0]).toBe('Instruksi Awal')
+    expect(drawer()!.querySelector('.ny-instruction')!.hasAttribute('data-folded')).toBe(false)
+    expect(buttonIn(drawer()!, 'Tampilkan semua')).toBeUndefined()
+  })
+
+  it('orders the rail: Status, PIC, Langkah Berikutnya, Ringkasan, Kartu Terkait, then the closed "Info Agent & Waktu"', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const rail = drawer()!.querySelector('.ny-drawer-rail')!
+    expect(headings(rail).filter((name) => name !== 'Info Agent & Waktu')).toEqual(['Status', 'PIC', 'Langkah Berikutnya', 'Ringkasan', 'Kartu Terkait'])
+    const accordion = buttonIn(rail, 'Info Agent & Waktu')!
+    expect(accordion.getAttribute('aria-expanded')).toBe('false')
+    expect(rail.querySelector('.ny-accordion-panel')?.hasAttribute('hidden')).toBe(true)
+    await click(accordion)
+    expect(accordion.getAttribute('aria-expanded')).toBe('true')
+    // Status is read-only: no select, with the explanation (tooltip text, also available as plain text).
+    expect(rail.textContent).toContain('Status berpindah otomatis mengikuti progres AI dan keputusan review.')
+    expect(rail.querySelector('#ny-rail-status')?.closest('section')?.querySelector('select, [role="combobox"]')).toBeNull()
+  })
+
+  it('summarises the card: priority dot in the same colour level as the card line, board, group, visibility', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const summary = drawer()!.querySelector('#ny-rail-summary')!.closest('section')!
+    expect(summary.querySelector('.ny-prio-dot')?.getAttribute('data-level')).toBe('high')
+    expect(summary.textContent).toContain('Prioritas Tinggi (P3)')
+    expect(summary.textContent).toContain('default')
+    expect(summary.textContent).toContain('Tidak ada')
+    expect(summary.textContent).toContain('Privat')
+    expect(drawer()!.querySelector('.ny-rail')!.textContent).toContain('Ayu Lestari')
+  })
+
+  it('lists related cards and opens one under the same panel', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const sheet = drawer()!
+    const related = sheet.querySelector('#ny-rail-related')!.closest('section')!
+    expect(related.textContent).toContain('Memakai hasil dari')
+    expect(related.textContent).toContain('#t_missing') // not on the board: shown by its id
+    await click(buttonIn(related, 'Riset kompetitor'))
+    expect(drawer()).toBe(sheet) // the same panel, not reopened
+    expect(sheet.querySelector('.ny-modal-title')?.textContent).toBe('Riset kompetitor')
+    expect(sheet.querySelector('.ny-crumb')?.textContent).toBe('default / #t_parent')
+    expect(text()).toContain('Bandingkan tiga aplikasi.')
+    expect(text()).not.toContain('Slide ringkasan') // the previous card's checklist items are gone
+  })
+})
+
+describe('TaskDetailDrawer: blocked cards (G-03, G-04)', () => {
+  it('says "Agent gagal · Perlu tindakan" with the error in monospace when there is a lastError', async () => {
+    await mount(OWNER)
+    await openCard('Perbaiki crawler')
+    const banner = drawer()!.querySelector('.ny-blocked')!
+    expect(banner.getAttribute('data-kind')).toBe('failed')
+    expect(banner.querySelector('h3')?.textContent).toBe('Agent gagal · Perlu tindakan')
+    expect(banner.querySelector('pre.ny-blocked-error')?.textContent).toBe('TimeoutError: crawler berhenti setelah 30 detik')
+    expect(banner.querySelector('svg')).not.toBeNull() // an icon too, not colour alone
+  })
+
+  it('says "Ditolak · Perlu arahan" when a person rejected it and there is no lastError', async () => {
+    await mount(OWNER)
+    await openCard('Naskah ditolak')
+    const banner = drawer()!.querySelector('.ny-blocked')!
+    expect(banner.getAttribute('data-kind')).toBe('rejected')
+    expect(banner.querySelector('h3')?.textContent).toBe('Ditolak · Perlu arahan')
+    expect(banner.querySelector('pre')).toBeNull()
+    expect(banner.textContent).toContain('kurang data harga')
+  })
+
+  it('says "Butuh jawaban Anda" otherwise', async () => {
+    await mount(OWNER)
+    await openCard('Butuh jawaban harga')
+    const banner = drawer()!.querySelector('.ny-blocked')!
+    expect(banner.getAttribute('data-kind')).toBe('needs-answer')
+    expect(banner.querySelector('h3')?.textContent).toBe('Butuh jawaban Anda')
+    expect(banner.textContent).toContain('Perlu keputusan harga paket')
+  })
+
+  it('lets a reviewer answer and continue (the answer is optional), and posts the retry', async () => {
+    await mount(OWNER)
+    await openCard('Butuh jawaban harga')
+    const banner = drawer()!.querySelector('.ny-blocked')!
+    expect(buttonIn(banner, 'Lanjutkan tanpa jawaban')).toBeDefined()
+    await type(banner.querySelector('textarea')!, 'Paket Rp 99.000')
+    await click(buttonIn(banner, 'Jawab & Lanjutkan'))
+    expect(posts).toEqual([{ path: 'tasks/t_ask/retry', body: { note: 'Paket Rp 99.000', board: 'default' } }])
+    expect(drawer()!.textContent).toContain('Tugas dikembalikan ke antrean. Agent akan mengerjakannya lagi.')
+  })
+
+  it('sends "Lanjutkan tanpa jawaban" without a note', async () => {
+    await mount(OWNER)
+    await openCard('Perbaiki crawler')
+    await click(buttonIn(drawer()!, 'Lanjutkan tanpa jawaban'))
+    expect(posts).toEqual([{ path: 'tasks/t_fail/retry', body: { board: 'default' } }])
+  })
+
+  it('shows an Employee without review rights no form, only "Menunggu arahan PM/Admin" (G-04)', async () => {
+    await mount(EMPLOYEE)
+    for (const title of ['Perbaiki crawler', 'Naskah ditolak', 'Butuh jawaban harga']) {
+      await openCard(title)
+      const banner = drawer()!.querySelector('.ny-blocked')!
+      expect(banner.textContent, title).toContain('Menunggu arahan PM/Admin')
+      expect(banner.querySelector('form, textarea, button'), title).toBeNull()
+      expect(buttonIn(drawer()!, /Lanjutkan tanpa jawaban|Jawab & Lanjutkan/), title).toBeUndefined()
+      expect(buttonIn(drawer()!, 'Tolak Kartu'), title).toBeUndefined()
+      await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+      await settle()
+    }
+    expect(posts).toEqual([])
+  })
+
+  it('has no Tolak Kartu on a blocked or done card, and none for an Employee', async () => {
+    await mount(OWNER)
+    await openCard('Perbaiki crawler')
+    expect(buttonIn(drawer()!, 'Tolak Kartu')).toBeUndefined()
+    await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await settle()
+    await openCard('Laporan mingguan')
+    expect(buttonIn(drawer()!, 'Tolak Kartu')).toBeUndefined()
+  })
+})
+
+describe('TaskDetailDrawer: the checklist decides per item (G-18)', () => {
+  it('has a decision per item and never an "approve all"', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const checklist = drawer()!.querySelector('.ny-checklist')!
+    const rows = [...checklist.querySelectorAll('.ny-item')]
+    expect(rows).toHaveLength(3)
+    expect(checklist.textContent).toContain('1/3') // one of three done
+    expect(drawer()!.textContent).not.toMatch(/setujui semua|approve all|approve semua/i)
+    for (const [index, labels] of [[0, ['Selesai', 'Feedback', 'Ditolak']], [1, ['Selesai', 'Feedback', 'Ditolak']], [2, ['Batalkan keputusan']]] as const) {
+      const actions = [...rows[index]!.querySelectorAll('.ny-item-actions button')].map((button) => button.textContent?.trim())
+      expect(actions).toEqual(labels)
+    }
+    expect(rows[0]!.textContent).toContain('Menunggu keputusan')
+    expect(rows[2]!.textContent).toContain('Sudah rapi')
+  })
+
+  it('marks one item Selesai with a single request for that item', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const row = drawer()!.querySelector('.ny-item')!
+    await click(buttonIn(row, 'Selesai'))
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i1', body: { status: 'done', board: 'default' } }])
+    expect(drawer()!.textContent).toContain('Keputusan tersimpan.')
+  })
+
+  it('requires a note for Feedback and for Ditolak, inline, with a way to cancel', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const row = drawer()!.querySelector('.ny-item')!
+    await click(buttonIn(row, 'Feedback'))
+    expect(buttonIn(row, 'Feedback')!.getAttribute('aria-pressed')).toBe('true')
+    expect(row.querySelector('label')?.textContent).toBe('Apa yang perlu diperbaiki? (wajib)')
+    const save = buttonIn(row, 'Simpan')!
+    expect(save.disabled).toBe(true) // no note, no save
+    await click(save)
+    expect(posts).toEqual([])
+    await type(row.querySelector('textarea')!, 'Angka di slide 3 salah')
+    expect(buttonIn(row, 'Simpan')!.disabled).toBe(false)
+    await click(buttonIn(row, 'Simpan'))
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i1', body: { status: 'feedback', note: 'Angka di slide 3 salah', board: 'default' } }])
+
+    // Ditolak asks for the reason; "Batal" closes the form without sending.
+    posts = []
+    await click(buttonIn(row, 'Ditolak'))
+    expect(row.querySelector('label')?.textContent).toBe('Alasan penolakan (wajib)')
+    await click(buttonIn(row, 'Batal'))
+    expect(row.querySelector('textarea')).toBeNull()
+    expect(posts).toEqual([])
+  })
+
+  it('takes a decision back with "Batalkan keputusan"', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const decided = drawer()!.querySelectorAll('.ny-item')[2]!
+    await click(buttonIn(decided, 'Batalkan keputusan'))
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i3', body: { status: 'in_progress', board: 'default' } }])
+  })
+
+  it('lets an Employee decide only the items that are theirs; others stay read-only', async () => {
+    await mount(EMPLOYEE)
+    await openCard('Proposal Toko Maju Jaya')
+    const rows = [...drawer()!.querySelectorAll('.ny-item')]
+    expect(rows[0]!.querySelector('.ny-item-actions')).not.toBeNull() // PIC Ayu: hers
+    expect(rows[1]!.querySelector('.ny-item-actions')).toBeNull() // PIC Raka: not hers
+    expect(rows[1]!.textContent).toContain('PIC: Raka Pratama')
+    expect(buttonIn(drawer()!, 'Tolak Kartu')).toBeUndefined()
+  })
+
+  it('shows "0/8 selesai"-style progress while nothing is done, and the all-done line when it is', async () => {
+    await mount(OWNER)
+    await openCard('Laporan mingguan')
+    expect(drawer()!.querySelector('.ny-checklist')!.textContent).toContain('1/1 · Semua item selesai')
+  })
+})
+
+describe('TaskDetailDrawer: Tolak Kartu asks for a reason', () => {
+  it('opens a confirmation, refuses an empty reason, and rejects with the note', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    await click(buttonIn(drawer()!, 'Tolak Kartu'))
+    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('Tolak seluruh kartu?'))!
+    expect(dialog).toBeDefined()
+    expect(dialog.getAttribute('data-variant')).toBe('center')
+    expect(dialog.querySelector('label')?.textContent).toContain('Alasan penolakan')
+    await click(buttonIn(dialog, 'Tolak'))
+    expect(dialog.textContent).toContain('Alasan penolakan wajib diisi.')
+    expect(posts).toEqual([]) // nothing sent without a reason
+    await type(dialog.querySelector('textarea')!, 'Harga tidak sesuai brief')
+    await click(buttonIn(dialog, 'Tolak'))
+    expect(posts).toEqual([{ path: 'tasks/t_rev/reject', body: { note: 'Harga tidak sesuai brief', board: 'default' } }])
+    expect([...document.querySelectorAll('[role="dialog"]')].some((node) => node.textContent?.includes('Tolak seluruh kartu?'))).toBe(false)
+    expect(drawer()!.textContent).toContain('Ditolak. Alasan Anda tercatat untuk agent.')
+  })
+
+  it('closes with Batal without sending anything', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const reject = buttonIn(drawer()!, 'Tolak Kartu')!
+    await click(reject)
+    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('Tolak seluruh kartu?'))!
+    await click(buttonIn(dialog, 'Batal'))
+    expect([...document.querySelectorAll('[role="dialog"]')].some((node) => node.textContent?.includes('Tolak seluruh kartu?'))).toBe(false)
+    expect(drawer()).not.toBeNull() // the drawer stays
+    expect(document.activeElement).toBe(reject) // focus back on the button that opened the confirmation
+    expect(posts).toEqual([])
+  })
+})
+
+describe('TaskDetailDrawer: activity tabs', () => {
+  it('opens on Komentar Tim with the banner that the agent does not read it', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const tabs = [...drawer()!.querySelectorAll('[role="tab"]')]
+    expect(tabs.map((tab) => tab.textContent?.replace(/\d+$/, '').trim())).toEqual(['Komentar Tim', 'Catatan Agent', 'Riwayat'])
+    expect(drawer()!.querySelector('[role="tablist"]')).not.toBeNull()
+    expect(tabs[0]!.getAttribute('aria-selected')).toBe('true')
+    const panel = drawer()!.querySelector('[role="tabpanel"]')!
+    expect(panel.textContent).toContain('Khusus manusia · Agent AI tidak membaca komentar ini')
+    expect(panel.textContent).toContain('Tolong cek harga di slide 3')
+  })
+
+  it('sends a team comment', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const panel = drawer()!.querySelector('[role="tabpanel"]')!
+    expect(buttonIn(panel, 'Kirim komentar')!.disabled).toBe(true)
+    await type(panel.querySelector('textarea')!, 'Siap, saya cek')
+    await click(buttonIn(panel, 'Kirim komentar'))
+    expect(posts).toEqual([{ path: 'tasks/t_rev/team-comments', body: { note: 'Siap, saya cek', board: 'default' } }])
+    expect(drawer()!.textContent).toContain('Komentar terkirim ke tim.')
+  })
+
+  it('shows the agent notes and the history (events and runs) in their tabs', async () => {
+    await mount(OWNER)
+    await openCard('Riset prospek FMCG')
+    const tab = (name: string) => [...drawer()!.querySelectorAll<HTMLElement>('[role="tab"]')].find((node) => node.textContent?.startsWith(name))!
+    await act(async () => { tab('Catatan Agent').focus() })
+    expect(tab('Catatan Agent').getAttribute('aria-selected')).toBe('true')
+    expect(drawer()!.querySelector('[role="tabpanel"][data-state="active"]')!.textContent).toContain('Catatan agent pertama')
+    await act(async () => { tab('Riwayat').focus() })
+    const history = drawer()!.querySelector('[role="tabpanel"][data-state="active"]')!.textContent!
+    expect(history).toContain('Kartu dibuat')
+    expect(history).toContain('Pengerjaan agent')
+    expect(history).toContain('Selesai.')
+  })
+
+  it('lets an Employee read and write team comments (can.comment) but not review', async () => {
+    await mount(EMPLOYEE)
+    await openCard('Proposal Toko Maju Jaya')
+    expect(drawer()!.querySelector('[role="tabpanel"] textarea')).not.toBeNull()
+  })
+})
+
+describe('TaskDetailDrawer: focus comes back to the card', () => {
+  const closedAndFocused = async (card: HTMLElement) => {
+    await settle()
+    expect(drawer()).toBeNull()
+    expect(document.activeElement).toBe(card)
+  }
+
+  it('after Escape', async () => {
+    await mount(OWNER)
+    const card = await openCard('Riset prospek FMCG')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Tutup detail Riset prospek FMCG') // first focus: the close button
+    await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await closedAndFocused(card)
+  })
+
+  it('after the X', async () => {
+    await mount(OWNER)
+    const card = await openCard('Perbaiki crawler')
+    await click(drawer()!.querySelector('[aria-label="Tutup detail Perbaiki crawler"]')!)
+    await closedAndFocused(card)
+  })
+
+  it('after a click on the backdrop', async () => {
+    await mount(OWNER)
+    const card = await openCard('Laporan mingguan')
+    await clickBackdrop()
+    await closedAndFocused(card)
+  })
+
+  it('on the card that opened the drawer, even after moving to a related card', async () => {
+    await mount(OWNER)
+    const card = await openCard('Proposal Toko Maju Jaya')
+    await click(buttonIn(drawer()!.querySelector('#ny-rail-related')!.closest('section')!, 'Riset kompetitor'))
+    await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await closedAndFocused(card)
+  })
+
+  it('ignores a click on the backdrop while a comment is half written, but not Escape', async () => {
+    await mount(OWNER)
+    const card = await openCard('Proposal Toko Maju Jaya')
+    await type(drawer()!.querySelector<HTMLTextAreaElement>('[role="tabpanel"] textarea')!, 'Belum selesai ditulis')
+    await clickBackdrop()
+    await settle()
+    expect(drawer()).not.toBeNull()
+    await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await closedAndFocused(card)
+  })
+})
+
+describe('TaskDetailDrawer: roles in the rail', () => {
+  it('gives a reviewer "Ganti PIC" and the team plan; an Employee sees them read-only', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const rail = drawer()!.querySelector('.ny-drawer-rail')!
+    const labels = [...rail.querySelectorAll('[role="combobox"]')].map((node) => node.getAttribute('aria-label'))
+    expect(labels).toEqual(['Ganti PIC', 'Setelah review', 'Developer'])
+    act(() => root!.unmount()); root = undefined
+    document.body.replaceChildren()
+
+    await mount(EMPLOYEE)
+    await openCard('Proposal Toko Maju Jaya')
+    const employeeRail = drawer()!.querySelector('.ny-drawer-rail')!
+    expect(employeeRail.querySelector('[role="combobox"]')).toBeNull()
+    expect(employeeRail.textContent).toContain('Dilanjutkan oleh Developer')
+    expect(employeeRail.textContent).toContain('Ayu Lestari')
+  })
+
+  it('offers "Lanjutkan ke Designer/Developer" on a done card and posts the choice', async () => {
+    await mount(OWNER)
+    await openCard('Laporan mingguan')
+    const rail = drawer()!.querySelector('.ny-drawer-rail')!
+    expect(buttonIn(rail, 'Lanjutkan ke Designer')).toBeDefined()
+    await click(buttonIn(rail, 'Lanjutkan ke Designer'))
+    await click(buttonIn(rail, 'Buat kartu untuk Designer'))
+    expect(posts).toEqual([{ path: 'tasks/t_done/continue', body: { step: 'design', board: 'default' } }])
+  })
+
+  it('does not offer to continue a card that is still in review', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    expect(buttonIn(drawer()!, 'Lanjutkan ke Designer')).toBeUndefined()
+  })
+})
+
+describe('TaskDetailDrawer: below 1024px (tablet and phone)', () => {
+  for (const viewport of ['tablet', 'phone'] as const) {
+    it(`${viewport}: one column with a summary bar (Ganti PIC included) and a closed "Properti, Kartu Terkait & Info Agent" accordion before the main content`, async () => {
+      await mount(OWNER, { [viewport]: true })
+      await openCard('Proposal Toko Maju Jaya')
+      const sheet = drawer()!
+      expect(sheet.querySelector('.ny-drawer-rail')).toBeNull() // no side rail below 1024px
+      const compact = sheet.querySelector('.ny-drawer-compact')!
+      const [first, second, third] = [...compact.children]
+      expect(first!.classList.contains('ny-summary-bar')).toBe(true)
+      expect(first!.textContent).toContain('Menunggu review')
+      expect(first!.textContent).toContain('Ayu Lestari')
+      expect(first!.textContent).toContain('Prioritas Tinggi (P3)')
+      expect(first!.querySelector('.ny-select-trigger[aria-label="Ganti PIC"]')).not.toBeNull()
+      expect(second!.classList.contains('ny-compact-props')).toBe(true)
+      const trigger = second!.querySelector('.ny-accordion-trigger')!
+      expect(trigger.textContent).toBe('Properti, Kartu Terkait & Info Agent')
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(second!.querySelector(':scope > .ny-accordion-panel')?.hasAttribute('hidden')).toBe(true)
+      // "Ganti PIC" only once: the rail inside the accordion leaves it to the summary bar.
+      expect(sheet.querySelectorAll('.ny-select-trigger[aria-label="Ganti PIC"]')).toHaveLength(1)
+      expect(third!.classList.contains('ny-drawer-main')).toBe(true)
+    })
+  }
+
+  it('has no "Ganti PIC" in the summary bar for an Employee', async () => {
+    await mount(EMPLOYEE, { phone: true })
+    await openCard('Proposal Toko Maju Jaya')
+    expect(drawer()!.querySelector('.ny-summary-bar .ny-select-trigger')).toBeNull()
+  })
+})

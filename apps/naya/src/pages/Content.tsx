@@ -1,89 +1,120 @@
-import { useState, type FormEvent } from 'react'
-import { apiPost } from '../access.ts'
+import { PenLine, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Button, CONTROL_ICON, PageToolbar, Skeleton } from '../components/ny-ui/index.ts'
+import { StatePanel } from '../design/ny-ui.tsx'
+import { useHotkeys } from '../design/use-hotkeys.ts'
+import { formatTime } from '../format.ts'
 import { usePolling } from '../polling.ts'
-import { EmptyState, LoadingState, PageTitle } from '../ui.tsx'
+import { ActiveFilterChips } from './board/ActiveFilterChips.tsx'
+import { FilterPopover } from './board/FilterPopover.tsx'
+import { KIND_META, KIND_ORDER, PLATFORM_COPY, PLATFORM_ORDER, STATUS_META, STATUS_ORDER } from './videos/content-labels.ts'
+import { contentChips, EMPTY_FILTERS, filterCount, filterVideos, isFiltering, postable, toggle, type ContentFilters } from './videos/content-model.ts'
+import { ContentForm } from './videos/ContentForm.tsx'
+import { PlatformSettings } from './videos/PlatformSettings.tsx'
 import { VideoItem } from './videos/VideoItem.tsx'
-import { VoiceSettings } from './videos/VoiceSettings.tsx'
-import { PostingSettings } from './videos/PostingSettings.tsx'
-import { WordPressSettings } from './videos/WordPressSettings.tsx'
-import { BrandSelect } from './brands/BrandSelect.tsx'
-import { DURATIONS, KINDS, PROVIDERS, voiceReady, type ContentKind, type Video, type VideoSettings } from './videos/video-model.ts'
+import type { Video, VideoSettings } from './videos/video-model.ts'
 
-// Konten (Owner/Admin): a topic for a blog article, a social post or a reel goes into one queue;
-// video-worker on the server has Claude Code write it and design its image (HTML rendered to JPEG)
-// or, for a reel, render a 9:16 video with HyperFrames and an Indonesian voiceover.
+// Konten (Owner/Admin, guard see.videos; Fase 5B, NAYA_REDESIGN_RULES.md §5.3 + R-F5): a topic for a blog
+// article, a social post or a reel goes into one queue; video-worker on the server has Claude Code write it
+// and design its image (HTML rendered to JPEG) or, for a reel, render a 9:16 video with HyperFrames and an
+// Indonesian voiceover. Desktop: form + platform settings on the left (40%), the list on the right (60%).
 
-const KIND_LIST = Object.keys(KINDS) as ContentKind[]
+const PAGE = 'Konten'
+
+/** Placeholder cards while the list loads (hidden from screen readers; the live region says "Memuat"). */
+function ContentSkeleton() {
+  return <div className="ny-content-items" aria-hidden="true">
+    {[0, 1, 2].map((at) => <span key={at} className="ny-content-card ny-content-card--skeleton">
+      <span className="ny-content-meta"><Skeleton width="64px" height={20}/><Skeleton width="56px" height={20}/></span>
+      <Skeleton width={`${78 - at * 12}%`} height={16}/>
+      <Skeleton width="40%" height={10}/>
+      <Skeleton width="100%" height={at === 0 ? 120 : 48}/>
+    </span>)}
+  </div>
+}
 
 export function Content() {
   const list = usePolling<{ videos: Video[]; fetchedAt: string }>('/api/videos', 10_000)
-  const [kind, setKind] = useState<ContentKind>('blog')
-  const [filter, setFilter] = useState<ContentKind | 'all'>('all')
-  const [topic, setTopic] = useState('')
-  const [durationSec, setDurationSec] = useState<typeof DURATIONS[number]>(30)
-  const [notes, setNotes] = useState('')
-  const [wantsVoiceover, setWantsVoiceover] = useState(true)
-  // Written and designed in this brand's style ('' none); starts on the default brand.
-  const [brandId, setBrandId] = useState('auto')
   const settingsRequest = usePolling<VideoSettings>('/api/videos/settings', 0)
   const [savedSettings, setSavedSettings] = useState<VideoSettings>()
   const settings = savedSettings ?? (settingsRequest.status === 'ready' ? settingsRequest.data : undefined)
-  // Without the chosen provider's key there is no voiceover: the reel is kinetic text only. While unknown, the API decides.
-  const noKey = settings !== undefined && !voiceReady(settings)
-  const voiceover = wantsVoiceover && !noKey
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  const reel = kind === 'reel'
+  const [filters, setFilters] = useState<ContentFilters>(EMPTY_FILTERS)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [manual, setManual] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  const topicRef = useRef<HTMLTextAreaElement>(null)
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    setBusy(true)
-    setMessage(undefined)
-    const result = await apiPost<{ id: string }>('/api/videos', { kind, topic, ...(reel ? { durationSec, voiceover } : {}), ...(notes.trim() ? { notes } : {}), ...(brandId && brandId !== 'auto' ? { brandId } : {}) })
-    setBusy(false)
-    if (!result.ok) {
-      setMessage({ ok: false, text: result.message })
-      return
-    }
-    setTopic('')
-    setNotes('')
-    setMessage({ ok: true, text: `Masuk antrean. ${KINDS[kind].label} muncul di bawah setelah selesai dibuat.` })
-    list.refresh()
+  useHotkeys({ '/': () => searchRef.current?.focus(), f: () => setFilterOpen((open) => !open) })
+
+  const videos = list.status === 'ready' ? list.data.videos : []
+  const shown = filterVideos(videos, filters)
+  const stale = list.status === 'ready' && Boolean(list.stale)
+  const fetchedAt = list.status === 'ready' ? list.data.fetchedAt : undefined
+  const count = filterCount(filters)
+  const filtering = isFiltering(filters)
+  const canPost = postable(settings)
+
+  const refreshNow = () => { setManual(true); list.refresh() }
+  // Say how a refresh the person asked for went, once it has.
+  useEffect(() => {
+    if (!manual || list.refreshing) return
+    setManual(false)
+    setAnnouncement(list.status !== 'ready' || list.stale ? 'Gagal memuat ulang daftar konten.' : `Daftar konten diperbarui ${formatTime(list.data.fetchedAt)}.`)
+  }, [manual, list])
+
+  const apply = (next: ContentFilters) => {
+    setFilters(next)
+    setAnnouncement(`${filterVideos(videos, next).length} konten ditampilkan.`)
+  }
+  const reset = () => apply({ ...EMPTY_FILTERS })
+  const retry = <Button onClick={refreshNow} disabled={manual && list.refreshing} icon={<RefreshCw {...CONTROL_ICON} className={manual && list.refreshing ? 'ny-spin' : undefined}/>}>Coba lagi</Button>
+
+  let body
+  if (list.status === 'pending') body = <ContentSkeleton/>
+  else if (list.status === 'failed') {
+    body = <StatePanel title="Daftar konten belum bisa dimuat" tone="danger" alert action={retry}>{list.message || 'API daily tidak bisa dihubungi.'} Naya mencoba lagi otomatis.</StatePanel>
+  } else if (videos.length === 0) {
+    body = <StatePanel title="Belum ada konten" action={<Button icon={<PenLine {...CONTROL_ICON}/>} onClick={() => topicRef.current?.focus()}>Tulis topik pertama</Button>}>
+      Konten yang Anda buat muncul di sini: artikel blog, post media sosial, dan video Reels, lengkap dengan status posting ke tiap platform.
+    </StatePanel>
+  } else if (shown.length === 0) {
+    body = <div className="ny-list-empty"><p>Tidak ada konten yang cocok dengan filter saat ini.</p><button type="button" className="ny-link-button" onClick={reset}>Reset filter</button></div>
+  } else {
+    body = <div className="ny-content-items">{shown.map((video) => <VideoItem key={video.id} video={video} canPost={canPost} onChanged={list.refresh}/>)}</div>
   }
 
-  const items = list.status === 'ready' ? list.data.videos.filter((video) => filter === 'all' || video.kind === filter) : []
-  const canPost = { instagram: Boolean(settings?.instagram.connected && settings.instagram.available), facebook: Boolean(settings?.facebook.connected), wordpress: Boolean(settings?.wordpress.connected) }
-  return <><PageTitle eyebrow="CLAUDE CODE" title="Konten">Tulis topiknya, Claude Code membuat artikel blog dengan gambar sampul, post media sosial (gambar, caption, dan hashtag), atau video Reels 9:16. Artikel blog bisa dikirim ke WordPress; post dan Reels bisa langsung diposting ke Instagram dan Facebook.</PageTitle>
-    <section className="card video-form-card" aria-labelledby="video-form-title">
-      <h2 id="video-form-title">Buat konten baru</h2>
-      <div className="quick-filters" role="group" aria-label="Jenis konten">{KIND_LIST.map((item) => <button type="button" key={item} className="chip chip-button" aria-pressed={kind === item} onClick={() => { setKind(item); setMessage(undefined) }}>{KINDS[item].tab}</button>)}</div>
-      <p className="small-note">{KINDS[kind].about}</p>
-      <form className="instruction-form" onSubmit={submit}>
-        <label className="field-label" htmlFor="video-topic">Topik</label>
-        <textarea id="video-topic" value={topic} onChange={(event) => setTopic(event.target.value)} minLength={3} maxLength={500} placeholder={KINDS[kind].placeholder} required autoFocus/>
-        <BrandSelect value={brandId} onChange={setBrandId}/>
-        {reel && <>
-          <label className="select-label">Durasi <select value={durationSec} onChange={(event) => setDurationSec(Number(event.target.value) as typeof durationSec)}>{DURATIONS.map((seconds) => <option key={seconds} value={seconds}>{seconds} detik</option>)}</select></label>
-          <label className="check-label"><input type="checkbox" checked={voiceover} disabled={noKey} onChange={(event) => setWantsVoiceover(event.target.checked)}/> Dengan voiceover bahasa Indonesia</label>
-          {noKey ? <p className="small-note">API key {settings && PROVIDERS[settings.voiceProvider].name} belum diisi, jadi video dibuat <b>tanpa suara</b>: pesannya dibawa teks kinetik di layar. Isi key di pengaturan suara di bawah, atau pilih Edge TTS (gratis), untuk video bersuara.</p>
-            : !voiceover && <p className="small-note">Tanpa suara: pesannya dibawa teks kinetik di layar. Musik bisa ditambahkan saat upload ke Instagram atau TikTok.</p>}
-        </>}
-        <label className="field-label" htmlFor="video-notes">Catatan gaya / audiens (opsional)</label>
-        <textarea id="video-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} placeholder="mis. target pemilik toko online, nada santai, warna brand hijau"/>
-        <button type="submit" className="primary-button" disabled={busy || topic.trim().length < 3}>{busy ? 'Mengirim…' : KINDS[kind].submit}</button>
-        {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
-      </form>
-    </section>
-    {reel && <VoiceSettings current={settings} failure={settingsRequest.status === 'failed' && !savedSettings ? settingsRequest.message : undefined} onSaved={setSavedSettings}/>}
-    {kind === 'blog' ? <WordPressSettings current={settings} onSaved={setSavedSettings}/> : <>
-      <PostingSettings platform="instagram" current={settings} onSaved={setSavedSettings}/>
-      <PostingSettings platform="facebook" current={settings} onSaved={setSavedSettings}/>
-    </>}
-    <div className="quick-filters video-filters" role="group" aria-label="Tampilkan">{(['all', ...KIND_LIST] as const).map((item) => <button type="button" key={item} className="chip chip-button" aria-pressed={filter === item} onClick={() => setFilter(item)}>{item === 'all' ? 'Semua' : KINDS[item].label}</button>)}</div>
-    {list.status === 'pending' && <LoadingState message="Memuat daftar konten…"/>}
-    {list.status === 'failed' && <p className="form-error" role="alert">{list.message}</p>}
-    {list.status === 'ready' && (items.length === 0
-      ? <EmptyState title="Belum ada konten">Konten yang Anda buat akan muncul di sini.</EmptyState>
-      : <div className="video-list">{items.map((video) => <VideoItem key={video.id} video={video} canPost={canPost} onChanged={list.refresh}/>)}</div>)}
-  </>
+  return <div className="ny-page ny-page--content">
+    <p className="ny-sr-only" role="status" aria-live="polite">{list.status === 'pending' ? 'Memuat daftar konten…' : announcement}</p>
+    <PageToolbar heading={PAGE}
+      search={{ id: 'ny-content-search', value: filters.query, onChange: (query) => apply({ ...filters, query }), label: 'Cari konten', placeholder: 'Cari topik, judul, caption…', inputRef: searchRef, shortcut: true }}
+      filter={<FilterPopover open={filterOpen} onOpenChange={setFilterOpen} label="Filter konten" count={count} onReset={reset} sections={[
+        { id: 'kind', legend: 'Jenis', options: KIND_ORDER.map((value) => ({ value, label: KIND_META[value].label })), selected: filters.kinds, onToggle: (value) => apply({ ...filters, kinds: toggle(filters.kinds, value as Video['kind']) }) },
+        { id: 'status', legend: 'Status', options: STATUS_ORDER.map((value) => ({ value, label: STATUS_META[value].label })), selected: filters.statuses, onToggle: (value) => apply({ ...filters, statuses: toggle(filters.statuses, value as Video['status']) }) },
+        { id: 'platform', legend: 'Platform', options: PLATFORM_ORDER.map((value) => ({ value, label: PLATFORM_COPY[value].name })), selected: filters.platforms, onToggle: (value) => apply({ ...filters, platforms: toggle(filters.platforms, value as typeof PLATFORM_ORDER[number]) }),
+          hint: 'Konten yang sudah, sedang, atau gagal dikirim ke platform itu.' },
+      ]}/>}
+      sync={list.status === 'pending' ? undefined : { fetchedAt, stale, busy: manual && list.refreshing, onRefresh: refreshNow, scope: PAGE }}
+      chips={<ActiveFilterChips chips={contentChips(filters)} onChange={apply} onReset={reset}/>}/>
+
+    {stale && <div className="ny-banner" data-tone="warning" role="alert">
+      <span>Gagal memuat ulang daftar konten. Menampilkan data terakhir{fetchedAt ? <> pukul <span className="ny-num">{formatTime(fetchedAt)}</span></> : null}.</span>
+      <button type="button" className="ny-link-button" onClick={refreshNow}>Coba lagi</button>
+    </div>}
+
+    <div className="ny-content-layout">
+      <div className="ny-content-side">
+        <ContentForm settings={settings} topicRef={topicRef} onCreated={list.refresh}/>
+        <PlatformSettings settings={settings} pending={settingsRequest.status === 'pending'} failure={settingsRequest.status === 'failed' ? settingsRequest.message : undefined}
+          retrying={settingsRequest.refreshing} onRetry={settingsRequest.refresh} onSaved={setSavedSettings}/>
+      </div>
+      <section className="ny-content-list" aria-labelledby="ny-content-list-title" aria-busy={list.status === 'pending' || undefined}>
+        <div className="ny-content-list-head">
+          <h2 id="ny-content-list-title" className="ny-content-panel-title">Daftar konten</h2>
+          {list.status === 'ready' && videos.length > 0 && <span className="ny-content-count ny-num">{filtering ? `${shown.length} dari ${videos.length}` : `${videos.length} konten`}</span>}
+        </div>
+        {body}
+      </section>
+    </div>
+  </div>
 }

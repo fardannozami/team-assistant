@@ -1,77 +1,81 @@
+import { ExternalLink } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { Button, CARD_ICON, ConfirmDialog, Input, Select } from '../../components/ny-ui/index.ts'
 import { formatRelative } from '../../format.ts'
-import { PROVIDERS, send, voiceReady, type VideoSettings, type VoiceProvider } from './video-model.ts'
+import { GENDER_LABEL, PROVIDER_COPY, PROVIDER_ORDER } from './content-labels.ts'
+import { useSettingsSave } from './settings-save.ts'
+import { SettingsMessage } from './SettingsMessage.tsx'
+import { PROVIDERS, send, type VideoSettings, type VoiceProvider } from './video-model.ts'
 
 /**
- * Who voices the reels: the provider (Edge TTS is free; the others use the workspace's own key, stored
- * encrypted by the API) and the voice. `current` is undefined while loading (or when it failed:
- * `failure`); saving hands the new state up.
+ * Who voices the reels (inside the "Suara" accordion on Konten): the provider (Edge TTS is free; the others
+ * use the workspace's own key, stored encrypted by the API) and the voice. Saving hands the new state up.
  */
-export function VoiceSettings({ current, failure, onSaved }: { current?: VideoSettings; failure?: string; onSaved: (settings: VideoSettings) => void }) {
+export function VoiceSettings({ current, onSaved }: { current: VideoSettings; onSaved: (settings: VideoSettings) => void }) {
   const [editing, setEditing] = useState(false)
   const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  const provider = current?.voiceProvider ?? 'edge'
+  const [confirming, setConfirming] = useState(false)
+  const { busy, message, setMessage, run } = useSettingsSave(onSaved)
+  const provider = current.voiceProvider
+  const copy = PROVIDER_COPY[provider]
+  // The key field and its link stay those of video-model.ts (API field names, not words on screen).
   const info = PROVIDERS[provider]
   // Gemini's key belongs to the AI settings: shown here, changed there.
-  const keyState = provider === 'edge' || provider === 'gemini' ? undefined : current?.keys[provider]
+  const keyState = provider === 'edge' || provider === 'gemini' ? undefined : current.keys[provider]
 
-  const save = async (body: Record<string, unknown>, done: string) => {
-    setBusy(true)
-    setMessage(undefined)
-    const result = await send<VideoSettings>('PUT', '/api/videos/settings', body)
-    setBusy(false)
-    if (!result.ok) { setMessage({ ok: false, text: result.message }); return false }
-    onSaved(result.data)
-    setMessage({ ok: true, text: done })
-    return true
-  }
   const saveKey = async (event: FormEvent) => {
     event.preventDefault()
     if (!info.keyField) return
-    if (await save({ [info.keyField]: key }, `API key ${info.name} tersimpan.`)) {
+    if (await run(send<VideoSettings>('PUT', '/api/videos/settings', { [info.keyField]: key }), `Kunci API ${copy.name} tersimpan.`)) {
       setKey('')
       setEditing(false)
     }
   }
   const removeKey = async () => {
-    if (!keyState || !window.confirm(`Hapus API key ${info.name}? Video bersuara tidak bisa dibuat dengan ${info.name} sampai key diisi lagi.`)) return
-    setBusy(true)
-    const result = await send<VideoSettings>('DELETE', `/api/videos/settings/keys/${provider}`)
-    setBusy(false)
-    if (!result.ok) { setMessage({ ok: false, text: result.message }); return }
-    onSaved(result.data)
-    setMessage({ ok: true, text: `API key ${info.name} dihapus.` })
+    if (await run(send<VideoSettings>('DELETE', `/api/videos/settings/keys/${provider}`), `Kunci API ${copy.name} dihapus.`)) setConfirming(false)
   }
 
-  return <section className="card video-form-card" aria-labelledby="voice-title">
-    <div className="video-item-head">
-      <div><p className="eyebrow">PENGATURAN · VOICEOVER</p><h2 id="voice-title">Suara</h2></div>
-      {current && <span className={`badge ${voiceReady(current) ? 'good' : 'unknown'}`}>{voiceReady(current) ? 'Siap' : 'Key belum diisi'}</span>}
-    </div>
-    {failure && <p className="form-error" role="alert">{failure}</p>}
-    {current && <>
-      <div className="review-actions">
-        <label className="select-label">Penyedia <select value={provider} disabled={busy} onChange={(event) => { setEditing(false); setKey(''); void save({ voiceProvider: event.target.value }, 'Penyedia suara diganti.') }}>
-          {(Object.keys(PROVIDERS) as VoiceProvider[]).map((value) => <option key={value} value={value}>{PROVIDERS[value].name}</option>)}
-        </select></label>
-        <label className="select-label">Suara <select value={current.voiceGender} disabled={busy} onChange={(event) => void save({ voiceGender: event.target.value }, 'Suara diganti.')}>
-          <option value="female">Perempuan</option>
-          <option value="male">Laki-laki</option>
-        </select></label>
+  return <div className="ny-settings-body">
+    <div className="ny-settings-row">
+      <div className="ny-field">
+        <span className="ny-label">Penyedia</span>
+        <Select className="ny-field-select" label="Penyedia suara" value={provider} disabled={busy}
+          onValueChange={(value) => { setEditing(false); setKey(''); void run(send<VideoSettings>('PUT', '/api/videos/settings', { voiceProvider: value }), 'Penyedia suara diganti.') }}
+          options={PROVIDER_ORDER.map((value: VoiceProvider) => ({ value, label: PROVIDER_COPY[value].name, textValue: PROVIDER_COPY[value].name }))}/>
       </div>
-      <p className="muted">{info.about}{info.keyUrl && <> Buat key di <a href={info.keyUrl} target="_blank" rel="noopener">{new URL(info.keyUrl).host}</a>. Key disimpan terenkripsi dan tidak pernah ditampilkan lagi.</>}</p>
-      {provider === 'gemini' && <p className="muted">{current.keys.gemini.configured ? `Key Gemini dari Pengaturan › AI terpasang ····${current.keys.gemini.hint}.` : 'Pengaturan › AI di dashboard belum memakai Gemini. Pilih Gemini di sana dan isi key-nya dulu.'}</p>}
-      {keyState && (editing || !keyState.configured
-        ? <form className="instruction-form" onSubmit={saveKey}>
-          <label className="field-label" htmlFor="voice-key">API key {info.name}</label>
-          <input id="voice-key" className="text-input" type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} minLength={10} maxLength={300} required/>
-          <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || key.trim().length < 10}>{busy ? 'Menyimpan…' : 'Simpan key'}</button>{keyState.configured && <button type="button" className="secondary-button" onClick={() => { setEditing(false); setKey('') }}>Batal</button>}</div>
-        </form>
-        : <div className="review-actions"><span className="muted">Key terpasang ····{keyState.hint}</span><button type="button" className="secondary-button" onClick={() => { setEditing(true); setMessage(undefined) }}>Ganti key</button><button type="button" className="secondary-button bad" disabled={busy} onClick={removeKey}>Hapus key</button></div>)}
-      {current.updatedAt && <p className="muted">Diubah {formatRelative(current.updatedAt)}{current.updatedBy ? ` oleh ${current.updatedBy}` : ''}.</p>}
-    </>}
-    {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
-  </section>
+      <div className="ny-field">
+        <span className="ny-label">Suara</span>
+        <Select className="ny-field-select" label="Suara" value={current.voiceGender} disabled={busy}
+          onValueChange={(value) => void run(send<VideoSettings>('PUT', '/api/videos/settings', { voiceGender: value }), 'Suara diganti.')}
+          options={(['female', 'male'] as const).map((value) => ({ value, label: GENDER_LABEL[value], textValue: GENDER_LABEL[value] }))}/>
+      </div>
+    </div>
+    <p className="ny-settings-text">{copy.about}{info.keyUrl && <> Buat kunci di <a className="ny-content-link" href={info.keyUrl} target="_blank" rel="noopener">{new URL(info.keyUrl).host}<ExternalLink {...CARD_ICON}/><span className="ny-sr-only"> (tab baru)</span></a>. Kunci disimpan terenkripsi dan tidak pernah ditampilkan lagi.</>}</p>
+    {provider === 'gemini' && <p className="ny-settings-text">{current.keys.gemini.configured
+      ? <>Kunci Gemini dari Pengaturan › AI terpasang <span className="ny-num">····{current.keys.gemini.hint}</span>.</>
+      : 'Pengaturan › AI di dashboard belum memakai Gemini. Pilih Gemini di sana dan isi kuncinya dulu.'}</p>}
+    {keyState && (editing || !keyState.configured
+      ? <form className="ny-settings-form" onSubmit={saveKey}>
+        <div className="ny-field">
+          <label className="ny-label" htmlFor="ny-voice-key">Kunci API {copy.name}</label>
+          <Input id="ny-voice-key" type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} minLength={10} maxLength={300} required/>
+        </div>
+        <div className="ny-settings-actions">
+          {keyState.configured && <Button onClick={() => { setEditing(false); setKey('') }}>Batal</Button>}
+          <Button type="submit" variant="primary" disabled={busy || key.trim().length < 10}>{busy ? 'Menyimpan…' : 'Simpan kunci'}</Button>
+        </div>
+      </form>
+      : <div className="ny-settings-key">
+        <span className="ny-content-dim">Kunci terpasang <span className="ny-num">····{keyState.hint}</span></span>
+        <div className="ny-settings-actions">
+          <Button onClick={() => { setEditing(true); setMessage(undefined) }}>Ganti kunci</Button>
+          <Button variant="danger" disabled={busy} onClick={() => { setMessage(undefined); setConfirming(true) }}>Hapus kunci</Button>
+        </div>
+      </div>)}
+    {current.updatedAt && <p className="ny-settings-updated">Diubah {formatRelative(current.updatedAt)}{current.updatedBy ? ` oleh ${current.updatedBy}` : ''}.</p>}
+    <SettingsMessage message={confirming ? undefined : message}/>
+    {confirming && <ConfirmDialog tone="danger" title={`Hapus kunci API ${copy.name}?`} confirmLabel="Hapus kunci" busy={busy} error={message && !message.ok ? message.text : undefined}
+      description={`Video bersuara tidak bisa dibuat dengan ${copy.name} sampai kunci diisi lagi.`}
+      onCancel={() => { setConfirming(false); setMessage(undefined) }} onConfirm={() => void removeKey()}/>}
+  </div>
 }

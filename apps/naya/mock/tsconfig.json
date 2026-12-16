@@ -1,0 +1,10 @@
+{
+  // Type-checks mock mode (browser code) with the app's own compiler options, without adding it to
+  // `bun run check-types` or the production build (both stay on tsconfig.json, which includes only src).
+  // Run from apps/naya: bunx tsc -p mock/tsconfig.json
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.mock.tsbuildinfo"
+  },
+  "include": ["."]
+}

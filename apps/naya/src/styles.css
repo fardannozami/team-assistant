@@ -10,3 +10,12 @@
 @import './styles/markdown-video.css';
 @import './styles/job-analyzer.css';
 @import './styles/brand-bible.css';
+/* Redesign (NAYA_REDESIGN_RULES.md): appended last; the files above stay unchanged. */
+@import './styles/ny-tokens.css';
+@import './styles/ny-shell.css';
+@import './styles/ny-primitives.css';
+@import './styles/ny-ui.css';
+@import './styles/ny-board.css';
+@import './styles/ny-detail.css';
+@import './styles/ny-mytasks.css';
+@import './styles/ny-pages.css';
