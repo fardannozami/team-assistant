@@ -18,7 +18,7 @@
 :where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar { height: 6px; width: 6px; }
 :where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar-track { background: transparent; }
 :where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
-:where(:not(html, body, .app-office .ny-main)):hover::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb-hover); }
+:where(:not(html, body, .app-office .ny-main, .app-office .ny-main *)):hover::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb-hover); }
 
 /* ---------- Type: clean system sans, smooth, tabular figures for numbers ---------- */
 
@@ -36,6 +36,9 @@
 :is(.ny-btn, .ny-icon-btn, .ny-select-trigger, .ny-tabs-trigger, .ny-input-clear):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
 :is(.ny-input, .ny-textarea):focus-visible { border-color: var(--ny-focus); outline: 2px solid var(--ny-focus); outline-offset: -1px; }
 :is(.ny-btn, .ny-icon-btn, .ny-select-trigger, .ny-tabs-trigger, .ny-input-clear):focus:not(:focus-visible) { outline: none; }
+/* A tab picked with the mouse: no keyboard ring (Radix focuses it from script, see ny-ui/tabs.tsx). Four
+   classes so it beats the page-wide `.ny-page / .ny-modal :is(button, [tabindex]):focus-visible` rings. */
+.ny-tabs-list .ny-tabs-trigger[data-pointer-focus]:focus-visible { outline: none; }
 
 /* ---------- Button ---------- */
 
