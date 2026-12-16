@@ -17,6 +17,9 @@ import { usePreferences } from './preferences.ts'
 import { canOpen, HOME, navigation, pageFromHash, pageLabel, pageSlug, type Page } from './routes.ts'
 import type { DashboardSnapshot } from './types.ts'
 
+/** Redesigned pages that lay out their own width and padding (no legacy main padding). */
+const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents']
+
 function currentPage(): Page {
   return typeof window === 'undefined' ? HOME : pageFromHash(window.location.hash)
 }
@@ -77,7 +80,11 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     onSignedOut()
   }
 
-  const content = page === 'Agents' ? <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'}/> : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <BoardPage/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Brands' ? <Brands/> : <Settings/>
+  // Agent also gets the dashboard poll's freshness: stale data, the failure, and a refresh (G-22).
+  const agents = <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'} fetchedAt={data?.fetchedAt}
+    stale={dashboard.status === 'ready' && Boolean(dashboard.stale)} failure={dashboard.status === 'failed' ? dashboard.message ?? '' : undefined}
+    refreshing={dashboard.refreshing} onRefresh={dashboard.refresh}/>
+  const content = page === 'Agents' ? agents : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <BoardPage/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Brands' ? <Brands/> : <Settings/>
 
   // The bar sits outside <main> (a banner landmark). Kantor's stage is sized against its fixed height.
   return <div className={`app ny-app${page === 'Office' ? ' app-office' : ''}`}>
@@ -86,7 +93,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
     <NavDrawer open={menuOpen} drawerRef={drawer} pages={menu} current={page} onNavigate={navigate} onClose={closeMenu}/>
     <AppHeader page={page} menuOpen={menuOpen} menuButtonRef={menuButton} onToggleMenu={() => (menuOpen ? closeMenu() : setMenuOpen(true))} onHome={() => navigate(HOME)}
       sync={syncStatus(dashboard)} theme={theme} onToggleTheme={toggleTheme} user={me.user} onSignOut={signOut}/>
-    <main id="konten" ref={main} tabIndex={-1} className={`ny-main${page === 'Task Board' || page === 'My Tasks' ? ' ny-main--flush' : ''}`}>
+    <main id="konten" ref={main} tabIndex={-1} className={`ny-main${FLUSH.includes(page) ? ' ny-main--flush' : ''}`}>
       {!me.hermes && <section className="ny-notice" role="alert"><strong>Hermes belum terhubung.</strong> API daily belum diberi HERMES_BRIDGE_URL dan BRIDGE_TOKEN, jadi kantor dan papan tugas kosong.</section>}
       {content}
     </main></div>
