@@ -23,6 +23,7 @@ The Hermes Kanban is the source of truth:
 | Waiting for review | **review**: the agent called `request-review` |
 | Selesai (approved) | Every checklist item *Selesai*: `complete --result "Disetujui oleh …"` |
 | Feedback / revisi | Checklist items with *Feedback* (and none *Ditolak*): `reopen-review --reason "…"` listing each item's note. The agent sees it as a comment when it reworks |
+| Review lagi | A *Selesai* card approved too early, when no other card builds on it yet: Hermes' CLI cannot leave `done`, so the bridge runs a short script in Hermes' Python that moves it `done → review` in one transaction (status event + comment `[Direview lagi oleh …]`). Its checklist items wait on their PICs again, same version; the agent does nothing. The script uses Hermes internals (`kanban_db`): check it when bumping the Hermes image |
 | Ditolak | A checklist item *Ditolak*, or *Tolak seluruh kartu*: `block --kind needs_input "[Ditolak oleh …] …"` |
 | Tertahan, then *Jawab & lanjutkan* | A blocked card (the agent failed, needs input, or was rejected). The optional answer is added as a comment (`[Dicoba lagi oleh …] …`) and the card goes back to the queue, where the agent reads it |
 | Comments | For people only (`naya_team_comments`): the agent never reads them. People do not comment to the agent; what it should change goes in *Feedback*, and a blocked card's answer goes in *Jawab & lanjutkan*. The card's Hermes comments (the agent's results and notes, feedback, answers) show as *Hasil & catatan agent* |

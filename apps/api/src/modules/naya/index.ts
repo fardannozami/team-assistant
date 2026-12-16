@@ -30,7 +30,7 @@ import { chatKey, deleteNayaAgent, listNayaAgents, nayaPermissions, saveNayaAgen
 import { proxyChat } from "./chat.js";
 import { teamToday, withOwnTasks } from "./team.js";
 import { listWorkspaceRepos } from "../github/repos.js";
-import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
+import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, reopenForReview, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyCreators, notifyHandoffs } from "./notify.js";
 import { videosApi } from "./videos.js";
@@ -73,14 +73,14 @@ const fresh = (c: Context) => c.req.query("fresh") === "1";
  * Hermes (its Kanban, agents and chat) is one team for the whole server, so only the operator
  * workspace reaches it; another workspace would otherwise see and act on the operator's cards.
  */
-const hermesOnly = async (c: Context, next: () => Promise<void>) => {
+const hermesOnly = async (c: Context<any, string>, next: () => Promise<void>) => {
   if (!isOperatorWorkspace(getWorkspaceId(c))) throw new HttpError(403, "Tim AI di server ini hanya untuk workspace pengelolanya.");
   await next();
 };
 const team = [anyone, hermesOnly] as const;
 
 /** A page only some roles see (Agents, Kalender, Pemakaian): the API refuses it to the others too. */
-const sees = (view: NayaView) => async (c: Context, next: () => Promise<void>) => {
+const sees = (view: NayaView) => async (c: Context<any, string>, next: () => Promise<void>) => {
   if (!nayaSees(getActorRole(c), view)) throw new HttpError(403, "Halaman ini tidak tersedia untuk peran Anda.");
   await next();
 };
@@ -102,7 +102,7 @@ async function assertSeesCard(c: Context, id: string, board: string | undefined)
   if (own && !own.has(`${boardOf(board)}:${id}`)) throw new HttpError(404, "Task tidak dikenal.");
 }
 
-const ownCard = [anyone, hermesOnly, async (c: Context, next: () => Promise<void>) => {
+const ownCard = [anyone, hermesOnly, async (c: Context<any, string>, next: () => Promise<void>) => {
   await assertSeesCard(c, c.req.param("id")!, c.req.query("board") || undefined);
   await next();
 }] as const;
@@ -224,6 +224,18 @@ for (const action of ["reject", "retry"] as const) {
     return c.json({ ok: true });
   });
 }
+
+// A card approved too early goes back to review; its checklist opens again for the same PICs.
+nayaApi.post("/tasks/:id/rereview", ...team, async (c) => {
+  allow(c, "review");
+  const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
+  const actor = await actorOf(c);
+  const id = c.req.param("id");
+  await assertSeesCard(c, id, input.board);
+  const result = await reopenForReview(getWorkspaceId(c), input.board, id, input.note, actor);
+  await audit(getWorkspaceId(c), actor.id, "naya.rereview", "kanban_task", id, { board: input.board, assignee: result.assignee, from: result.status });
+  return c.json({ ok: true });
+});
 
 // Comments between people on a card stay in Naya (the agent never reads them); comments to the
 // agent go to Hermes above.

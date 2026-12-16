@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'bun:test'
-import { createInstruction, review, REVIEW_NOTE, WRITE_TIMEOUT_MS, WriteError, type Actor } from './kanban-write.js'
+import { createInstruction, HERMES_PYTHON, REREVIEW_SCRIPT, review, REVIEW_NOTE, WRITE_TIMEOUT_MS, WriteError, type Actor } from './kanban-write.js'
 import type { Run, RunOptions } from './mission-control.js'
 
 const actor: Actor = { id: 'u1', name: 'Fardan', role: 'PM' }
 
 function recorder(outputs: string[] = []) {
-  const calls: { args: string[]; options?: RunOptions }[] = []
-  const run: Run = async (_file, args, options) => {
-    calls.push({ args, options })
+  const calls: { file: string; args: string[]; options?: RunOptions }[] = []
+  const run: Run = async (file, args, options) => {
+    calls.push({ file, args, options })
     return outputs.shift() ?? ''
   }
   return { calls, run }
@@ -111,5 +111,24 @@ describe('retry', () => {
       ['kanban', '--board', 'sales', 'unblock', 't_2'],
     ])
     await expect(review('retry', 't_3', 'running', '', undefined, actor, run)).rejects.toMatchObject({ status: 409 })
+  })
+})
+
+describe('re-review', () => {
+  it('moves a done card back to review through Hermes\' Python, keeping the note out of the log', async () => {
+    const { calls, run } = recorder()
+    await review('rereview', 't_1', 'done', '', undefined, actor, run)
+    await review('rereview', 't_2', 'done', 'Harga belum dicek', 'sales', actor, run)
+    expect(calls.map((call) => [call.file, ...call.args])).toEqual([
+      [HERMES_PYTHON, '-I', '-c', REREVIEW_SCRIPT, 't_1', '', 'Fardan (PM)', '[Direview lagi oleh Fardan (PM)]'],
+      [HERMES_PYTHON, '-I', '-c', REREVIEW_SCRIPT, 't_2', 'sales', 'Fardan (PM)', '[Direview lagi oleh Fardan (PM)] Harga belum dicek'],
+    ])
+    expect(calls.map((call) => call.options?.logAs)).toEqual(['hermes kanban rereview t_1', 'hermes kanban --board sales rereview t_2'])
+  })
+
+  it('only takes done cards', async () => {
+    const { calls, run } = recorder()
+    await expect(review('rereview', 't_1', 'review', '', undefined, actor, run)).rejects.toMatchObject({ status: 409 })
+    expect(calls).toEqual([])
   })
 })

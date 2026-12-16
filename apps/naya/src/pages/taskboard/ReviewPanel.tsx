@@ -52,6 +52,8 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
   }
   const canReview = me.can.review && !['done', 'archived', 'blocked'].includes(status)
   const canRetry = me.can.review && status === 'blocked'
+  // Approved too early: the card and its checklist go back to the same PICs, the agent does nothing.
+  const canRereview = me.can.review && status === 'done'
   // The answer (optional) reaches the agent with the retry, as a note on the card it reads.
   const resume = async (event: FormEvent) => {
     event.preventDefault()
@@ -70,6 +72,7 @@ export function ReviewPanel({ task, status, blocked, onDone }: { task: Task; sta
       <ImageAttachField attachments={answerImages} disabled={busy}/>
       <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || answerImages.busy}>{busy ? 'Mengirim…' : answer.trim() || answerImages.ids.length ? '↻ Jawab & lanjutkan' : '↻ Lanjutkan tanpa jawaban'}</button></div>
     </form>}
+    {canRereview && <div className="review-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => void send('rereview', {}, 'Kartu kembali ke Menunggu review. Checklist-nya bisa diputuskan lagi.')}>↺ Review lagi</button></div>}
     {canReview && <div className="review-actions">{modes.map((item) => <button type="button" key={item} className="secondary-button bad" aria-pressed={mode === item} disabled={busy} onClick={() => { setMode(mode === item ? undefined : item); setMessage(undefined) }}>{REVIEW[item].label}</button>)}</div>}
     {mode && <form className="review-form" onSubmit={submitReview}>
       <label className="field-label" htmlFor="review-note">{REVIEW[mode].field}</label>

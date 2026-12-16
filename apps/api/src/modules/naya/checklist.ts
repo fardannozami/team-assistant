@@ -300,6 +300,24 @@ export async function decideItem(
   });
 }
 
+/**
+ * A card someone approved too early goes back to review: its Selesai items wait on their PIC
+ * again, same version (the agent did not redo anything). Hermes moves last, so if it refuses
+ * (the card is not done, or another card already builds on it) the items stay as they were.
+ */
+export async function reopenForReview(workspaceId: string, board: string | undefined, taskId: string, note: string | undefined, actor: Actor) {
+  const key = boardOf(board);
+  const task = await findTask(key, taskId, true);
+  if (task.status !== "done") throw new HttpError(409, "Hanya tugas yang sudah selesai yang bisa direview lagi.");
+  return db.transaction(async (tx) => {
+    await tx
+      .update(nayaChecklistItems)
+      .set({ status: "in_progress", decidedBy: null, decidedAt: null, handedAt: null, remindedAt: null, updatedAt: new Date() })
+      .where(and(eq(nayaChecklistItems.workspaceId, workspaceId), eq(nayaChecklistItems.board, key), eq(nayaChecklistItems.taskId, taskId), eq(nayaChecklistItems.status, "done")));
+    return bridge.review(taskId, "rereview", { note, board: key }, actor);
+  });
+}
+
 export interface InboxEntry {
   id: string;
   board: string;

@@ -11,6 +11,7 @@ import { BOARD_SLUG, PROFILE_NAME, TASK_ID, redactLogLine, systemRun, type Run }
 //   Rejected     block --kind needs_input "[Ditolak oleh …] …" (a review task is reopened first,
 //                since Hermes cannot block a task in review)
 //   Retry        unblock (a task held by a worker error or waiting for input goes back to work)
+//   Re-review    done -> review through Hermes' own Python (its CLI cannot take a card out of done)
 // Every argument is passed to execFile (no shell); ids are validated, free text is bounded.
 
 export const WRITE_TIMEOUT_MS = 30_000
@@ -54,8 +55,12 @@ const kanban = (board: string | undefined, ...args: string[]) => ['kanban', ...(
 
 /** Runs one write; the command log shows the action and task, never the free text. */
 async function write(run: Run, board: string | undefined, args: string[], label: string): Promise<string> {
+  return exec(run, 'hermes', kanban(board, ...args), `hermes kanban ${board ? `--board ${board} ` : ''}${label}`)
+}
+
+async function exec(run: Run, file: string, args: string[], logAs: string): Promise<string> {
   try {
-    return await run('hermes', kanban(board, ...args), { timeoutMs: WRITE_TIMEOUT_MS, logAs: `hermes kanban ${board ? `--board ${board} ` : ''}${label}` })
+    return await run(file, args, { timeoutMs: WRITE_TIMEOUT_MS, logAs })
   } catch (error) {
     const detail = error as { stdout?: string; stderr?: string }
     const reason = (detail.stderr?.trim() || detail.stdout?.trim())?.split('\n').pop()
@@ -107,7 +112,39 @@ export async function createInstruction(input: InstructionInput, actor: Actor, r
   return { id, ...(board ? { board } : {}) }
 }
 
-export type ReviewAction = 'approve' | 'changes' | 'reject' | 'comment' | 'retry'
+/** Hermes' bundled interpreter in the official image; set HERMES_PYTHON for another install. */
+export const HERMES_PYTHON = process.env.HERMES_PYTHON || '/opt/hermes/.venv/bin/python'
+
+/**
+ * done -> review in one Hermes transaction, with a status event and a comment, so the dispatcher
+ * never sees the card ready (the agent would redo it). Refused when another card already builds on
+ * it: reopening would leave that card waiting on an unfinished parent. Written against Hermes
+ * v0.23.3's kanban_db; check it when bumping the image. argv: task, board ('' = current), author, note.
+ */
+export const REREVIEW_SCRIPT = `import sys
+from hermes_cli import kanban_db as kb, kanban_db_connect as kbc
+task, board, author, note = sys.argv[1:5]
+with kbc.connect_closing(board=board or None) as conn:
+    with kb.write_txn(conn):
+        row = conn.execute("SELECT status FROM tasks WHERE id = ?", (task,)).fetchone()
+        if row is None:
+            sys.exit("Task tidak dikenal.")
+        if row["status"] != "done":
+            sys.exit("Hanya tugas yang sudah selesai yang bisa direview lagi.")
+        child = conn.execute(
+            "SELECT t.id FROM task_links l JOIN tasks t ON t.id = l.child_id "
+            "WHERE l.parent_id = ? AND t.status != 'archived' LIMIT 1", (task,)).fetchone()
+        if child is not None:
+            sys.exit(f"Hasilnya sudah dipakai {child['id']}; tidak bisa direview lagi.")
+        conn.execute(
+            "UPDATE tasks SET status = 'review', claim_lock = NULL, claim_expires = NULL, worker_pid = NULL "
+            "WHERE id = ? AND status = 'done'", (task,))
+        kb._append_event(conn, task, "status", {"status": "review", "requested_status": "review", "source_status": "done"})
+        kb.add_comment(conn, task, author, note)
+print(f"Reopened {task} for review")
+`
+
+export type ReviewAction = 'approve' | 'changes' | 'reject' | 'comment' | 'retry' | 'rereview'
 
 /** One review action on a task in the given status (from the cached board). */
 export async function review(action: ReviewAction, id: string, status: string, note: unknown, board: string | undefined, actor: Actor, run: Run = systemRun): Promise<void> {
@@ -138,6 +175,13 @@ export async function review(action: ReviewAction, id: string, status: string, n
       const extra = text(note, 'Catatan', MAX_TEXT, false)
       if (extra) await write(run, board, ['comment', id, `[Dicoba lagi oleh ${who}] ${extra}`, '--author', who], `comment ${id}`)
       await write(run, board, ['unblock', id], `unblock ${id}`)
+      return
+    }
+    case 'rereview': {
+      if (status !== 'done') throw new WriteError('Hanya tugas yang sudah selesai yang bisa direview lagi.', 409)
+      const extra = text(note, 'Catatan', MAX_TEXT, false)
+      // -I: nothing from the working directory (Hermes' data dir) is imported.
+      await exec(run, HERMES_PYTHON, ['-I', '-c', REREVIEW_SCRIPT, id, board ?? '', who, `[Direview lagi oleh ${who}]${extra ? ` ${extra}` : ''}`], `hermes kanban ${board ? `--board ${board} ` : ''}rereview ${id}`)
       return
     }
     case 'comment': {
