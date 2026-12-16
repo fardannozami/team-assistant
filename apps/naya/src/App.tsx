@@ -18,7 +18,7 @@ import { canOpen, HOME, navigation, pageFromHash, pageLabel, pageSlug, type Page
 import type { DashboardSnapshot } from './types.ts'
 
 /** Redesigned pages that lay out their own width and padding (no legacy main padding). */
-const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content']
+const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content', 'Jobs']
 
 function currentPage(): Page {
   return typeof window === 'undefined' ? HOME : pageFromHash(window.location.hash)

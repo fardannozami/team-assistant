@@ -1,0 +1,437 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MeContext, type Me, type Permissions } from '../../access.ts'
+import { canOpen, navigation } from '../../routes.ts'
+import { Jobs } from '../Jobs.tsx'
+import type { Job, JobSettings, JobSummary } from './job-model.ts'
+
+const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+testEnvironment.IS_REACT_ACT_ENVIRONMENT = true
+
+const summary = (over: Partial<JobSummary> & Pick<JobSummary, 'id'>): JobSummary => ({
+  platform: 'Upwork', jobUrl: null, status: 'done', error: null, title: `Lowongan ${over.id}`, score: 70, decision: 'APPLY', winChance: null, goal: 2,
+  proposalStatus: 'Draft', proposalFormat: null, sentDate: null, tag: null, createdAt: '2026-12-10T03:00:00.000Z', startedAt: null, finishedAt: '2026-12-10T03:05:00.000Z', createdBy: 'Raka Pratama',
+  ...over,
+})
+const JOBS: JobSummary[] = [
+  summary({ id: 'j1', title: 'SaaS Dashboard Redesign', score: 86, decision: 'APPLY', winChance: 'tinggi', proposalStatus: 'Interview', proposalFormat: 'Format B - Portfolio-Led', sentDate: '2026-12-08', tag: 'invite', jobUrl: 'https://www.upwork.com/jobs/~01demo' }),
+  summary({ id: 'j2', title: 'Landing Page AI Startup', score: 72, decision: 'CONSIDER', proposalStatus: 'Draft', platform: 'Contra' }),
+  summary({ id: 'j3', title: null, score: 40, decision: 'SKIP', proposalStatus: 'Rejected / Ghosted', sentDate: '2026-12-01' }),
+  summary({ id: 'j4', title: 'Analisis gagal', status: 'failed', error: 'Halaman butuh login.', score: null, decision: null }),
+  ...Array.from({ length: 8 }, (_, at) => summary({ id: `j${at + 5}`, title: `Lowongan lama ${at + 1}`, createdAt: '2026-11-0' + (at + 1) + 'T00:00:00.000Z' })),
+]
+const detailOf = (row: JobSummary, over: Partial<Job> = {}): Job => ({
+  ...row, pageText: null, fields: { budget: '$30–45/hr', budgetType: 'Hourly', payVerified: 'Ya', desc: 'Kami butuh desainer dashboard.' }, extra: null, imageSections: ['job', 'client'],
+  result: { criteria: [{ name: 'Kecocokan skill', score: 28, max: 30, reason: 'Portofolio SaaS kuat.' }], redFlags: ['Anggaran di bawah pasar'], questions: ['Siapa pengguna utamanya?'] },
+  analysis: '## Ringkasan\nLayak dilamar.', proposalText: 'Hai, saya Raka.', externalId: null, createdBy: row.createdBy,
+  ...over,
+})
+const SETTINGS: JobSettings = { profile: 'Senior UI/UX', proposalRules: '', defaultProposalRules: 'Standar bawaan.', updatedAt: '2026-12-14T00:00:00.000Z', updatedBy: 'Raka Pratama' }
+
+const staff = (role: string, extra: Partial<Permissions['see']> = {}): Me => ({
+  user: { id: role, name: role, email: `${role}@digdaya.test`, role },
+  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, brands: true, ...extra } },
+  agents: [],
+  hermes: true,
+})
+const OWNER = staff('Owner')
+
+type Call = { method: string; path: string; body?: Record<string, unknown> }
+let calls: Call[] = []
+let blobs: Blob[] = []
+let root: Root | undefined
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+
+type Routes = { list?: () => Response; detail?: (id: string) => Response; image?: (path: string) => Response; settings?: () => Response }
+async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03:00:00.000Z' }), detail, image, settings = () => json(SETTINGS) }: Routes = {}) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const path = url.replace(/^.*\/naya\//, '').replace(/\?.*$/, '')
+    const method = init?.method ?? 'GET'
+    calls.push({ method, path, body: typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined })
+    if (method === 'GET' && path === 'jobs') return list()
+    if (method === 'GET' && path === 'jobs/settings') return settings()
+    if (method === 'PUT' && path === 'jobs/settings') return json({ ...SETTINGS, ...JSON.parse(String(init?.body)), updatedAt: '2026-12-16T04:00:00.000Z' })
+    if (method === 'GET' && path === 'jobs/export') return json({ proposals: [detailOf(JOBS[0]!)] })
+    if (method === 'POST' && path === 'jobs/import') return json({ saved: 1 })
+    if (method === 'POST' && path === 'jobs') return json({ id: 'j1' }, 201)
+    if (method === 'GET' && /^jobs\/[^/]+\/images\//.test(path)) return image ? image(path) : new Response(new Blob(['<svg/>'], { type: 'image/svg+xml' }), { status: 200 })
+    const one = /^jobs\/([^/]+)$/.exec(path)?.[1]
+    if (method === 'GET' && one) return detail ? detail(one) : json(detailOf(JOBS.find((row) => row.id === one) ?? JOBS[0]!))
+    if (method === 'PUT' && one) return json(detailOf(JOBS[0]!))
+    if (method === 'DELETE' || method === 'POST') return json({ ok: true })
+    return json({ error: 'Tidak dikenal.' }, 404)
+  }))
+  const host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => { root!.render(<MeContext.Provider value={OWNER}><Jobs/></MeContext.Provider>) })
+  await settle()
+  return host
+}
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
+
+beforeEach(() => {
+  calls = []
+  blobs = []
+  window.localStorage.clear()
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { blobs.push(blob); return `blob:mock-${blobs.length}` }, revokeObjectURL: () => {} }))
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0))
+})
+afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); document.body.replaceChildren() })
+
+const text = () => document.body.textContent ?? ''
+const buttonIn = (scope: ParentNode, label: string | RegExp) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((node) => (typeof label === 'string' ? node.textContent?.trim() === label : label.test(node.textContent?.trim() ?? '')))
+const click = async (element: HTMLElement | undefined | null) => { expect(element).toBeTruthy(); await act(async () => { element!.click() }); await settle() }
+const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+const tab = (name: string) => tabs().find((node) => node.textContent?.startsWith(name))!
+/** Radix Tabs select on mousedown (left button), not on click. */
+const pickTab = async (name: string) => { await act(async () => { tab(name).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })) }); await settle() }
+const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!
+const cards = (scope: ParentNode = panel()) => [...scope.querySelectorAll<HTMLButtonElement>('.ny-job-card')]
+const cardTitles = (scope?: ParentNode) => cards(scope).map((card) => card.querySelector('.ny-job-card-title')?.textContent)
+const sheet = () => document.querySelector<HTMLElement>('.ny-modal[data-variant="sheet"]')
+const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+const confirmBox = () => dialogs().find((node) => node.classList.contains('ny-confirm'))
+const escape = async (target: HTMLElement) => { await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) }); await settle() }
+const clickBackdrop = async () => {
+  const overlay = document.querySelector('.ny-dialog-overlay')!
+  await act(async () => { overlay.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); overlay.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await settle()
+}
+async function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const openCard = async (title: string) => {
+  const card = cards().find((node) => node.querySelector('.ny-job-card-title')?.textContent === title)!
+  card.focus()
+  await click(card)
+  return card
+}
+
+// Each case mounts the whole page with Radix; a cold first mount on a busy machine can pass 5 s, and a timed-out
+// act() would then break every later case, so the cases get more room.
+describe('Job Analyzer page (Fase 5C)', { timeout: 20_000 }, () => {
+  it('opens for Owner, Admin and PM only (see.jobs); an Employee is turned away', () => {
+    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false }).can.see
+    expect(canOpen('Jobs', staff('Owner').can.see)).toBe(true)
+    expect(canOpen('Jobs', staff('Admin').can.see)).toBe(true)
+    expect(canOpen('Jobs', staff('PM', { videos: false }).can.see)).toBe(true)
+    expect(canOpen('Jobs', employee)).toBe(false)
+    expect(navigation.filter((page) => canOpen(page, employee))).not.toContain('Jobs')
+  })
+
+  it('has one hidden h1 (no legacy hero) and three Radix tabs with tab panels and arrow keys', async () => {
+    const host = await mount()
+    expect([...host.querySelectorAll('h1')].map((node) => [node.textContent, node.className])).toEqual([['Job Analyzer', 'ny-sr-only']])
+    expect(text()).not.toContain('CLAUDE CODE')
+    expect(host.querySelector('.segmented, .job-tabs, .eyebrow')).toBeNull()
+    const list = host.querySelector('[role="tablist"]')!
+    expect(list.getAttribute('aria-label')).toBe('Bagian Job Analyzer')
+    expect(tabs().map((node) => node.firstChild?.textContent)).toEqual(['Analisis', 'Proposal & Analitik', 'Pengaturan'])
+    expect(tab('Analisis').getAttribute('aria-selected')).toBe('true')
+    const controlled = document.getElementById(tab('Analisis').getAttribute('aria-controls')!)!
+    expect(controlled.getAttribute('role')).toBe('tabpanel')
+    expect(controlled.hasAttribute('hidden')).toBe(false)
+
+    await act(async () => { tab('Analisis').focus() })
+    await act(async () => { tab('Analisis').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    await settle()
+    expect(document.activeElement).toBe(tab('Proposal & Analitik'))
+    expect(tab('Proposal & Analitik').getAttribute('aria-selected')).toBe('true')
+    expect(panel().querySelector('.ny-job-kpis')).not.toBeNull()
+    // The form stays mounted (hidden) so its screenshots survive a tab switch.
+    expect(controlled.hasAttribute('hidden')).toBe(true)
+    expect(controlled.querySelector('#ny-job-form-title')).not.toBeNull()
+
+    // A tab picked with the pointer hides the keyboard ring until a key is pressed on it or it loses focus.
+    const settings = tab('Pengaturan')
+    await act(async () => { settings.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })) })
+    expect(settings.hasAttribute('data-pointer-focus')).toBe(true)
+    await act(async () => { settings.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(settings.hasAttribute('data-pointer-focus')).toBe(false)
+    await act(async () => { settings.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })) })
+    await act(async () => { settings.focus(); settings.blur() })
+    expect(settings.hasAttribute('data-pointer-focus')).toBe(false)
+  })
+
+  it('lays out the form beside the newest ten, in Indonesian, with "Lihat semua (n)" to the second tab', async () => {
+    await mount()
+    const layout = panel().querySelector('.ny-job-layout')!
+    expect(layout.querySelector('.ny-job-side #ny-job-form-title')?.textContent).toBe('Analisis lowongan baru')
+    const recent = layout.querySelector<HTMLElement>('.ny-job-recent')!
+    expect(recent.querySelector('h2')?.textContent).toBe('Analisis terbaru')
+    expect(cards(recent)).toHaveLength(10)
+    expect(cardTitles(recent)).toContain('Lowongan tanpa judul')
+    const first = cards(recent)[0]!
+    expect([...first.querySelectorAll('.ny-badge')].map((node) => node.textContent)).toEqual(['Lamar', '86 · Prioritas'])
+    expect(first.querySelector('.ny-job-card-meta-text')?.textContent).toBe('Upwork · Wawancara · Format B · Portofolio dulu · invite')
+    expect(first.getAttribute('aria-label')).toContain('Keputusan Lamar.')
+    const failed = cards(recent).find((node) => node.dataset.status === 'failed')!
+    expect(failed.textContent).toContain('Gagal')
+    expect(failed.textContent).toContain('Halaman butuh login.')
+    for (const banned of ['APPLY', 'CONSIDER', 'SKIP', 'Untitled job', 'Interview', 'Rejected', 'Proposal & Analytics', '↗', '＋', '✓']) expect(text()).not.toContain(banned)
+
+    await click(buttonIn(recent, /^Lihat semua/))
+    expect(buttonIn(document, /^Lihat semua/)?.textContent).toBe('Lihat semua (12)')
+    expect(tab('Proposal & Analitik').getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(tab('Proposal & Analitik'))
+    expect(cards()).toHaveLength(12)
+    expect(panel().querySelector('.ny-content-count')?.textContent).toBe('12 lowongan')
+  })
+
+  it('shows 5 KPI tiles and 3 bar lists in Indonesian on Proposal & Analitik', async () => {
+    await mount()
+    await pickTab('Proposal & Analitik')
+    const kpis = [...panel().querySelectorAll('.ny-job-kpi')].map((node) => [node.querySelector('dt')?.textContent, node.querySelector('dd')?.textContent])
+    expect(kpis).toEqual([['Proposal terkirim', '2'], ['Menuju wawancara', '50%'], ['Diterima', '0'], ['Konversi diterima', '0%'], ['Rata-rata skor', '69dari 100']])
+    const charts = [...panel().querySelectorAll('.ny-job-chart')]
+    expect(charts.map((node) => node.querySelector('h3')?.textContent)).toEqual(['Status proposal', 'Uji A/B format proposal', 'Keputusan Claude'])
+    expect([...charts[0]!.querySelectorAll('.ny-bar-label')].map((node) => node.textContent)).toEqual(['Draf', 'Terkirim', 'Dilihat', 'Wawancara', 'Diterima', 'Ditolak / Tanpa Kabar'])
+    expect(charts[1]!.textContent).toContain('Format B · Portofolio dulu')
+    expect(charts[1]!.textContent).toContain('100% wawancara')
+    expect([...charts[2]!.querySelectorAll('.ny-bar-label')].map((node) => node.textContent)).toEqual(['Lamar', 'Pertimbangkan', 'Lewati'])
+    expect(panel().querySelector('.ny-bar-fill')?.getAttribute('style')).toMatch(/^width: \d+%;?$/)
+  })
+
+  it('filters by Keputusan, Status proposal and Platform with chips, searches on "/", and tells empty states apart', async () => {
+    await mount()
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
+    await settle()
+    expect(tab('Proposal & Analitik').getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(document.querySelector('#ny-job-search'))
+
+    await click(buttonIn(panel().querySelector('.ny-pagebar')!, /^Filter/))
+    const popover = document.querySelector<HTMLElement>('[aria-label="Filter proposal"]')!
+    expect([...popover.querySelectorAll('legend')].map((node) => node.textContent)).toEqual(['Keputusan', 'Status proposal', 'Platform'])
+    const option = (label: string) => [...popover.querySelectorAll<HTMLLabelElement>('label')].find((node) => node.textContent === label)!.querySelector('input')!
+    await click(option('Pertimbangkan'))
+    expect(cardTitles()).toEqual(['Landing Page AI Startup'])
+    await click(option('Upwork'))
+    expect(cardTitles()).toEqual([])
+    expect(panel().querySelector('.ny-list-empty')?.textContent).toContain('Tidak ada lowongan yang cocok dengan filter saat ini.')
+    expect([...document.querySelectorAll('.ny-chips .ny-chip-label')].map((node) => node.textContent)).toEqual(['Keputusan Pertimbangkan', 'Platform Upwork'])
+    await click(buttonIn(document.querySelector('.ny-chips')!, 'Reset semua'))
+    expect(cards()).toHaveLength(12)
+
+    await type(document.querySelector<HTMLInputElement>('#ny-job-search')!, 'invite')
+    expect(cardTitles()).toEqual(['SaaS Dashboard Redesign'])
+    expect(panel().querySelector('.ny-content-count')?.textContent).toBe('1 dari 12')
+  })
+
+  it('exports CSV and JSON and imports JSON with the original values (not the Indonesian labels)', async () => {
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await mount()
+    await pickTab('Proposal & Analitik')
+    const actions = panel().querySelector<HTMLElement>('.ny-job-data-actions')!
+    expect([...actions.querySelectorAll('button')].map((node) => node.textContent)).toEqual(['Ekspor JSON', 'Ekspor CSV', 'Impor JSON'])
+    expect([...actions.querySelectorAll('button')].every((node) => node.querySelector('svg'))).toBe(true)
+
+    await click(buttonIn(actions, 'Ekspor CSV'))
+    const csv = await blobs.at(-1)!.text()
+    const [header, row] = csv.replace(/^\uFEFF/, '').split('\r\n')
+    expect(header).toBe('"title","platform","jobUrl","score","category","decision","winChance","proposalStatus","proposalFormat","sentDate","tag","createdAt","proposalText"')
+    expect(row).toContain('"APPLY","tinggi","Interview","Format B - Portfolio-Led"')
+    expect(row).not.toMatch(/Lamar|Wawancara|Portofolio dulu/)
+
+    await click(buttonIn(actions, 'Ekspor JSON'))
+    const exported = JSON.parse(await blobs.at(-1)!.text()) as { proposals: Job[] }
+    expect(exported.proposals[0]).toMatchObject({ decision: 'APPLY', proposalStatus: 'Interview', proposalFormat: 'Format B - Portfolio-Led' })
+    expect(anchorClick).toHaveBeenCalledTimes(2)
+
+    const input = actions.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File([JSON.stringify({ proposals: [{ id: 'old-1', title: 'Lama', status: 'Hired', format: 'Format A - Problem-First', score: 77 }] })], 'lama.json', { type: 'application/json' })
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle()
+    const imported = calls.find((call) => call.method === 'POST' && call.path === 'jobs/import')!.body as { proposals: Record<string, unknown>[] }
+    expect(imported.proposals[0]).toMatchObject({ id: 'old-1', status: 'Hired', format: 'Format A - Problem-First', score: { total: 77 } })
+    expect(text()).toContain('1 proposal diimpor atau diperbarui.')
+  })
+
+  it('opens JobDetail as a right sheet with Indonesian sections, and returns focus to the card', async () => {
+    await mount()
+    const card = await openCard('SaaS Dashboard Redesign')
+    const box = sheet()!
+    expect(box.getAttribute('aria-modal')).toBe('true')
+    expect(box.classList.contains('ny-job-sheet')).toBe(true)
+    expect(box.querySelector('.ny-modal-title')?.textContent).toBe('SaaS Dashboard Redesign')
+    expect(box.querySelector('.ny-crumb')?.textContent).toMatch(/^Upwork · Raka Pratama · /)
+    expect([...box.querySelectorAll('.ny-job-head-badges .ny-badge')].map((node) => node.textContent)).toEqual(['86/100 · Prioritas', 'Lamar', 'Peluang tinggi', 'Wawancara'])
+    const headings = [...box.querySelectorAll('h3')].map((node) => node.textContent?.trim())
+    expect(headings).toEqual(expect.arrayContaining(['Skor per kriteria', 'Tanda bahaya', 'Tanyakan ke klien', 'Analisis lengkap', 'Data lowongan', 'Screenshot (2)', 'Tracking proposal']))
+    expect(box.querySelector('.ny-drawer-rail .ny-job-tracking')).not.toBeNull()
+    expect(box.querySelector('.ny-job-analysis .md.ny-prose')).not.toBeNull()
+    expect(buttonIn(box, 'Salin analisis')?.querySelector('svg')).not.toBeNull()
+    expect(box.querySelector('a.ny-job-url')?.textContent).toBe('Buka lowongan (tab baru)')
+    // Job data in Indonesian, the budget type translated.
+    expect(box.querySelector('.ny-job-facts')!.textContent).toContain('Pembayaran terverifikasiYa')
+    expect(box.querySelector('.ny-job-facts')!.textContent).toContain('Tipe anggaranPer jam')
+    expect(box.textContent).not.toMatch(/Red flags|Payment verified|Hire rate|↗|✓/)
+
+    await escape(box)
+    expect(sheet()).toBeNull()
+    expect(document.activeElement).toBe(card)
+  })
+
+  it('guards unsaved tracking with DraftGuard, asks before discarding, and saves raw values', async () => {
+    await mount()
+    await openCard('SaaS Dashboard Redesign')
+    const box = sheet()!
+    const proposal = box.querySelector<HTMLTextAreaElement>('#ny-job-proposal-text')!
+    expect(proposal.value).toBe('Hai, saya Raka.')
+    expect(box.querySelector('.ny-job-unsaved-badge')).toBeNull()
+    await type(proposal, 'Hai, saya Raka. Portofolio terlampir.')
+    await type(box.querySelector<HTMLInputElement>('#ny-job-tag')!, 'boosted')
+    expect(box.querySelector('.ny-job-unsaved-badge')?.textContent).toBe('Belum disimpan')
+
+    await clickBackdrop()
+    expect(sheet()).not.toBeNull()
+    await escape(box)
+    expect(sheet()).not.toBeNull()
+    expect(confirmBox()?.textContent).toContain('Buang perubahan tracking?')
+    await click(buttonIn(confirmBox()!, 'Kembali ke form'))
+    expect(sheet()!.querySelector<HTMLTextAreaElement>('#ny-job-proposal-text')!.value).toBe('Hai, saya Raka. Portofolio terlampir.')
+
+    await click(buttonIn(sheet()!, 'Simpan tracking'))
+    expect(calls.find((call) => call.method === 'PUT' && call.path === 'jobs/j1')?.body).toEqual({
+      proposalStatus: 'Interview', proposalFormat: 'Format B - Portfolio-Led', proposalText: 'Hai, saya Raka. Portofolio terlampir.', sentDate: '2026-12-08', tag: 'boosted',
+    })
+    expect(sheet()!.querySelector('.ny-job-unsaved-badge')).toBeNull()
+    expect(sheet()!.textContent).toContain('Tracking proposal tersimpan.')
+    await escape(sheet()!)
+    expect(sheet()).toBeNull()
+  })
+
+  it('confirms re-analysis over a draft and deletion with ConfirmDialog, never window.confirm', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    await mount({ detail: (id) => json(detailOf(JOBS.find((row) => row.id === id)!, { proposalStatus: 'Draft', proposalText: 'Draf lama.' })) })
+    await openCard('Landing Page AI Startup')
+    await click(buttonIn(sheet()!, 'Analisis ulang'))
+    expect(confirmBox()?.textContent).toContain('Analisis ulang mengganti draf proposal dengan yang baru.')
+    expect(document.activeElement?.textContent).toBe('Batal')
+    await click(buttonIn(confirmBox()!, 'Batal'))
+    expect(calls.some((call) => call.path === 'jobs/j2/retry')).toBe(false)
+    await click(buttonIn(sheet()!, 'Analisis ulang'))
+    await click(buttonIn(confirmBox()!, 'Analisis ulang'))
+    expect(calls.some((call) => call.method === 'POST' && call.path === 'jobs/j2/retry')).toBe(true)
+    expect(confirmBox()).toBeUndefined()
+
+    await click(buttonIn(sheet()!, 'Hapus'))
+    const box = confirmBox()!
+    expect(box.textContent).toContain('Hapus analisis dan proposal ini?')
+    expect(box.textContent).toContain('Landing Page AI Startup')
+    const remove = buttonIn(box, 'Hapus')!
+    expect(remove.className).toContain('ny-btn--danger')
+    await click(remove)
+    expect(calls.some((call) => call.method === 'DELETE' && call.path === 'jobs/j2')).toBe(true)
+    expect(sheet()).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('says clearly when a screenshot cannot be loaded, and retries it', async () => {
+    let clientReads = 0
+    await mount({ image: (path) => (path.endsWith('/client') && ++clientReads === 1 ? json({ error: 'Berkas tidak ditemukan.' }, 404) : new Response(new Blob(['<svg/>'], { type: 'image/svg+xml' }), { status: 200 })) })
+    await openCard('SaaS Dashboard Redesign')
+    const shots = sheet()!.querySelector('.ny-job-shots')!
+    const broken = shots.querySelector<HTMLElement>('.ny-job-shot[data-status="failed"]')!
+    expect(broken.querySelector('[role="alert"]')?.textContent).toContain('Screenshot Info klien gagal dimuat.')
+    expect(broken.textContent).toContain('Berkas tidak ditemukan.')
+    expect(shots.querySelector('.ny-job-shot[data-status="ready"] img')?.getAttribute('alt')).toBe('Screenshot Judul & deskripsi')
+    await click(buttonIn(broken, 'Coba lagi'))
+    expect(shots.querySelectorAll('.ny-job-shot[data-status="ready"]')).toHaveLength(2)
+  })
+
+  it('posts the same body as before, keeps the draft key, and asks before emptying the form', async () => {
+    window.localStorage.setItem('naya-job-draft-v1', JSON.stringify({ jobUrl: 'https://www.upwork.com/jobs/~01abc', fields: { title: 'Desain dashboard' }, goal: 3 }))
+    const host = await mount()
+    const form = host.querySelector<HTMLElement>('.ny-job-form')!
+    expect(form.querySelector<HTMLInputElement>('#ny-job-url')!.value).toBe('https://www.upwork.com/jobs/~01abc')
+    expect(form.querySelector('a.ny-btn')?.textContent).toBe('Buka tautan (tab baru)')
+    expect(form.querySelectorAll('.ny-dropzone-icon svg')).toHaveLength(4)
+    // The manual section opens when a title is in the draft, with Indonesian labels and Radix selects.
+    const manual = [...form.querySelectorAll<HTMLButtonElement>('.ny-accordion-trigger')].find((node) => node.textContent?.startsWith('Isian manual'))!
+    expect(manual.getAttribute('aria-expanded')).toBe('true')
+    const labels = [...form.querySelectorAll('.ny-job-manual .ny-label')].map((node) => node.textContent)
+    expect(labels).toEqual(['Judul lowongan', 'Deskripsi lowongan', 'Tipe anggaran', 'Anggaran / tarif', 'Durasi', 'Tingkat pengalaman / connects', 'Pembayaran terverifikasi', 'Total belanja klien', 'Tingkat perekrutan', 'Rating klien', 'Lowongan diposting', 'Lokasi', 'Catatan klien lain', 'Jumlah proposal', 'Sedang wawancara', 'Undangan', 'Terakhir dilihat', 'Diposting'])
+    expect(form.querySelectorAll('.ny-job-manual [role="combobox"]')).toHaveLength(2)
+    expect(form.querySelector('.ny-job-manual select:not([aria-hidden="true"])')).toBeNull()
+
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    expect(calls.find((call) => call.method === 'POST' && call.path === 'jobs')?.body).toEqual({ platform: 'Upwork', jobUrl: 'https://www.upwork.com/jobs/~01abc', fields: { title: 'Desain dashboard' }, goal: 3, images: [] })
+    expect(sheet()).not.toBeNull()
+    await escape(sheet()!)
+
+    await type(form.querySelector<HTMLTextAreaElement>('#ny-job-extra')!, 'Klien lama')
+    expect(JSON.parse(window.localStorage.getItem('naya-job-draft-v1')!)).toMatchObject({ extra: 'Klien lama', goal: 3 })
+    await click(buttonIn(form, 'Kosongkan form'))
+    expect(confirmBox()?.textContent).toContain('Kosongkan form?')
+    await click(buttonIn(confirmBox()!, 'Kosongkan'))
+    expect(form.querySelector<HTMLTextAreaElement>('#ny-job-extra')!.value).toBe('')
+    expect(buttonIn(form, 'Kosongkan form')?.disabled).toBe(true)
+  })
+
+  it('refuses an empty form and a wrong screenshot type with a message', async () => {
+    const host = await mount()
+    const form = host.querySelector<HTMLElement>('.ny-job-form')!
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain('Isi minimal satu')
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+    const input = form.querySelector<HTMLInputElement>('.ny-dropzone input[type="file"]')!
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.pdf', { type: 'application/pdf' })], configurable: true })
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle()
+    expect(form.querySelector('[role="alert"]')?.textContent).toBe('Screenshot harus PNG, JPEG, WebP, atau GIF.')
+  })
+
+  it('shows skeletons first, an error panel with a retry, and an empty state per tab', async () => {
+    const markup = renderToStaticMarkup(<MeContext.Provider value={OWNER}><Jobs/></MeContext.Provider>)
+    expect(markup).toContain('ny-job-card--skeleton')
+    expect(markup).toContain('Memuat daftar analisis')
+
+    let reads = 0
+    let host = await mount({ list: () => (++reads === 1 ? json({ error: 'Worker sibuk.' }, 503) : json({ jobs: JOBS, fetchedAt: '2026-12-16T03:00:00.000Z' })) })
+    const failure = host.querySelector('.ny-job-recent .ny-state[data-tone="danger"]')!
+    expect(failure.getAttribute('role')).toBe('alert')
+    expect(failure.textContent).toContain('Daftar analisis belum bisa dimuat')
+    expect(failure.textContent).toContain('Worker sibuk.')
+    await click(buttonIn(failure, 'Coba lagi'))
+    expect(cards(host.querySelector('.ny-job-recent')!)).toHaveLength(10)
+    act(() => root!.unmount()); root = undefined; document.body.replaceChildren()
+
+    host = await mount({ list: () => json({ jobs: [], fetchedAt: '2026-12-16T03:00:00.000Z' }) })
+    expect(host.querySelector('.ny-job-recent .ny-list-empty')?.textContent).toContain('Belum ada analisis')
+    expect(buttonIn(host, /^Lihat semua/)).toBeUndefined()
+    await pickTab('Proposal & Analitik')
+    const empty = panel().querySelector('.ny-state')!
+    expect(empty.textContent).toContain('Belum ada proposal')
+    await click(buttonIn(empty, 'Analisis lowongan'))
+    expect(tab('Analisis').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('loads, saves and restores the settings with a skeleton, an error + retry, and ConfirmDialog', async () => {
+    let reads = 0
+    await mount({ settings: () => (++reads === 1 ? json({ error: 'Pengaturan sibuk.' }, 503) : json(SETTINGS)) })
+    await pickTab('Pengaturan')
+    const card = panel().querySelector<HTMLElement>('.ny-job-settings')!
+    expect(card.querySelector('.ny-state[data-tone="danger"]')?.textContent).toContain('Pengaturan sibuk.')
+    await click(buttonIn(card, 'Coba lagi'))
+    const rules = card.querySelector<HTMLTextAreaElement>('#ny-job-rules')!
+    expect(rules.value).toBe('Standar bawaan.')
+    await type(rules, 'Maks. 150 kata.')
+    await click(buttonIn(card, 'Kembalikan bawaan'))
+    expect(confirmBox()?.textContent).toContain('Kembalikan standar proposal bawaan?')
+    await click(buttonIn(confirmBox()!, 'Kembalikan bawaan'))
+    expect(rules.value).toBe('Standar bawaan.')
+    await type(card.querySelector<HTMLTextAreaElement>('#ny-job-profile')!, 'Senior UI/UX, JSS 97%')
+    await click(buttonIn(card, 'Simpan Pengaturan'))
+    expect(calls.find((call) => call.method === 'PUT' && call.path === 'jobs/settings')?.body).toEqual({ profile: 'Senior UI/UX, JSS 97%', proposalRules: 'Standar bawaan.' })
+    expect(card.textContent).toContain('Tersimpan. Berlaku untuk analisis berikutnya.')
+  })
+})
