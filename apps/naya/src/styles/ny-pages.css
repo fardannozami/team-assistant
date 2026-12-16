@@ -1,0 +1,55 @@
+/* Fase 5 pages (NAYA_REDESIGN_RULES.md §5.2–5.4): Agent now, Konten and Job Analyzer next. Imported last
+   in src/styles.css. Colours from ny-tokens.css only; spacing on the 4px grid; the legacy CSS stays
+   untouched (Freeze), so its global element rules are reset here under .ny-page. The shared PageToolbar
+   (src/components/ny-ui/page-toolbar.tsx) and ConfirmDialog styles live here too. */
+
+/* ---------- Page container + reset of legacy global rules (G-72) ---------- */
+
+.ny-page { box-sizing: border-box; color: var(--ny-text); display: flex; flex-direction: column; font: 400 var(--ny-text-md)/1.45 var(--ny-font-sans); gap: var(--ny-space-4); letter-spacing: normal; margin: 0 auto; max-width: 1240px; padding: var(--ny-space-2) var(--ny-space-6) var(--ny-space-8); width: 100%; }
+/* tokens.css / office-room.css: dl is a 3-column grid; dt, dd, small, strong and .eyebrow are monospace (dt uppercase). */
+.ny-page dl { display: block; gap: 0; grid-template-columns: none; margin: 0; }
+.ny-page dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0; text-transform: none; }
+.ny-page dd { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ny-page :is(small, .eyebrow) { color: var(--ny-text-muted); font-family: var(--ny-font-sans); letter-spacing: normal; }
+.ny-page strong { font: inherit; font-weight: 700; }
+.ny-page :is(h2, h3, p) { margin: 0; }
+.ny-page :is(a, button, input:not(.ny-input), [tabindex]):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-page > .ny-banner, .ny-page > .ny-state { margin: 0; }
+/* The icon stays beside the message; a retry link wraps below it on narrow screens. */
+.ny-page > .ny-banner > span { flex: 1 1 200px; min-width: 0; }
+
+/* ---------- PageToolbar (control scale of BoardToolbar: 32px / 6px; 44px on phones) ---------- */
+
+.ny-pagebar-wrap { display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-pagebar { align-items: center; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-4); justify-content: space-between; min-height: 48px; min-width: 0; }
+.ny-pagebar-start, .ny-pagebar-end { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
+.ny-pagebar-end { margin-left: auto; }
+.ny-pagebar-search { align-items: center; display: flex; min-width: 0; }
+.ny-pagebar-search-field { width: clamp(200px, 24vw, 300px); }
+.ny-pagebar-kbd { font-size: 11px; line-height: 14px; pointer-events: none; }
+.ny-pagebar-search-field:focus-within .ny-pagebar-kbd { display: none; }
+.ny-pagebar-refresh[aria-busy="true"], .ny-pagebar-refresh-icon[aria-busy="true"] { cursor: progress; }
+.ny-pagebar-meta { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+.ny-pagebar-meta:empty { display: none; }
+
+@media (max-width: 767px) {
+  /* One row: search fills, then Filter and refresh (44px each); `leading` and `actions` wrap below. */
+  .ny-pagebar { gap: var(--ny-space-2); }
+  .ny-pagebar-start { flex: 1 1 0; flex-wrap: nowrap; }
+  .ny-pagebar-search { flex: 1 1 auto; }
+  .ny-pagebar-search-field { width: 100%; }
+  .ny-pagebar-end { flex: none; flex-wrap: nowrap; margin-left: 0; }
+  .ny-pagebar-kbd { display: none; }
+}
+
+/* ---------- ConfirmDialog (centred; stays a compact dialog on phones, not a full screen) ---------- */
+
+.ny-confirm-body { display: grid; gap: var(--ny-space-3); padding: 0 var(--ny-space-5) var(--ny-space-5); }
+.ny-confirm-body > p { color: var(--ny-text-muted); font-size: var(--ny-text-sm); margin: 0; overflow-wrap: anywhere; }
+.ny-confirm-error { background: var(--ny-danger-surface); border-left: 3px solid var(--ny-danger-line); border-radius: var(--ny-radius-sm); color: var(--ny-danger); font-size: var(--ny-text-sm); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-confirm-actions { display: flex; flex-wrap: wrap; gap: var(--ny-space-2); justify-content: flex-end; }
+.ny-modal[data-variant="center"].ny-confirm { width: min(calc(100% - 2 * var(--ny-space-4)), 440px); }
+@media (max-width: 767px) {
+  .ny-modal[data-variant="center"].ny-confirm { border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); height: auto; left: var(--ny-space-4); max-height: calc(100dvh - 2 * var(--ny-space-4)); top: 50%; transform: translateY(-50%); width: calc(100% - 2 * var(--ny-space-4)); }
+  .ny-confirm-actions { display: grid; grid-template-columns: 1fr 1fr; }
+}
