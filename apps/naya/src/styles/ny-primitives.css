@@ -103,6 +103,7 @@
 .ny-accordion[data-open] > .ny-accordion-heading .ny-accordion-chevron { transform: rotate(90deg); }
 .ny-accordion-panel { padding: var(--ny-space-1) var(--ny-space-1) var(--ny-space-3); }
 .ny-accordion-panel[hidden] { display: none; }
+.ny-accordion-meta { display: inline-flex; flex: none; margin-left: auto; }
 
 /* ---------- Popover (Radix, portalled) ---------- */
 
