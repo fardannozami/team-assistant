@@ -1,18 +1,26 @@
+import { ExternalLink, Eraser, Info, LoaderCircle, Plus, ScanText, Send, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react'
 import { apiPost } from '../../access.ts'
+import { Accordion, Badge, Button, CARD_ICON, ConfirmDialog, CONTROL_ICON, Input, Select } from '../../components/ny-ui/index.ts'
+import { BUDGET_TYPE_LABEL, FIELD_GROUPS, FORM_PLATFORMS, GOAL_COPY, PLATFORM_LABEL, SECTION_COPY } from './job-labels.ts'
 import { GOALS, SECTIONS, type JobFields, type Section } from './job-model.ts'
 import { extractPageText } from './page-text.ts'
 
-// The job post to analyze: a link, the page's text, a screenshot per part of the page, and any field
-// typed by hand. All optional, but at least one; Claude Code reads the rest. The draft (not the
-// screenshots) is kept in this browser until it is sent.
+// The job post to analyze (Fase 5C, §5.4): a link, the page's text, a screenshot per part of the page, and any
+// field typed by hand. All optional, but at least one; Claude Code reads the rest. The draft (not the
+// screenshots) is kept in this browser (localStorage['naya-job-draft-v1'], same key and shape as before) until it
+// is sent. The POST /api/jobs body is identical to the old form's.
 
 const DRAFT_KEY = 'naya-job-draft-v1'
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
-const PLATFORMS = ['Upwork', 'Contra', 'Lainnya'] as const
+const PAGE_TEXT_MAX = 30_000
+const EXTRA_MAX = 5000
+/** Radix Select values cannot be '': "Tidak diketahui" is this sentinel, saved as ''. */
+const UNKNOWN = 'unknown'
 
-type Draft = { platform: typeof PLATFORMS[number]; platformOther: string; jobUrl: string; pageText: string; fields: JobFields; extra: string; goal: 1 | 2 | 3 }
+type Platform = typeof FORM_PLATFORMS[number]
+type Draft = { platform: Platform; platformOther: string; jobUrl: string; pageText: string; fields: JobFields; extra: string; goal: 1 | 2 | 3 }
 const EMPTY: Draft = { platform: 'Upwork', platformOther: '', jobUrl: '', pageText: '', fields: {}, extra: '', goal: 2 }
 
 function loadDraft(): Draft {
@@ -40,42 +48,41 @@ function readDataUrl(file: File): Promise<string> {
   })
 }
 
-const TEXT_FIELDS: { key: keyof JobFields; label: string; group: 'job' | 'client' | 'competition'; placeholder?: string }[] = [
-  { key: 'budget', label: 'Budget / rate', group: 'job', placeholder: 'mis. $25–40/jam atau $1,500' },
-  { key: 'duration', label: 'Durasi', group: 'job', placeholder: 'mis. 1 to 3 months' },
-  { key: 'level', label: 'Experience level / connects', group: 'job', placeholder: 'mis. Expert · 16 connects' },
-  { key: 'spent', label: 'Total spent', group: 'client', placeholder: 'mis. $40K' },
-  { key: 'hireRate', label: 'Hire rate', group: 'client', placeholder: 'mis. 72%' },
-  { key: 'rating', label: 'Rating klien', group: 'client', placeholder: 'mis. 4.9' },
-  { key: 'posted', label: 'Jobs posted', group: 'client' },
-  { key: 'location', label: 'Lokasi', group: 'client' },
-  { key: 'clientNote', label: 'Catatan klien lain', group: 'client' },
-  { key: 'proposals', label: 'Jumlah proposal', group: 'competition', placeholder: 'mis. 10 to 15' },
-  { key: 'interviewing', label: 'Interviewing', group: 'competition' },
-  { key: 'invites', label: 'Invites sent', group: 'competition' },
-  { key: 'lastViewed', label: 'Last viewed by client', group: 'competition' },
-  { key: 'postedAgo', label: 'Diposting', group: 'competition', placeholder: 'mis. 2 hours ago' },
-]
+/** The two manual fields with fixed answers; the values are what the API stores. */
+const CHOICES = {
+  budgetType: (Object.keys(BUDGET_TYPE_LABEL) as (keyof typeof BUDGET_TYPE_LABEL)[]).map((value) => ({ value, label: BUDGET_TYPE_LABEL[value] })),
+  payVerified: [{ value: 'Ya', label: 'Ya' }, { value: 'Tidak', label: 'Tidak' }],
+}
 
-function Dropzone({ section, image, active, onPick, onFocus, onClear }: { section: typeof SECTIONS[number]; image?: string; active: boolean; onPick: (file: File) => void; onFocus: () => void; onClear: () => void }) {
+const filledFields = (fields: JobFields) => Object.values(fields).filter((value) => typeof value === 'string' && value.trim()).length
+
+/**
+ * One screenshot slot: a file uploader (click or Enter/Space to pick, drop a file on it, or focus it and paste).
+ * This is the one drop target the redesign keeps (§1.1, upload, not card drag & drop). "Hapus" sits beside the
+ * target, never inside it (no button within a button).
+ */
+function Dropzone({ section, image, active, onPick, onFocus, onClear }: { section: Section; image?: string; active: boolean; onPick: (file: File) => void; onFocus: () => void; onClear: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  const copy = SECTION_COPY[section]
   const drop = (event: DragEvent) => {
     event.preventDefault()
     setOver(false)
     const file = event.dataTransfer.files?.[0]
     if (file) onPick(file)
   }
-  // The file input sits outside the box: a click on it must not bubble back into the box's own click.
-  return <><input ref={input} type="file" accept={IMAGE_TYPES.join(',')} hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) onPick(file); event.target.value = '' }}/>
-    <div className={`job-dropzone${over ? ' over' : ''}${active ? ' active' : ''}${image ? ' filled' : ''}`} tabIndex={0} role="button" aria-label={`Screenshot ${section.title}: pilih, tarik, atau tempel gambar`}
-    onFocus={onFocus} onClick={() => { onFocus(); input.current?.click() }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); input.current?.click() } }}
-    onDragOver={(event) => { event.preventDefault(); setOver(true); onFocus() }} onDragLeave={() => setOver(false)} onDrop={drop}>
-    {image ? <img src={image} alt={`Screenshot ${section.title}`}/> : <span className="job-dropzone-empty">＋</span>}
-    <strong>{section.title}</strong>
-    <small>{section.hint}</small>
-    {image && <button type="button" className="link-button" onClick={(event) => { event.stopPropagation(); onClear() }}>Hapus</button>}
-  </div></>
+  return <div className="ny-dropzone" data-over={over || undefined} data-active={active || undefined} data-filled={image ? '' : undefined}>
+    <input ref={input} type="file" accept={IMAGE_TYPES.join(',')} hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) onPick(file); event.target.value = '' }}/>
+    <div className="ny-dropzone-target" tabIndex={0} role="button" aria-label={`Screenshot ${copy.title}: pilih, tarik, atau tempel gambar${image ? ' (sudah ada, pilih lagi untuk mengganti)' : ''}`}
+      onFocus={onFocus} onClick={() => { onFocus(); input.current?.click() }}
+      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); input.current?.click() } }}
+      onDragOver={(event) => { event.preventDefault(); setOver(true); onFocus() }} onDragLeave={() => setOver(false)} onDrop={drop}>
+      {image ? <img src={image} alt={`Screenshot ${copy.title}`}/> : <span className="ny-dropzone-icon"><Plus {...CONTROL_ICON}/></span>}
+      <span className="ny-dropzone-title">{copy.title}</span>
+      <span className="ny-dropzone-hint">{copy.hint}</span>
+    </div>
+    {image && <Button variant="ghost" className="ny-dropzone-clear" icon={<X {...CARD_ICON}/>} aria-label={`Hapus screenshot ${copy.title}`} onClick={onClear}>Hapus</Button>}
+  </div>
 }
 
 export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
@@ -84,6 +91,8 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
   const [activeSection, setActiveSection] = useState<Section>('job')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const [manualOpen, setManualOpen] = useState(() => Boolean(draft.fields.title || draft.fields.desc))
+  const [confirmReset, setConfirmReset] = useState(false)
 
   useEffect(() => { saveDraft(draft) }, [draft])
 
@@ -91,8 +100,8 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
   const setField = (key: keyof JobFields, value: string) => setDraft((current) => ({ ...current, fields: { ...current.fields, [key]: value } }))
 
   const addImage = async (section: Section, file: File) => {
-    if (!IMAGE_TYPES.includes(file.type)) return setMessage({ ok: false, text: 'Screenshot harus PNG, JPEG, WebP atau GIF.' })
-    if (file.size > MAX_IMAGE_BYTES) return setMessage({ ok: false, text: 'Screenshot lebih dari 3 MB. Crop bagian yang perlu saja.' })
+    if (!IMAGE_TYPES.includes(file.type)) return setMessage({ ok: false, text: 'Screenshot harus PNG, JPEG, WebP, atau GIF.' })
+    if (file.size > MAX_IMAGE_BYTES) return setMessage({ ok: false, text: 'Screenshot lebih dari 3 MB. Potong bagian yang perlu saja.' })
     try {
       const url = await readDataUrl(file)
       setImages((current) => ({ ...current, [section]: url }))
@@ -117,20 +126,25 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
   const extract = () => {
     const page = extractPageText(draft.pageText)
     const count = Object.keys(page.fields).length
-    if (!count) return setMessage({ ok: false, text: 'Tidak ada field yang dikenali dari teks halaman. Pastikan seluruh halaman tersalin (Ctrl+A).' })
+    if (!count) return setMessage({ ok: false, text: 'Tidak ada isian yang dikenali dari teks halaman. Pastikan seluruh halaman tersalin (Ctrl+A).' })
     setDraft((current) => ({
       ...current,
       ...(page.platform ? { platform: page.platform } : {}),
       jobUrl: current.jobUrl.trim() || page.jobUrl || current.jobUrl,
       fields: { ...current.fields, ...page.fields },
     }))
-    setMessage({ ok: true, text: `${count} field terisi dari teks halaman. Tinjau di “Isi manual” sebelum mengirim.` })
+    setManualOpen(true)
+    setMessage({ ok: true, text: `${count} isian terisi dari teks halaman. Tinjau di "Isian manual" sebelum mengirim.` })
   }
 
   const hasInput = Boolean(draft.jobUrl.trim() || draft.pageText.trim() || draft.fields.title?.trim() || draft.fields.desc?.trim() || Object.keys(images).length)
+  const hasAnything = hasInput || Boolean(draft.extra.trim() || draft.platformOther.trim() || filledFields(draft.fields))
+  const filled = filledFields(draft.fields)
+  const url = draft.jobUrl.trim()
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (!hasInput) return setMessage({ ok: false, text: 'Isi minimal satu: tautan lowongan, teks halaman, screenshot, atau judul/deskripsi lowongan.' })
     setBusy(true)
     setMessage(undefined)
     const platform = draft.platform === 'Lainnya' ? (draft.platformOther.trim() || 'Platform lain') : draft.platform
@@ -147,69 +161,122 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
     if (!result.ok) return setMessage({ ok: false, text: result.message })
     setDraft({ ...EMPTY, platform: draft.platform, platformOther: draft.platformOther, goal: draft.goal })
     setImages({})
-    setMessage({ ok: true, text: 'Masuk antrean. Claude Code menganalisisnya dalam 1–3 menit; hasilnya muncul di bawah.' })
+    setMessage({ ok: true, text: 'Masuk antrean. Claude Code menganalisisnya dalam 1–3 menit; hasilnya muncul di daftar analisis terbaru.' })
     onQueued(result.data.id)
   }
 
   const reset = () => {
     setDraft(EMPTY)
     setImages({})
+    setConfirmReset(false)
     setMessage({ ok: true, text: 'Form dikosongkan.' })
   }
 
-  return <section className="card job-form-card" aria-labelledby="job-form-title" onPaste={onPaste}>
-    <h2 id="job-form-title">Analisis lowongan baru</h2>
-    <p className="muted">Isi apa yang Anda punya: link, teks halaman, screenshot, atau field manual. Kolom yang belum diketahui biarkan kosong; Claude menandainya sebagai “tidak diketahui” dan tidak mengarangnya.</p>
-    <form className="instruction-form" onSubmit={submit}>
-      <fieldset className="segmented">
-        <legend className="field-label">Platform</legend>
-        {PLATFORMS.map((platform) => <label key={platform} className={draft.platform === platform ? 'active' : ''}><input type="radio" name="job-platform" checked={draft.platform === platform} onChange={() => set('platform', platform)}/> {platform === 'Lainnya' ? 'Platform lain' : platform}</label>)}
-      </fieldset>
-      {draft.platform === 'Lainnya' && <input type="text" className="search-input" aria-label="Nama platform" placeholder="Nama platform" maxLength={60} value={draft.platformOther} onChange={(event) => set('platformOther', event.target.value)}/>}
-
-      <label className="field-label" htmlFor="job-url">Link lowongan</label>
-      <div className="job-url-row">
-        <input id="job-url" type="url" className="search-input" placeholder="https://www.upwork.com/jobs/~01…" maxLength={2000} value={draft.jobUrl} onChange={(event) => set('jobUrl', event.target.value)}/>
-        {/^https?:\/\//i.test(draft.jobUrl.trim()) && <a className="secondary-button" href={draft.jobUrl.trim()} target="_blank" rel="noopener noreferrer">Buka link ↗</a>}
+  /** One manual field: a Radix Select for the two choices, a textarea for the description, else a text input. */
+  const renderField = ({ key, label, placeholder, max = 100 }: typeof FIELD_GROUPS[number]['fields'][number]) => {
+    const id = `ny-job-field-${key}`
+    const choices = key in CHOICES ? CHOICES[key as keyof typeof CHOICES] : undefined
+    if (choices) {
+      return <div className="ny-field" key={key}>
+        <span className="ny-label" aria-hidden="true">{label}</span>
+        <Select className="ny-field-select" label={label} value={draft.fields[key] || UNKNOWN} onValueChange={(value) => setField(key, value === UNKNOWN ? '' : value)}
+          options={[{ value: UNKNOWN, label: 'Tidak diketahui' }, ...choices]}/>
       </div>
-      <p className="small-note muted">Halaman dibaca di server. Bila halaman butuh login atau CAPTCHA, tempel teksnya atau pakai screenshot. Link pendek yang tidak terbaca: buka dulu, lalu pakai URL akhir dari address bar.</p>
+    }
+    const wide = key === 'title' || key === 'desc'
+    return <div className={wide ? 'ny-field ny-field--wide' : 'ny-field'} key={key}>
+      <label className="ny-label" htmlFor={id}>{label}</label>
+      {key === 'desc'
+        ? <textarea id={id} className="ny-textarea" rows={4} maxLength={max} value={draft.fields.desc ?? ''} onChange={(event) => setField(key, event.target.value)} placeholder={placeholder}/>
+        : <Input id={id} type="text" maxLength={max} placeholder={placeholder} value={draft.fields[key] ?? ''} onChange={(event) => setField(key, event.target.value)}/>}
+    </div>
+  }
 
-      <details className="job-details" open={Boolean(draft.pageText)}>
-        <summary>Atau tempel teks halaman</summary>
-        <textarea aria-label="Teks halaman lowongan" maxLength={30000} value={draft.pageText} onChange={(event) => set('pageText', event.target.value)} placeholder="Pilih semua teks di halaman lowongan (Ctrl+A), salin, lalu tempel di sini."/>
-        <button type="button" className="secondary-button job-extract" onClick={extract} disabled={draft.pageText.trim().length < 50}>Ekstrak teks halaman</button>
-      </details>
-
-      <span className="field-label">Screenshot (opsional, satu crop per bagian)</span>
-      <div className="job-dropzones">
-        {SECTIONS.map((section) => <Dropzone key={section.id} section={section} image={images[section.id]} active={activeSection === section.id} onFocus={() => setActiveSection(section.id)} onPick={(file) => void addImage(section.id, file)} onClear={() => setImages((current) => { const next = { ...current }; delete next[section.id]; return next })}/>)}
-      </div>
-      <p className="small-note muted">Klik kotak lalu pilih file, tarik gambar ke kotak, atau klik kotak lalu tempel (Ctrl+V).</p>
-
-      <details className="job-details" open={Boolean(draft.fields.title || draft.fields.desc)}>
-        <summary>Isi manual (opsional, lebih dipercaya daripada hasil bacaan)</summary>
-        <div className="job-fields">
-          <label className="job-field wide">Job title<input type="text" className="search-input" maxLength={300} value={draft.fields.title ?? ''} onChange={(event) => setField('title', event.target.value)}/></label>
-          <label className="job-field wide">Job description<textarea maxLength={20000} value={draft.fields.desc ?? ''} onChange={(event) => setField('desc', event.target.value)} placeholder="Termasuk screening questions bila ada"/></label>
-          <label className="job-field">Tipe budget<select className="search-input" value={draft.fields.budgetType ?? ''} onChange={(event) => setField('budgetType', event.target.value)}><option value="">Tidak diketahui</option><option>Hourly</option><option>Fixed price</option></select></label>
-          <label className="job-field">Payment verified<select className="search-input" value={draft.fields.payVerified ?? ''} onChange={(event) => setField('payVerified', event.target.value)}><option value="">Tidak diketahui</option><option>Ya</option><option>Tidak</option></select></label>
-          {TEXT_FIELDS.map((field) => <label key={field.key} className="job-field">{field.label}<input type="text" className="search-input" maxLength={field.key === 'clientNote' ? 1000 : 100} placeholder={field.placeholder} value={draft.fields[field.key] ?? ''} onChange={(event) => setField(field.key, event.target.value)}/></label>)}
+  return <section className="ny-content-panel ny-job-form" aria-labelledby="ny-job-form-title" onPaste={onPaste}>
+    <div className="ny-content-panel-head">
+      <h2 id="ny-job-form-title" className="ny-content-panel-title">Analisis lowongan baru</h2>
+      <p className="ny-content-panel-lead">Isi apa yang Anda punya: tautan, teks halaman, screenshot, atau isian manual. Yang belum diketahui biarkan kosong; Claude menandainya "tidak diketahui" dan tidak mengarangnya.</p>
+    </div>
+    <form className="ny-form" onSubmit={submit} noValidate>
+      <div className="ny-field">
+        <span className="ny-label" id="ny-job-platform-label">Platform</span>
+        <div className="ny-segmented" role="group" aria-labelledby="ny-job-platform-label">
+          {FORM_PLATFORMS.map((platform) => <Button key={platform} pressed={draft.platform === platform} onClick={() => set('platform', platform)}>{PLATFORM_LABEL[platform]}</Button>)}
         </div>
-      </details>
+        {draft.platform === 'Lainnya' && <Input aria-label="Nama platform" placeholder="Nama platform" maxLength={60} value={draft.platformOther} onChange={(event) => set('platformOther', event.target.value)}/>}
+      </div>
 
-      <fieldset className="job-goals">
-        <legend className="field-label">Tujuan analisis</legend>
-        {GOALS.map((goal) => <label key={goal.value} className={draft.goal === goal.value ? 'active' : ''}><input type="radio" name="job-goal" checked={draft.goal === goal.value} onChange={() => set('goal', goal.value)}/><span><b>{goal.label}</b><small>{goal.hint}</small></span></label>)}
+      <div className="ny-field">
+        <label className="ny-label" htmlFor="ny-job-url">Tautan lowongan</label>
+        <div className="ny-job-url-row">
+          <Input id="ny-job-url" type="url" inputMode="url" placeholder="https://www.upwork.com/jobs/~01…" maxLength={2000} value={draft.jobUrl} onChange={(event) => set('jobUrl', event.target.value)} aria-describedby="ny-job-url-hint"/>
+          {/^https?:\/\//i.test(url) && <a className="ny-btn" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink {...CONTROL_ICON}/>Buka tautan<span className="ny-sr-only"> (tab baru)</span></a>}
+        </div>
+        <p className="ny-hint" id="ny-job-url-hint">Halaman dibaca di server. Bila halaman butuh login atau CAPTCHA, tempel teksnya atau pakai screenshot. Tautan pendek yang tidak terbaca: buka dulu, lalu pakai URL akhir dari bilah alamat.</p>
+      </div>
+
+      <Accordion title="Tempel teks halaman" defaultOpen={Boolean(draft.pageText)} className="ny-job-accordion"
+        meta={draft.pageText.trim() ? <Badge tone="info"><span className="ny-num">{draft.pageText.length.toLocaleString('id-ID')}</span> karakter</Badge> : undefined}>
+        <div className="ny-field">
+          <div className="ny-label-row">
+            <label className="ny-label" htmlFor="ny-job-page-text">Teks halaman lowongan</label>
+            <span className="ny-hint ny-num" aria-hidden="true">{draft.pageText.length.toLocaleString('id-ID')}/{PAGE_TEXT_MAX.toLocaleString('id-ID')}</span>
+          </div>
+          <textarea id="ny-job-page-text" className="ny-textarea" rows={5} maxLength={PAGE_TEXT_MAX} value={draft.pageText} onChange={(event) => set('pageText', event.target.value)}
+            placeholder="Pilih semua teks di halaman lowongan (Ctrl+A), salin, lalu tempel di sini."/>
+          <div className="ny-button-row">
+            <Button icon={<ScanText {...CONTROL_ICON}/>} onClick={extract} disabled={draft.pageText.trim().length < 50}>Ekstrak teks halaman</Button>
+            {draft.pageText.trim().length < 50 && <span className="ny-hint">Tempel minimal 50 karakter untuk mengekstrak.</span>}
+          </div>
+        </div>
+      </Accordion>
+
+      <div className="ny-field">
+        <span className="ny-label" id="ny-job-shots-label">Screenshot <span className="ny-hint-inline">(opsional, satu potongan per bagian)</span></span>
+        <div className="ny-dropzones" role="group" aria-labelledby="ny-job-shots-label" aria-describedby="ny-job-shots-hint">
+          {SECTIONS.map((section) => <Dropzone key={section.id} section={section.id} image={images[section.id]} active={activeSection === section.id} onFocus={() => setActiveSection(section.id)}
+            onPick={(file) => void addImage(section.id, file)} onClear={() => setImages((current) => { const next = { ...current }; delete next[section.id]; return next })}/>)}
+        </div>
+        <p className="ny-hint" id="ny-job-shots-hint">Klik kotak lalu pilih file, tarik gambar ke kotak, atau klik kotak lalu tempel (Ctrl+V). PNG, JPEG, WebP, atau GIF, maks. 3 MB.</p>
+      </div>
+
+      <Accordion title="Isian manual" open={manualOpen} onOpenChange={setManualOpen} className="ny-job-accordion"
+        meta={filled ? <Badge tone="info"><span className="ny-num">{filled}</span> terisi</Badge> : <span className="ny-hint">opsional</span>}>
+        <div className="ny-job-manual">
+          <div className="ny-note"><Info {...CARD_ICON}/><p>Isian manual lebih dipercaya daripada hasil bacaan tautan, teks, atau screenshot.</p></div>
+          {FIELD_GROUPS.map((group) => <fieldset key={group.id} className="ny-fieldset ny-job-group">
+            <legend className="ny-legend">{group.title}</legend>
+            <div className="ny-form-grid">
+              {group.fields.map(renderField)}
+            </div>
+          </fieldset>)}
+        </div>
+      </Accordion>
+
+      <fieldset className="ny-fieldset ny-job-goals">
+        <legend className="ny-label">Tujuan analisis</legend>
+        {GOALS.map((goal) => <label key={goal.value} className="ny-choice" data-checked={draft.goal === goal.value || undefined}>
+          <input type="radio" name="ny-job-goal" checked={draft.goal === goal.value} onChange={() => set('goal', goal.value)}/>
+          <span className="ny-choice-text"><span className="ny-choice-title">{GOAL_COPY[goal.value].label}</span><span className="ny-choice-hint">{GOAL_COPY[goal.value].hint}</span></span>
+        </label>)}
       </fieldset>
 
-      <label className="field-label" htmlFor="job-extra">Informasi tambahan (opsional)</label>
-      <textarea id="job-extra" maxLength={5000} value={draft.extra} onChange={(event) => set('extra', event.target.value)} placeholder="mis. klien pernah kerja dengan kita, atau sudut yang ingin ditonjolkan"/>
-
-      <div className="job-actions">
-        <button type="submit" className="primary-button" disabled={busy || !hasInput}>{busy ? 'Mengirim…' : 'Analisis dengan Claude'}</button>
-        <button type="button" className="secondary-button" onClick={reset} disabled={busy}>Kosongkan form</button>
+      <div className="ny-field">
+        <div className="ny-label-row">
+          <label className="ny-label" htmlFor="ny-job-extra">Informasi tambahan <span className="ny-hint-inline">(opsional)</span></label>
+          <span className="ny-hint ny-num" aria-hidden="true">{draft.extra.length}/{EXTRA_MAX}</span>
+        </div>
+        <textarea id="ny-job-extra" className="ny-textarea" rows={3} maxLength={EXTRA_MAX} value={draft.extra} onChange={(event) => set('extra', event.target.value)}
+          placeholder="mis. klien pernah bekerja dengan kita, atau sudut yang ingin ditonjolkan"/>
       </div>
-      {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+
+      {message && <p className={message.ok ? 'ny-form-success' : 'ny-form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      <div className="ny-form-actions">
+        <Button icon={<Eraser {...CONTROL_ICON}/>} onClick={() => setConfirmReset(true)} disabled={busy || !hasAnything}>Kosongkan form</Button>
+        <Button type="submit" variant="primary" disabled={busy} aria-busy={busy || undefined} icon={busy ? <LoaderCircle {...CONTROL_ICON} className="ny-spin"/> : <Send {...CONTROL_ICON}/>}>{busy ? 'Mengirim…' : 'Analisis dengan Claude'}</Button>
+      </div>
     </form>
+    {confirmReset && <ConfirmDialog title="Kosongkan form?" description="Semua isian, teks halaman, dan screenshot di form ini dihapus, termasuk draf yang tersimpan di browser ini."
+      confirmLabel="Kosongkan" tone="danger" onConfirm={reset} onCancel={() => setConfirmReset(false)}/>}
   </section>
 }
