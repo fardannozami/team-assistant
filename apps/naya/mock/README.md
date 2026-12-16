@@ -37,7 +37,7 @@ Klik pil kuning **MOCK** (tengah atas; di layar < 768px pindah ke kiri bawah). I
 | Memuat terus | Semua GET (kecuali `me`) tidak pernah dijawab: tampilan memuat. |
 | Data basi | Tiap endpoint menjawab di 5 detik pertama, lalu 503: data lama tetap tampil (stale). |
 | Gagal total | Semua request (kecuali `me`) gagal seperti API mati (fetch ditolak). |
-| Sebagian gagal | `GET tasks` tanpa board Marketing dan dengan `failedBoards: ["marketing"]`. |
+| Sebagian gagal | `GET tasks` tanpa board Marketing dan dengan `failedBoards: ["marketing"]`. Konten: `GET videos/settings` dijawab 503 selama 8 detik sejak dibaca pertama (panel pengaturan error + `Coba lagi`; coba lagi sesudahnya berhasil), dan Instagram `available: false` (server tanpa `API_PUBLIC_URL`: peringatan di panel Instagram, tombol posting Instagram tidak ada). |
 | Kosong | Tanpa kartu, konten, job, dan brand. |
 | Ramai (30+ kartu) | Ditambah 36 kartu (`t_901`–`t_936`) di semua kolom, kedua board. |
 
@@ -52,6 +52,18 @@ Kartu khusus untuk review redesign (selalu ada di skenario Normal dan Ramai):
 | `t_121` | Blocked menunggu jawaban (tanpa `lastError`), milik Ayu |
 | `t_124` | Kartu privat (`private: true`) |
 | `t_125` | Judul 193 karakter dengan token tanpa spasi 56 karakter |
+
+Konten contoh untuk review halaman Konten (Owner/Admin; skenario Normal):
+
+| Konten | Kasus |
+|---|---|
+| Reels "3 cara UMKM…" | `running` (selesai sendiri ±3 menit) |
+| Post "Testimoni pelanggan…" | `running` (selesai sendiri ±4 menit) |
+| Blog "Checklist sebelum membuat website…" | `queued`, lalu diproses |
+| Post "Promo akhir tahun…" | Instagram terposting, Facebook gagal (konfirmasi posting ulang) |
+| Blog "Panduan QRIS untuk warung…" | Selesai, kirim ke WordPress gagal (konfirmasi kirim ulang); judul panjang (2 baris + tooltip) |
+| Reels "Behind the scenes…" | Instagram sedang memposting |
+| Reels "Tips foto produk…" | Gagal dibuat (pesan error) |
 
 ## Ganti peran
 

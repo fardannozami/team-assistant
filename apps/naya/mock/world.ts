@@ -62,7 +62,8 @@ export const world = {
   videos: seeded(F.initialVideos),
   jobs: seeded(F.initialJobs),
   brands: seeded(() => F.BRANDS.map((brand) => ({ ...brand }))),
-  videoSettings: structuredClone(F.VIDEO_SETTINGS),
+  // "Sebagian gagal" also shows Konten with Instagram not postable by the server (API_PUBLIC_URL unset).
+  videoSettings: SCENARIO === 'sebagian' ? { ...structuredClone(F.VIDEO_SETTINGS), instagram: { ...F.VIDEO_SETTINGS.instagram, available: false } } : structuredClone(F.VIDEO_SETTINGS),
   jobSettings: { ...F.JOB_SETTINGS },
   media: new Map<string, Blob>(),
   jobImages: new Map<string, Blob>(),
@@ -484,6 +485,8 @@ export function withScores(brand: BrandRecord): Brand {
   const [reel, blog] = [world.videos.find((video) => video.id === F.uid(301)), world.videos.find((video) => video.id === F.uid(302))]
   if (reel) later(180_000, () => finishVideo(reel))
   if (blog) render(blog, 60_000, 240_000)
+  const post = world.videos.find((video) => video.id === F.uid(310))
+  if (post) later(240_000, () => finishVideo(post))
   const posting = world.videos.find((video) => video.id === F.uid(305))
   if (posting) later(20_000, () => {
     posting.instagramStatus = 'published'

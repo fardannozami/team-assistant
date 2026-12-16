@@ -574,6 +574,7 @@ const hang = (signal: AbortSignal | null) => new Promise<never>((_, reject) => {
 /** Scenario "Data basi": each read works for its first seconds (StrictMode asks twice), then fails. */
 const firstRead = new Map<string, number>()
 const STALE_AFTER_MS = 5_000
+const SETTINGS_DOWN_MS = 8_000
 
 /**
  * The review scenarios that break the API on purpose (mock/scenario.ts). `me` always answers, or the
@@ -585,6 +586,13 @@ async function scenarioFailure(method: string, route: string, signal: AbortSigna
   if (SCENARIO === 'gagal') throw new TypeError('Failed to fetch')
   if (method !== 'GET') return null
   if (SCENARIO === 'memuat') return hang(signal)
+  // "Sebagian gagal": Konten's settings cannot be read for the first seconds, so the panel's error and
+  // "Coba lagi" can be reviewed while the list works; a retry after that succeeds.
+  if (SCENARIO === 'sebagian' && route === 'videos/settings') {
+    const first = firstRead.get(route) ?? Date.now()
+    firstRead.set(route, first)
+    if (Date.now() - first < SETTINGS_DOWN_MS) return fail(503, 'Mock: pengaturan konten sementara tidak terbaca (skenario Sebagian gagal).')
+  }
   if (SCENARIO === 'basi') {
     const first = firstRead.get(route) ?? Date.now()
     firstRead.set(route, first)

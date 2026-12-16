@@ -9,7 +9,7 @@ export const SCENARIOS: { key: Scenario; label: string; hint: string }[] = [
   { key: 'memuat', label: 'Memuat terus', hint: 'Data tidak pernah datang: tampilan memuat (skeleton).' },
   { key: 'basi', label: 'Data basi', hint: 'Termuat sekali, lalu setiap penyegaran gagal: data lama tetap tampil.' },
   { key: 'gagal', label: 'Gagal total', hint: 'API tidak bisa dihubungi sejak awal (akun tetap masuk).' },
-  { key: 'sebagian', label: 'Sebagian gagal', hint: 'Board Marketing tidak terbaca (failedBoards).' },
+  { key: 'sebagian', label: 'Sebagian gagal', hint: 'Board Marketing tidak terbaca; pengaturan Konten gagal 8 detik pertama; Instagram tidak bisa memposting.' },
   { key: 'kosong', label: 'Kosong', hint: 'Tanpa kartu, konten, job, dan brand.' },
   { key: 'ramai', label: 'Ramai (30+ kartu)', hint: 'Ditambah 36 kartu contoh di semua kolom dan kedua board.' },
 ]
