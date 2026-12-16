@@ -250,7 +250,7 @@ describe('Papan Tugas', () => {
     const dialog = document.querySelector('[role="dialog"]')!
     const triggers = [...dialog.querySelectorAll<HTMLElement>('[role="combobox"]')]
     expect(triggers.map((node) => node.getAttribute('aria-label'))).toEqual(['Brand', 'Board', 'PIC (yang mereview hasilnya)', 'Setelah review'])
-    expect(triggers[0]!.textContent).toContain('Digdaya (default)') // starts on the default brand, as before
+    expect(triggers[0]!.textContent).toContain('Digdaya (Utama)') // starts on the default brand, as before; "Utama" since R-F6 #9
     expect(triggers[2]!.textContent).toContain('Otomatis')
     expect(triggers[3]!.textContent).toContain('Otomatis')
     // No native <select> left (Radix keeps a hidden one for forms, aria-hidden), no legacy chip, no emoji.
