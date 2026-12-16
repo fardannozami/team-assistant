@@ -18,7 +18,7 @@ import { ThemeProvider, useTheme } from './theme-context.ts'
 import type { DashboardSnapshot } from './types.ts'
 
 /** Redesigned pages that lay out their own width and padding (no legacy main padding). */
-const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content', 'Jobs', 'Brands']
+const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content', 'Jobs', 'Brands', 'Settings']
 
 function currentPage(): Page {
   return typeof window === 'undefined' ? HOME : pageFromHash(window.location.hash)
