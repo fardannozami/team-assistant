@@ -1,32 +1,29 @@
+import { ExternalLink } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { Button, CARD_ICON, ConfirmDialog, Input, Select } from '../../components/ny-ui/index.ts'
+import { PLATFORM_COPY } from './content-labels.ts'
+import { useSettingsSave } from './settings-save.ts'
+import { SettingsMessage } from './SettingsMessage.tsx'
 import { PLATFORMS, send, type VideoSettings } from './video-model.ts'
 
+type PostStatus = VideoSettings['wordpress']['postStatus']
+const POST_STATUS_LABEL: Record<PostStatus, string> = { draft: 'Draf (dicek dulu di wp-admin)', publish: 'Langsung terbit' }
+
 /**
- * The WordPress site blogs are sent to: its address, a username and an Application Password, which the
- * API checks with the site and stores encrypted; whether a blog lands as a draft or goes live; and
- * whether every finished blog is sent right away.
+ * The WordPress site blogs are sent to (inside its accordion on Konten): its address, a username and an
+ * Application Password, which the API checks with the site and stores encrypted; whether a blog lands as
+ * a draft or goes live; and whether every finished blog is sent right away.
  */
-export function WordPressSettings({ current, onSaved }: { current?: VideoSettings; onSaved: (settings: VideoSettings) => void }) {
+export function WordPressSettings({ current, onSaved }: { current: VideoSettings; onSaved: (settings: VideoSettings) => void }) {
   const [editing, setEditing] = useState(false)
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  if (!current) return null
+  const [confirming, setConfirming] = useState(false)
+  const { busy, message, setMessage, run } = useSettingsSave(onSaved)
   const state = current.wordpress
-  const info = PLATFORMS.wordpress
+  const copy = PLATFORM_COPY.wordpress
 
-  const run = async (request: Promise<{ ok: true; data: VideoSettings } | { ok: false; message: string }>, done: string) => {
-    setBusy(true)
-    setMessage(undefined)
-    const result = await request
-    setBusy(false)
-    if (!result.ok) { setMessage({ ok: false, text: result.message }); return false }
-    onSaved(result.data)
-    setMessage({ ok: true, text: done })
-    return true
-  }
   const startEditing = () => {
     setUrl(state.url ?? '')
     setUsername(state.username ?? '')
@@ -35,42 +32,62 @@ export function WordPressSettings({ current, onSaved }: { current?: VideoSetting
   }
   const connect = async (event: FormEvent) => {
     event.preventDefault()
-    if (await run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressUrl: url, wordpressUsername: username, wordpressAppPassword: password }), `${info.name} terhubung.`)) {
+    if (await run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressUrl: url, wordpressUsername: username, wordpressAppPassword: password }), `${copy.name} terhubung.`)) {
       setPassword('')
       setEditing(false)
     }
   }
   const disconnect = async () => {
-    if (!window.confirm('Putuskan WordPress? Artikel blog tidak akan dikirim ke sana lagi.')) return
-    await run(send<VideoSettings>('DELETE', '/api/videos/settings/wordpress'), `${info.name} diputus.`)
+    if (await run(send<VideoSettings>('DELETE', '/api/videos/settings/wordpress'), `${copy.name} diputus.`)) setConfirming(false)
   }
-  const setPostStatus = (postStatus: 'draft' | 'publish') =>
-    void run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressPostStatus: postStatus }), postStatus === 'draft' ? 'Artikel masuk WordPress sebagai draft.' : 'Artikel langsung terbit di WordPress.')
+  const setPostStatus = (postStatus: PostStatus) =>
+    void run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressPostStatus: postStatus }), postStatus === 'draft' ? 'Artikel masuk WordPress sebagai draf.' : 'Artikel langsung terbit di WordPress.')
   const toggleAutoPost = (autoPost: boolean) =>
     void run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressAutoPost: autoPost }), autoPost ? 'Artikel yang selesai akan langsung dikirim ke WordPress.' : 'Kirim otomatis dimatikan.')
 
-  return <section className="card video-form-card" aria-labelledby="wordpress-title">
-    <div className="video-item-head">
-      <div><p className="eyebrow">PENGATURAN · BLOG</p><h2 id="wordpress-title">{info.name}</h2></div>
-      <span className={`badge ${state.connected ? 'good' : 'unknown'}`}>{state.connected ? state.account ?? 'Terhubung' : 'Belum terhubung'}</span>
-    </div>
-    <p className="muted">{info.about} <a href={info.docs} target="_blank" rel="noopener">Tentang Application Password</a>. Password disimpan terenkripsi.</p>
+  return <div className="ny-settings-body">
+    {state.connected && !editing && <p className="ny-settings-account"><span className="ny-content-dim">Situs</span> <strong>{state.account ?? state.url}</strong> <span className="ny-content-dim">· {state.url} · {state.username}</span></p>}
+    <p className="ny-settings-text">{copy.about} <a className="ny-content-link" href={PLATFORMS.wordpress.docs} target="_blank" rel="noopener">Tentang Application Password<ExternalLink {...CARD_ICON}/><span className="ny-sr-only"> (tab baru)</span></a>. Kata sandi disimpan terenkripsi.</p>
     {editing || !state.connected
-      ? <form className="instruction-form" onSubmit={connect}>
-        <label className="field-label" htmlFor="wordpress-url">Alamat situs</label>
-        <input id="wordpress-url" className="text-input" type="url" inputMode="url" placeholder="https://blog.contoh.com" value={url} onChange={(event) => setUrl(event.target.value)} maxLength={300} required/>
-        <label className="field-label" htmlFor="wordpress-username">Username WordPress</label>
-        <input id="wordpress-username" className="text-input" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} maxLength={100} required/>
-        <label className="field-label" htmlFor="wordpress-password">{info.tokenLabel}</label>
-        <input id="wordpress-password" className="text-input" type="password" autoComplete="off" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" value={password} onChange={(event) => setPassword(event.target.value)} minLength={16} maxLength={200} required/>
-        <div className="review-actions"><button type="submit" className="primary-button" disabled={busy || !url.trim() || !username.trim() || password.trim().length < 16}>{busy ? 'Memeriksa…' : 'Hubungkan'}</button>{state.connected && <button type="button" className="secondary-button" onClick={() => { setEditing(false); setPassword('') }}>Batal</button>}</div>
+      ? <form className="ny-settings-form" onSubmit={connect}>
+        <div className="ny-field">
+          <label className="ny-label" htmlFor="ny-wordpress-url">Alamat situs</label>
+          <Input id="ny-wordpress-url" type="url" inputMode="url" placeholder="https://blog.contoh.com" value={url} onChange={(event) => setUrl(event.target.value)} maxLength={300} required/>
+        </div>
+        <div className="ny-field">
+          <label className="ny-label" htmlFor="ny-wordpress-username">Nama pengguna WordPress</label>
+          <Input id="ny-wordpress-username" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} maxLength={100} required/>
+        </div>
+        <div className="ny-field">
+          <label className="ny-label" htmlFor="ny-wordpress-password">{copy.tokenLabel}</label>
+          <Input id="ny-wordpress-password" type="password" autoComplete="off" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" value={password} onChange={(event) => setPassword(event.target.value)} minLength={16} maxLength={200} required/>
+        </div>
+        <div className="ny-settings-actions">
+          {state.connected && <Button onClick={() => { setEditing(false); setPassword('') }}>Batal</Button>}
+          <Button type="submit" variant="primary" disabled={busy || !url.trim() || !username.trim() || password.trim().length < 16}>{busy ? 'Memeriksa…' : 'Hubungkan'}</Button>
+        </div>
       </form>
       : <>
-        <p className="muted">{state.url} · {state.username}</p>
-        <label className="select-label">Status post <select value={state.postStatus} disabled={busy} onChange={(event) => setPostStatus(event.target.value as 'draft' | 'publish')}><option value="draft">Draft (dicek dulu di wp-admin)</option><option value="publish">Langsung terbit</option></select></label>
-        <label className="check-label"><input type="checkbox" checked={state.autoPost} disabled={busy} onChange={(event) => toggleAutoPost(event.target.checked)}/> Kirim otomatis ke {info.name} setiap artikel blog selesai</label>
-        <div className="review-actions"><span className="muted">Password ····{state.hint}</span><button type="button" className="secondary-button" onClick={startEditing}>Ganti akun</button><button type="button" className="secondary-button bad" disabled={busy} onClick={disconnect}>Putuskan</button></div>
+        <div className="ny-field">
+          <span className="ny-label">Status publikasi</span>
+          <Select className="ny-field-select" label="Status publikasi" value={state.postStatus} disabled={busy} onValueChange={(value) => setPostStatus(value as PostStatus)}
+            options={(['draft', 'publish'] as const).map((value) => ({ value, label: POST_STATUS_LABEL[value], textValue: POST_STATUS_LABEL[value] }))}/>
+        </div>
+        <label className="ny-check">
+          <input type="checkbox" checked={state.autoPost} disabled={busy} onChange={(event) => toggleAutoPost(event.target.checked)}/>
+          <span className="ny-check-text">Kirim otomatis ke {copy.name} setiap artikel blog selesai</span>
+        </label>
+        <div className="ny-settings-key">
+          <span className="ny-content-dim">Kata sandi <span className="ny-num">····{state.hint}</span></span>
+          <div className="ny-settings-actions">
+            <Button onClick={startEditing}>Ganti akun</Button>
+            <Button variant="danger" disabled={busy} onClick={() => { setMessage(undefined); setConfirming(true) }}>Putuskan</Button>
+          </div>
+        </div>
       </>}
-    {message && <p className={message.ok ? 'form-success' : 'form-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
-  </section>
+    <SettingsMessage message={confirming ? undefined : message}/>
+    {confirming && <ConfirmDialog tone="danger" title="Putuskan WordPress?" confirmLabel="Putuskan" busy={busy} error={message && !message.ok ? message.text : undefined}
+      description="Artikel blog tidak akan dikirim ke sana lagi."
+      onCancel={() => { setConfirming(false); setMessage(undefined) }} onConfirm={() => void disconnect()}/>}
+  </div>
 }
