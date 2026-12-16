@@ -30,7 +30,7 @@ const FORMATS: { format: Format; label: string; tables?: boolean; slides?: boole
 
 interface ExportInfo { title: string; tables: number; slides: number; createdAt: string | null }
 
-/** "Proposal POS: Toko Maju Jaya" → "proposal-pos-toko-maju-jaya.docx", as the API names it. */
+/** "Proposal POS: Toko Maju Jaya" becomes "proposal-pos-toko-maju-jaya.docx", as the API names it. */
 const exportName = (title: string, format: Format) =>
   `${title.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'hasil-naya'}.${format}`
 
