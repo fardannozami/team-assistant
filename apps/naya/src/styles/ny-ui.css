@@ -84,10 +84,7 @@
 .ny-modal-top { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-2); margin: 0 0 2px; }
 .ny-modal-top > .ny-modal-eyebrow { margin: 0; }
 .ny-modal-body { padding: var(--ny-space-4) var(--ny-space-5) var(--ny-space-5); }
-.ny-modal-body { overscroll-behavior: contain; scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
-.ny-modal-body::-webkit-scrollbar { width: 6px; }
-.ny-modal-body::-webkit-scrollbar-track { background: transparent; }
-.ny-modal-body::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
+.ny-modal-body { overscroll-behavior: contain; }
 .ny-modal strong { font: inherit; font-weight: 700; }
 
 /* A Radix Select as a form field fills its column (the toolbar one is capped at 260px). */

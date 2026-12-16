@@ -6,6 +6,20 @@
    Control scale: 32px tall (--ny-control-h), 6px corners (--ny-radius-control), 16px icons, 13px text;
    44px tall on phones (--ny-tap). Nothing on the control scale is a pill. */
 
+/* ---------- One scrollbar for every scroller of the redesign ----------
+   Thin, a faint thumb on a transparent track (the board column, R-F2); an inner scroller shows its thumb
+   clearer on hover. Applies to the page itself, sheets, drawers, popovers, lists and textareas. Zero
+   specificity, so a scroller that hides its bar (scrollbar-width: none, Radix Select viewport) still wins.
+   Kantor's stage (.app-office .ny-main, FREEZE) and the page behind it keep the browser default; because
+   scrollbar-color is inherited, that stage is reset explicitly. Safari before 18.2 reads ::-webkit-scrollbar. */
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *)) { scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
+:where(:not(html, body, .app-office .ny-main, .app-office .ny-main *)):hover { scrollbar-color: var(--ny-scrollbar-thumb-hover) transparent; }
+.app-office .ny-main { scrollbar-color: auto; scrollbar-width: auto; }
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar { height: 6px; width: 6px; }
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar-track { background: transparent; }
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
+:where(:not(html, body, .app-office .ny-main)):hover::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb-hover); }
+
 /* ---------- Type: clean system sans, smooth, tabular figures for numbers ---------- */
 
 :is(.ny-board-page, .ny-modal, .ny-popover, .ny-select-content, .ny-tooltip, .ny-header, .ny-drawer) {

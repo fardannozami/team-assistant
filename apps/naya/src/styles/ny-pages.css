@@ -129,10 +129,7 @@
 @media (min-width: 1024px) {
   .ny-content-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   /* The left column stays in view while the list scrolls; when it is taller than the screen it scrolls itself. */
-  .ny-content-side { max-height: calc(100dvh - var(--ny-header-h) - 2 * var(--ny-space-4)); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; position: sticky; scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; top: calc(var(--ny-header-h) + var(--ny-space-4)); }
-  .ny-content-side::-webkit-scrollbar { width: 6px; }
-  .ny-content-side::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
-  .ny-content-side:hover { scrollbar-color: var(--ny-scrollbar-thumb-hover) transparent; }
+  .ny-content-side { max-height: calc(100dvh - var(--ny-header-h) - 2 * var(--ny-space-4)); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; position: sticky; top: calc(var(--ny-header-h) + var(--ny-space-4)); }
 }
 
 .ny-content-panel { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: grid; gap: var(--ny-space-4); min-width: 0; padding: var(--ny-space-4); }
@@ -209,7 +206,6 @@
 .ny-content-caption { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); font-size: var(--ny-text-sm); line-height: 1.5; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
 .ny-content-source { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-xs)/1.6 var(--ny-font-mono); margin: 0; max-height: 360px; overflow: auto; overflow-wrap: anywhere; padding: var(--ny-space-3); white-space: pre-wrap; }
 .ny-content-article { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; max-height: 420px; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: var(--ny-space-3) var(--ny-space-4); }
-.ny-content-source, .ny-content-article { scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
 
 /* The article (legacy Markdown component) in the page's type and colours, as in the task drawer (G-64). */
 .ny-content-article .md { color: var(--ny-text); font-family: var(--ny-font-sans); max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
