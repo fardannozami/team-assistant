@@ -11,7 +11,7 @@ export const SCENARIOS: { key: Scenario; label: string; hint: string }[] = [
   { key: 'gagal', label: 'Gagal total', hint: 'API tidak bisa dihubungi sejak awal (akun tetap masuk).' },
   { key: 'sebagian', label: 'Sebagian gagal', hint: 'Board Marketing tidak terbaca; pengaturan Konten gagal 8 detik pertama; Instagram tidak bisa memposting.' },
   { key: 'kosong', label: 'Kosong', hint: 'Tanpa kartu, konten, job, dan brand.' },
-  { key: 'ramai', label: 'Ramai (30+ kartu)', hint: 'Ditambah 36 kartu contoh di semua kolom dan kedua board.' },
+  { key: 'ramai', label: 'Ramai (30+ kartu)', hint: 'Ditambah 36 kartu contoh di semua kolom dan kedua board, dan 12 brand (15 total, termasuk nama panjang).' },
 ]
 
 const SCENARIO_KEY = 'naya_mock_scenario'

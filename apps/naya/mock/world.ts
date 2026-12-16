@@ -61,7 +61,8 @@ export const world = {
   tasks: seeded(() => (SCENARIO === 'ramai' ? [...F.initialTasks(), ...F.crowdTasks()] : F.initialTasks())),
   videos: seeded(F.initialVideos),
   jobs: seeded(F.initialJobs),
-  brands: seeded(() => F.BRANDS.map((brand) => ({ ...brand }))),
+  // "Ramai" adds twelve brands (fifteen in all, long names included) for the Panduan Brand rail and picker.
+  brands: seeded(() => [...F.BRANDS, ...(SCENARIO === 'ramai' ? F.crowdBrands() : [])].map((brand) => ({ ...brand }))),
   // "Sebagian gagal" also shows Konten with Instagram not postable by the server (API_PUBLIC_URL unset).
   videoSettings: SCENARIO === 'sebagian' ? { ...structuredClone(F.VIDEO_SETTINGS), instagram: { ...F.VIDEO_SETTINGS.instagram, available: false } } : structuredClone(F.VIDEO_SETTINGS),
   jobSettings: { ...F.JOB_SETTINGS },

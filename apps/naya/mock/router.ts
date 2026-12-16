@@ -1,7 +1,7 @@
 // Answers Naya's API calls (`/__mock/naya/*`, what `/api/*` maps to in mock mode) with the shapes
 // the real API (apps/api/src/modules/naya) returns, including its per-role refusals.
 
-import { nayaBrandPrompt, type NayaBrandInput } from '@repo/shared'
+import { nayaBrandPrompt, nayaBrandSchema, type NayaBrandInput } from '@repo/shared'
 import type { Me } from '../src/access.ts'
 import { inputOf, type BrandInput } from '../src/pages/brands/brand-model.ts'
 import type { Job, Section } from '../src/pages/jobs/job-model.ts'
@@ -519,11 +519,19 @@ on('DELETE', 'jobs/:id', (context) => {
 /* ---------- Brand Bible ---------- */
 
 const EDITORS = ['Owner', 'Admin', 'PM']
+const MAX_BRANDS = 50
+/**
+ * The body checked like the API does (apps/api parseWith + nayaBrandSchema): same schema, same trimming, and the
+ * same 400 text, "path: message; path: message" with zod's own (English) messages, so the page's Indonesian
+ * rewording of them can be reviewed in mock mode.
+ */
 function brandInput(body: Body): BrandInput {
-  const name = text(body.name)?.trim()
-  if (!name) throw new W.HttpError(400, 'Nama brand wajib diisi')
-  return { ...inputOf(body as unknown as BrandInput), name }
+  const result = nayaBrandSchema.safeParse(body)
+  if (!result.success) throw new W.HttpError(400, result.error.issues.map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`).join('; '))
+  return inputOf(result.data)
 }
+/** Default first, like the API's list. */
+const listed = () => [...W.world.brands].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map(W.withScores)
 const editable = (context: Context) => {
   sees(context, 'brands')
   if (!EDITORS.includes(context.persona.role)) throw new W.HttpError(403, 'Peran Anda hanya bisa membaca Brand Bible.')
@@ -540,9 +548,10 @@ function saveBrand(brand: W.BrandRecord, persona: F.Persona) {
   return W.withScores(brand)
 }
 
-on('GET', 'brands', (context) => { sees(context, 'brands'); return json({ brands: W.world.brands.map(W.withScores), canEdit: EDITORS.includes(context.persona.role) }) })
+on('GET', 'brands', (context) => { sees(context, 'brands'); return json({ brands: listed(), canEdit: EDITORS.includes(context.persona.role) }) })
 on('POST', 'brands', (context) => {
   editable(context)
+  if (W.world.brands.length >= MAX_BRANDS) throw new W.HttpError(409, `Maksimal ${MAX_BRANDS} brand per workspace.`)
   const brand: W.BrandRecord = { ...brandInput(context.body), id: W.uuid(), updatedAt: null, updatedBy: null }
   W.world.brands.push(brand)
   return json(saveBrand(brand, context.persona), 201)

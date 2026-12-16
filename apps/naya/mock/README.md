@@ -39,7 +39,7 @@ Klik pil kuning **MOCK** (tengah atas; di layar < 768px pindah ke kiri bawah). I
 | Gagal total | Semua request (kecuali `me`) gagal seperti API mati (fetch ditolak). |
 | Sebagian gagal | `GET tasks` tanpa board Marketing dan dengan `failedBoards: ["marketing"]`. Konten: `GET videos/settings` dijawab 503 selama 8 detik sejak dibaca pertama (panel pengaturan error + `Coba lagi`; coba lagi sesudahnya berhasil), dan Instagram `available: false` (server tanpa `API_PUBLIC_URL`: peringatan di panel Instagram, tombol posting Instagram tidak ada). |
 | Kosong | Tanpa kartu, konten, job, dan brand. |
-| Ramai (30+ kartu) | Ditambah 36 kartu (`t_901`–`t_936`) di semua kolom, kedua board. |
+| Ramai (30+ kartu) | Ditambah 36 kartu (`t_901`–`t_936`) di semua kolom, kedua board, dan 12 brand (15 total; nama 80 karakter dan nama 50 karakter tanpa spasi). |
 
 Kartu khusus untuk review redesign (selalu ada di skenario Normal dan Ramai):
 
@@ -64,6 +64,18 @@ Konten contoh untuk review halaman Konten (Owner/Admin; skenario Normal):
 | Blog "Panduan QRIS untuk warung…" | Selesai, kirim ke WordPress gagal (konfirmasi kirim ulang); judul panjang (2 baris + tooltip) |
 | Reels "Behind the scenes…" | Instagram sedang memposting |
 | Reels "Tips foto produk…" | Gagal dibuat (pesan error) |
+
+Panduan Brand (Owner/Admin/PM; skenario Normal: Digdaya lengkap & utama, Kopi Nusantara sebagian, Klinik Sehat Bersama minim):
+
+| Cara | Kasus |
+|---|---|
+| Ubah field apa saja | Badge `Belum disimpan`, save bar menempel di bawah; pindah brand / `Brand baru` → `Buang perubahan?`; tutup tab → dialog browser |
+| `Tambah klaim` / `Tambah dokumen` lalu simpan tanpa diisi | Pesan inline + `aria-invalid`, tidak terkirim |
+| Simpan isian yang lolos klien tapi ditolak skema | Mock memvalidasi dengan `nayaBrandSchema` yang sama dengan API (pesan zod berbahasa Inggris), halaman menampilkannya dalam Bahasa Indonesia |
+| Skenario Data basi: buat brand baru setelah 5 detik | Simpan berhasil, penyegaran gagal: brand baru tetap tampil (data lama ditandai) |
+| Lebih dari 50 brand | `POST brands` 409 `Maksimal 50 brand per workspace.` |
+
+Mode baca saja (`canEdit: false`) tidak terjangkau persona mock (yang bisa membuka Panduan Brand semuanya editor, sama dengan API); dicakup test `brands-page.test.tsx`.
 
 ## Ganti peran
 
