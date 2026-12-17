@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import {
   collectActivity,
   collectCalendar,
@@ -7,6 +7,7 @@ import {
   OFFICE_FRESH_MS,
   SLOW_CACHE_MS,
   collectTaskBoard,
+  systemRun,
   buildOfficeSnapshot,
   buildOfficeSummary,
   parseChannelStatus,
@@ -42,6 +43,21 @@ describe('Hermes output parsers', () => {
 
   it('keeps the office sources fresher than the office requires, so Idle agents never flip to Unknown', () => {
     expect(SLOW_CACHE_MS).toBeLessThan(OFFICE_FRESH_MS)
+  })
+
+  it('skips the cosmetic install out of sync notice when naming a failed command', async () => {
+    const warnings: string[] = []
+    const spy = spyOn(console, 'warn').mockImplementation((...args: unknown[]) => { warnings.push(args.join(' ')) })
+    try {
+      await expect(systemRun('sh', ['-c', "printf 'install out of sync (pnpm)\\nreal failure line\\n' >&2; exit 1"], { logAs: 'hermes insights' })).rejects.toThrow()
+      expect(warnings.at(-1)).toContain('real failure line')
+      expect(warnings.at(-1)).not.toContain('install out of sync')
+      await expect(systemRun('sh', ['-c', "printf 'install out of sync (pnpm)\\n' >&2; exit 1"], { logAs: 'hermes insights' })).rejects.toThrow()
+      expect(warnings.at(-1)).toContain('Command exited with code 1.')
+      expect(warnings.at(-1)).not.toContain('install out of sync')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('gives the slow profile list 30 s, and the quick version checks the default timeout', async () => {

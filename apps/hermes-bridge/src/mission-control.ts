@@ -10,9 +10,12 @@ import { hermesHome, lastSessionActivity, profileHome, readCronJobs, readKanban,
 
 const execFile = promisify(execFileCallback)
 const CACHE_MS = 10_000
-const INSIGHTS_CACHE_MS = 60_000
+/** UI polls every 60 s, but token usage does not need minute-level freshness: a 5-minute TTL cuts CLI bursts to one per 5 minutes (stale-while-revalidate unchanged). */
+const INSIGHTS_CACHE_MS = 5 * 60_000
 /** The CLI starts Python for every read: 4-12 s on a small server, so 8 s timed most reads out. */
 const COMMAND_TIMEOUT_MS = 20_000
+/** `hermes insights` starts Python and scans every session: ~9 s per start, over 20 s when starts overlap on a small CPU cap. */
+export const INSIGHTS_TIMEOUT_MS = 45_000
 /** `hermes profile list` checks every profile and takes ~15 s on a busy server; killed at 8 s it never finished, and the retries kept the CPU busy. */
 const PROFILE_LIST_TIMEOUT_MS = 30_000
 const COMMAND_LOG_LIMIT = 100
@@ -485,7 +488,8 @@ export async function systemRun(file: string, args: string[], options: RunOption
     recordCommand({ command, ok: benign, durationMs: Date.now() - started, at: new Date(started).toISOString(), ...(benign ? {} : { error: failure.message }) })
     // Only the count reaches Naya (Panel › Stats); the cause goes to `docker logs` for whoever debugs it.
     if (!benign) {
-      const reason = failure.stderr.trim().split('\n').pop()?.slice(0, 300)
+      // Hermes' "install out of sync (pnpm…)" notice is cosmetic and can be the last stderr line, so skip it when naming the cause.
+      const reason = failure.stderr.trim().split('\n').filter((line) => !line.includes('install out of sync')).pop()?.slice(0, 300)
       console.warn(`hermes-bridge: ${command} failed after ${Date.now() - started} ms (${failure.code}): ${failure.message}${reason ? ` ${reason}` : ''}`)
     }
     throw failure
@@ -630,12 +634,16 @@ export async function collectChannels(run: Run = systemRun): Promise<ChannelSnap
 export const INSIGHT_DAYS = 7
 
 export async function collectInsights(run: Run = systemRun): Promise<Source<UsageInsights | null>> {
-  return read<UsageInsights | null>(run, 'hermes', ['insights', '--days', String(INSIGHT_DAYS)], (output) => parseInsights(output, INSIGHT_DAYS), null)
+  return read<UsageInsights | null>(run, 'hermes', ['insights', '--days', String(INSIGHT_DAYS)], (output) => parseInsights(output, INSIGHT_DAYS), null, { timeoutMs: INSIGHTS_TIMEOUT_MS })
 }
 
 /** Periods the token view offers, in days. */
 export const USAGE_PERIODS = [1, 7, 30] as const
-const USAGE_CONCURRENCY = 4
+/**
+ * Serial: each `hermes insights` start is ~9 s of CPU-heavy Python startup, so on a small CPU cap
+ * parallel starts all exceed the timeout; one at a time stays well inside it.
+ */
+const USAGE_CONCURRENCY = 1
 
 function mergeRows<K extends 'model' | 'source'>(key: K, rows: ({ [P in K]: string } & { sessions: number; tokens: number })[]) {
   const merged = new Map<string, { sessions: number; tokens: number }>()
@@ -648,12 +656,12 @@ function mergeRows<K extends 'model' | 'source'>(key: K, rows: ({ [P in K]: stri
 
 /**
  * Token usage of every agent. Hermes keeps sessions per profile, so `hermes insights` only
- * covers the active one; each profile is read with `-p` (at most four at a time) and summed.
+ * covers the active one; each profile is read with `-p` (one at a time) and summed.
  */
 export async function collectUsage(days: number, profiles: readonly string[], run: Run = systemRun): Promise<UsageSnapshot> {
   const names = profiles.filter((name) => PROFILE_NAME.test(name))
   const agents = await mapLimit(names.length > 0 ? names : ['default'], USAGE_CONCURRENCY, async (agent): Promise<AgentUsage> => {
-    const result = await read<UsageInsights | null>(run, 'hermes', [...(names.length > 0 ? ['-p', agent] : []), 'insights', '--days', String(days)], (output) => parseInsights(output, days), null)
+    const result = await read<UsageInsights | null>(run, 'hermes', [...(names.length > 0 ? ['-p', agent] : []), 'insights', '--days', String(days)], (output) => parseInsights(output, days), null, { timeoutMs: INSIGHTS_TIMEOUT_MS })
     return result.availability === 'available' && result.data ? { agent, availability: 'available', usage: result.data } : { agent, availability: 'unavailable', error: result.error?.message ?? 'hermes insights could not be read.' }
   })
   const readable = agents.flatMap((agent) => (agent.usage ? [agent.usage] : []))

@@ -276,13 +276,16 @@ describe('Hermes insights', () => {
 
   it('adds up every profile, ranks agents and keeps the rest when one fails', async () => {
     const calls: string[][] = []
-    const usage = await collectUsage(30, ['default', 'coder', 'broken', '--evil'], async (_file, args) => {
+    const timeouts: (number | undefined)[] = []
+    const usage = await collectUsage(30, ['default', 'coder', 'broken', '--evil'], async (_file, args, options) => {
       calls.push(args)
+      timeouts.push(options?.timeoutMs)
       if (args[1] === 'broken') throw new Error('boom')
       return args[1] === 'coder' ? withPlatforms(3000000) : insights
     })
     expect(calls.flat()).not.toContain('--evil')
     expect(calls[0]).toEqual(['-p', 'default', 'insights', '--days', '30'])
+    expect(timeouts).toEqual([45_000, 45_000, 45_000])
     expect(usage.agents.map((agent) => [agent.agent, agent.availability])).toEqual([['coder', 'available'], ['default', 'available'], ['broken', 'unavailable']])
     expect(usage.totals.totalTokens).toBe(3000000 + 1323579)
     expect(usage.totals.costUsd).toBeCloseTo(24.68)
@@ -293,6 +296,12 @@ describe('Hermes insights', () => {
   it('treats an empty period as zero usage and garbage as unavailable', async () => {
     expect(parseInsights('  No sessions found in the last 7 days.', 7)).toMatchObject({ sessions: 0, totalTokens: 0 })
     expect((await collectInsights(async () => 'loading...')).availability).toBe('unavailable')
+  })
+
+  it('gives each insights read the longer timeout', async () => {
+    let timeoutMs: number | undefined
+    await collectInsights(async (_file, _args, options) => { timeoutMs = options?.timeoutMs; return insights })
+    expect(timeoutMs).toBe(45_000)
   })
 })
 
