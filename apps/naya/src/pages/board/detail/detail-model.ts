@@ -1,10 +1,10 @@
 // TaskDetailDrawer (NAYA_REDESIGN_RULES.md §4.6–4.7): who may do what, which section comes first, and the
 // words the drawer uses. Pure functions only; the components read these.
 import { AUTO, memberLabel, PRESENCE_RANK, TEAMS, teamPic } from '../../../checklist-pic.ts'
-import { POOL_LABEL, teamLabel } from '../../../format.ts'
+import { POOL_LABEL, taskStatusLabel, teamLabel } from '../../../format.ts'
 import type { SelectOption } from '../../../components/ny-ui/index.ts'
 import type { BadgeTone } from '../../../components/ny-ui/badge.tsx'
-import type { Checklist, ChecklistItem, ChecklistStatus, Member, NayaPool, Task } from '../../../types.ts'
+import type { Checklist, ChecklistItem, ChecklistStatus, Member, NayaPool, Task, TaskDetail } from '../../../types.ts'
 import { commentText } from '../../taskboard/task-labels.ts'
 
 /* ---------- Words ---------- */
@@ -49,6 +49,114 @@ export const eventLabel = (kind: string) => EVENT_LABEL[kind] ?? kind
 
 const RUN_LABEL: Record<string, string> = { running: 'Sedang berjalan', finished: 'Selesai', completed: 'Selesai', blocked: 'Tertahan', failed: 'Gagal', crashed: 'Berhenti tiba-tiba', timed_out: 'Kehabisan waktu' }
 export const runLabel = (value: string | undefined) => (value ? RUN_LABEL[value] ?? value : undefined)
+
+/* ---------- Riwayat: an event's detail in words ---------- */
+
+/** What a payload key means; the agent keys read as the agent's name. Keys not listed show as `key: value`. */
+const DETAIL_KEYS: { keys: string[]; label?: string; read?: 'agent' | 'status' | 'run' }[] = [
+  { keys: ['profile', 'assignee', 'agent'], label: 'Agent', read: 'agent' },
+  { keys: ['status'], label: 'Status', read: 'status' },
+  { keys: ['outcome'], label: 'Hasil', read: 'run' },
+  { keys: ['reason'], label: 'Alasan' },
+  { keys: ['note', 'comment', 'message'], label: 'Catatan' },
+  { keys: ['summary', 'result'], label: 'Ringkasan' },
+  { keys: ['error'], label: 'Kesalahan' },
+  { keys: ['by', 'actor', 'author', 'created_by'], label: 'Oleh' },
+]
+/** Event kinds whose detail is the agent itself: its name alone says it ("Diambil agent · Asisten Umum"). */
+const AGENT_KINDS = new Set(['claimed', 'assigned'])
+/** Ids (run_id, task_id…) mean nothing to a person. */
+const ID_KEY = /(?:^|_)id$/i
+
+type Plain = Record<string, unknown>
+const isPlain = (value: unknown): value is Plain => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * The bridge sends an event's payload as JSON text, cut at 400 characters (`{"profile":"default"}`). Whole JSON
+ * is parsed; a cut one is read pair by pair, a cut string ending in "…". Anything else is not an object.
+ */
+export function payloadObject(text: string): Plain | undefined {
+  if (!text.trimStart().startsWith('{')) return undefined
+  try {
+    const parsed = JSON.parse(text) as unknown
+    return isPlain(parsed) ? parsed : undefined
+  } catch { /* cut by the bridge: read what is there */ }
+  const pairs: Plain = {}
+  for (const match of text.matchAll(/"([^"\\]+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)("?)|(-?\d+(?:\.\d+)?|true|false|null))/g)) {
+    const [, key, raw, closed, literal] = match
+    if (raw === undefined) { pairs[key!] = JSON.parse(literal!) as unknown; continue }
+    let value = raw
+    try { value = JSON.parse(`"${raw}"`) as string } catch { /* a cut escape: keep it as written */ }
+    pairs[key!] = closed ? value : `${value}…`
+  }
+  return Object.keys(pairs).length ? pairs : undefined
+}
+
+const shown = (value: unknown) => (typeof value === 'string' ? value.trim() : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '')
+
+/**
+ * The detail of a Riwayat event in plain Indonesian: a JSON payload becomes "Agent: Asisten Umum · Alasan: …"
+ * (just the agent's name for a claim), plain text stays as it came. Undefined when nothing in it is worth showing.
+ */
+export function eventDetailText(kind: string, detail: string | undefined, agentName: (id: string | undefined) => string): string | undefined {
+  const text = detail?.trim()
+  if (!text) return undefined
+  const payload = payloadObject(text)
+  if (!payload) return AGENT_KINDS.has(kind) ? agentName(text) : text
+  const used = new Set<string>()
+  const parts: string[] = []
+  for (const { keys, label, read } of DETAIL_KEYS) {
+    for (const key of keys) {
+      const value = shown(payload[key])
+      used.add(key)
+      if (!value) continue
+      const words = read === 'agent' ? agentName(value) : read === 'status' ? taskStatusLabel(value) : read === 'run' ? runLabel(value) ?? value : value
+      parts.push(read === 'agent' && AGENT_KINDS.has(kind) ? words : `${label}: ${words}`)
+    }
+  }
+  const from = shown(payload.from)
+  const to = shown(payload.to)
+  used.add('from').add('to')
+  if (from && to) parts.push(`Dari ${taskStatusLabel(from)} ke ${taskStatusLabel(to)}`)
+  else if (to) parts.push(`Ke ${taskStatusLabel(to)}`)
+  for (const [key, raw] of Object.entries(payload)) {
+    const value = shown(raw)
+    if (used.has(key) || ID_KEY.test(key) || !value) continue
+    parts.push(`${key}: ${value}`)
+  }
+  return parts.length ? parts.join(' · ') : undefined
+}
+
+/* ---------- Hasil Kerja: the agent's work, not the approval ---------- */
+
+/** On approval the bridge completes the card with `--result "Disetujui oleh …"` (kanban-write.ts): a note, not the work. */
+const APPROVAL_NOTE = /^Disetujui oleh\b/i
+/** Naya Core's notes on how it split a card (mission-control.ts PLANNING_NOTE): not a deliverable. */
+const PLANNING_NOTE = /^(Dipecah oleh Naya Core|Dikerjakan langsung oleh)/
+/** People comment as "Name (Role)" (kanban-write.ts); agents by their code (mission-control.ts PERSON). */
+const PERSON = /\([^)]*\)\s*$/
+/** The detail cuts each comment at this many characters (mission-control.ts parseTaskDetail). */
+export const COMMENT_PREVIEW_MAX = 4000
+
+/** The agent's latest deliverable among the card's comments, by the bridge's own rule (parseDeliverable). */
+export function agentDeliverable(comments: TaskDetail['comments']): TaskDetail['comments'][number] | undefined {
+  return [...comments].reverse().find((comment) => comment.author && !PERSON.test(comment.author) && comment.body.trim() && !PLANNING_NOTE.test(comment.body) && !comment.body.startsWith('BLOCKED:'))
+}
+
+/**
+ * What "Hasil Kerja" shows. `result` is Hermes's latest summary while the card is worked on and the reviewer's
+ * approval sentence once it is done; the work itself is the agent's latest comment (what the download serves).
+ * That comment wins when `result` is empty or only the approval, or when it says more than `result` does.
+ */
+export function resolveResult(detail: Pick<TaskDetail, 'result' | 'comments'> | null | undefined): { text: string; fromComment: boolean; truncated: boolean } | undefined {
+  if (!detail) return undefined
+  const raw = detail.result?.trim() ?? ''
+  const result = APPROVAL_NOTE.test(raw) ? '' : raw
+  const deliverable = agentDeliverable(detail.comments ?? [])
+  const body = deliverable?.body.trim() ?? ''
+  if (deliverable && body && body.length > result.length) return { text: body, fromComment: true, truncated: deliverable.body.length >= COMMENT_PREVIEW_MAX }
+  return result ? { text: result, fromComment: false, truncated: false } : undefined
+}
 
 /* ---------- Who may do what (UI guards; the API checks again) ---------- */
 

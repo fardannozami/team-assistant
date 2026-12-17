@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { AUTO } from '../../../checklist-pic.ts'
 import type { Member } from '../../../types.ts'
 import {
-  blockedNote, breadcrumbOf, canContinue, canRejectCard, canRetryCard, checklistProgress, decisionMessage, eventLabel, instructionIsLong, mayAssign, mayDecide,
-  NO_ONE, picFromSelect, picName, picSelectOptions, picSelectValue, relatedLabel, reviewFirst, runLabel,
+  agentDeliverable, blockedNote, breadcrumbOf, canContinue, canRejectCard, canRetryCard, checklistProgress, COMMENT_PREVIEW_MAX, decisionMessage, eventDetailText, eventLabel,
+  instructionIsLong, mayAssign, mayDecide, NO_ONE, payloadObject, picFromSelect, picName, picSelectOptions, picSelectValue, relatedLabel, resolveResult, reviewFirst, runLabel,
 } from './detail-model.ts'
 
 const member = (id: string, name: string, pool: Member['pool'], presence: Member['presence'] = 'standby', load = 0): Member => ({ id, name, team: null, lead: null, pool, presence, userId: null, load })
@@ -129,5 +129,74 @@ describe('PIC select', () => {
     expect(picName({ pic: null, group: 'design', pool: 'design' }, people)).toBe('Semua Designer')
     expect(picName({ pic: null, group: null, pool: 'design' }, people)).toContain('otomatis')
     expect(picName({ pic: null, group: null, pool: null as never }, people)).toBeUndefined()
+  })
+})
+
+/** The office names, as useAgentName gives them. */
+const agentName = (id: string | undefined) => ({ default: 'Asisten Umum', 'naya-2a': 'Penulis Proposal' } as Record<string, string>)[id ?? ''] ?? id ?? 'agent'
+
+describe('Riwayat: event details (Temuan #3)', () => {
+  it('reads the JSON payload the bridge sends instead of showing it raw', () => {
+    // The bridge's own test expects this detail (apps/hermes-bridge task-detail.test.ts).
+    expect(eventDetailText('claimed', '{"profile":"default"}', agentName)).toBe('Asisten Umum')
+    expect(eventDetailText('handoff', '{"profile":"naya-2a","status":"review","summary":"Draf siap"}', agentName)).toBe('Agent: Penulis Proposal · Status: Menunggu review · Ringkasan: Draf siap')
+    expect(eventDetailText('blocked', '{"reason":"Butuh akses API","run_id":7}', agentName)).toBe('Alasan: Butuh akses API')
+    expect(eventDetailText('retried', '{"note":"Coba lagi","error":"Timeout","outcome":"timed_out"}', agentName)).toBe('Hasil: Kehabisan waktu · Catatan: Coba lagi · Kesalahan: Timeout')
+    expect(eventDetailText('moved', '{"from":"todo","to":"running"}', agentName)).toBe('Dari Antri ke Dikerjakan')
+    expect(eventDetailText('created', '{"created_by":"Raka Pratama (Owner)","priority":2}', agentName)).toBe('Oleh: Raka Pratama (Owner) · priority: 2')
+  })
+
+  it('reads a payload the bridge cut at 400 characters, ending the cut text with "…"', () => {
+    const cut = JSON.stringify({ profile: 'default', reason: `Butuh dokumentasi ${'x'.repeat(500)}` }).slice(0, 400)
+    expect(() => JSON.parse(cut)).toThrow()
+    expect(payloadObject(cut)).toMatchObject({ profile: 'default' })
+    const text = eventDetailText('blocked', cut, agentName)!
+    expect(text).toMatch(/^Agent: Asisten Umum · Alasan: Butuh dokumentasi x+…$/)
+    expect(text).not.toContain('{')
+  })
+
+  it('keeps plain text as it came (the claim still by the agent\'s name), and shows nothing for an empty payload', () => {
+    expect(eventDetailText('created', 'Raka Pratama', agentName)).toBe('Raka Pratama')
+    expect(eventDetailText('claimed', 'naya-2a', agentName)).toBe('Penulis Proposal')
+    expect(eventDetailText('blocked', 'Menunggu {jawaban} PIC', agentName)).toBe('Menunggu {jawaban} PIC')
+    expect(eventDetailText('created', '{}', agentName)).toBeUndefined()
+    expect(eventDetailText('created', '{"task_id":"t_1","nested":{"a":1}}', agentName)).toBeUndefined()
+    expect(eventDetailText('created', '  ', agentName)).toBeUndefined()
+    expect(eventDetailText('created', undefined, agentName)).toBeUndefined()
+    expect(eventDetailText('created', '["a","b"]', agentName)).toBe('["a","b"]')
+  })
+})
+
+describe('Hasil Kerja: the agent\'s work, not the approval (Temuan #2)', () => {
+  const DOC = '## Proposal\n\nIsi **lengkap** proposal dengan tabel biaya.'
+  const comments = [
+    { author: 'naya-core', body: 'Dipecah oleh Naya Core menjadi 2 subtugas.' },
+    { author: 'naya-2a', body: DOC },
+    { author: 'Raka Pratama (Owner)', body: 'Sudah saya cek, oke.' },
+    { author: 'naya', body: 'BLOCKED: [Ditolak oleh Raka] kurang data' },
+  ]
+
+  it('finds the deliverable by the bridge\'s rule: an agent comment, not a person, a planning note or a BLOCKED note', () => {
+    expect(agentDeliverable(comments)?.body).toBe(DOC)
+    expect(agentDeliverable([{ author: 'Raka Pratama (Owner)', body: 'Catatan' }, { author: '', body: 'tanpa penulis' }, { author: 'naya-2a', body: '   ' }])).toBeUndefined()
+  })
+
+  it('shows the agent\'s work when the result is only the approval sentence (after approval)', () => {
+    expect(resolveResult({ result: 'Disetujui oleh Raka Pratama (Owner): Semua 3 item checklist Selesai.', comments })).toEqual({ text: DOC, fromComment: true, truncated: false })
+    expect(resolveResult({ result: 'disetujui oleh Raka', comments: [] })).toBeUndefined()
+  })
+
+  it('shows the agent\'s work when the result is empty or says less, and the result when it says more', () => {
+    expect(resolveResult({ result: undefined, comments })?.text).toBe(DOC)
+    expect(resolveResult({ result: 'Hasil diserahkan untuk review.', comments })?.text).toBe(DOC)
+    const full = `${DOC}\n\nLampiran: rincian biaya per modul dan jadwal kerja.`
+    expect(resolveResult({ result: full, comments })).toEqual({ text: full, fromComment: false, truncated: false })
+    expect(resolveResult({ result: 'Ringkasan.', comments: [] })).toEqual({ text: 'Ringkasan.', fromComment: false, truncated: false })
+    expect(resolveResult(null)).toBeUndefined()
+  })
+
+  it('marks a deliverable the detail cut at 4,000 characters (the download has it whole)', () => {
+    const long = { author: 'naya-2a', body: 'a'.repeat(COMMENT_PREVIEW_MAX) }
+    expect(resolveResult({ result: 'Disetujui oleh Raka Pratama (Owner)', comments: [long] })).toMatchObject({ fromComment: true, truncated: true })
   })
 })

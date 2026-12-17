@@ -10,11 +10,12 @@ import { fileSize, isText, type Attachment } from '../../taskboard/task-labels.t
 // The agent's work: its result as a document, the result as a file, and the files it attached (G-18).
 // Same requests and rules as the legacy TaskExports / TaskAttachments, in the drawer's own markup.
 
-/** The result of the card as a document (react-markdown; photos named in it show as thumbnails). */
-export function ResultMarkdownViewer({ text }: { text: string }) {
+/** The result of the card as a document (react-markdown; photos named in it show as thumbnails). `note` goes under it. */
+export function ResultMarkdownViewer({ text, note }: { text: string; note?: string }) {
   return <section className="ny-section" aria-labelledby="ny-result-title">
     <h3 id="ny-result-title" className="ny-section-title">Hasil Kerja</h3>
     <Markdown className="ny-prose" text={text}/>
+    {note && <p className="ny-hint">{note}</p>}
   </section>
 }
 

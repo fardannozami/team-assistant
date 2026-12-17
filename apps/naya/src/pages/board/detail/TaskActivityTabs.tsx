@@ -9,7 +9,7 @@ import { Markdown } from '../../../markdown.tsx'
 import type { TaskDetail, TeamComment } from '../../../types.ts'
 import { commentText } from '../../taskboard/task-labels.ts'
 import { AttachImages } from './AttachImages.tsx'
-import { COMMENT_DONE, COMMENTS_BANNER, eventLabel, runLabel } from './detail-model.ts'
+import { COMMENT_DONE, COMMENTS_BANNER, eventDetailText, eventLabel, runLabel } from './detail-model.ts'
 import { useDraft } from './draft-context.ts'
 import type { Mutate, Notice } from './detail-types.ts'
 
@@ -47,11 +47,14 @@ export function TaskActivityTabs({ detail, teamComments, agentName, canComment, 
         {events.length === 0 && runs.length === 0 && <p className="ny-hint">Belum ada riwayat.</p>}
         {events.length > 0 && <>
           <h4 className="ny-subtitle">Kejadian</h4>
-          <ol className="ny-history">{events.map((event, index) => <li key={index}>
-            <span className="ny-history-kind">{eventLabel(event.kind)}</span>
-            {event.detail && <span className="ny-history-detail">{event.kind === 'claimed' ? agentName(event.detail) : event.detail}</span>}
-            <small title={formatDateTime(event.createdAt)}>{event.createdAt ? formatRelative(event.createdAt) : ''}</small>
-          </li>)}</ol>
+          <ol className="ny-history">{events.map((event, index) => {
+            const detailText = eventDetailText(event.kind, event.detail, agentName)
+            return <li key={index}>
+              <span className="ny-history-kind">{eventLabel(event.kind)}</span>
+              {detailText && <span className="ny-history-detail">{detailText}</span>}
+              <small title={formatDateTime(event.createdAt)}>{event.createdAt ? formatRelative(event.createdAt) : ''}</small>
+            </li>
+          })}</ol>
         </>}
         {runs.length > 0 && <>
           <h4 className="ny-subtitle">Pengerjaan agent</h4>
