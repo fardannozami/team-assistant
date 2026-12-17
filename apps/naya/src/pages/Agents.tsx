@@ -14,7 +14,7 @@ import { FilterPopover } from './board/FilterPopover.tsx'
 import { PixelCharacter } from './Office.tsx'
 import {
   agentCards, agentChips, agentTitle, EMPTY_FILTERS, filterCards, filterCount, filterRoster, gatewayTone, KIND_LABEL, missingTools,
-  ROSTER_STATUS_LABEL, rosterPillars, toggle, type AgentCard, type AgentFilters, type AgentKind, type RosterStatus,
+  ROSTER_STATUS_LABEL, rosterPillars, stationActivity, toggle, type AgentCard, type AgentFilters, type AgentKind, type RosterStatus,
 } from './agents/agent-model.ts'
 
 // Agent (Fase 5A, NAYA_REDESIGN_RULES.md §5.2): every Hermes profile on the machine is an agent, plus the
@@ -37,6 +37,7 @@ function AgentSkeleton() {
 
 function AgentCardView({ card, title, station, officeDown }: { card: AgentCard; title: string; station?: OfficeStation; officeDown: boolean }) {
   const titleId = `ny-agent-${card.id}`
+  const activity = station && stationActivity(station)
   return <article className="ny-agent-card" aria-labelledby={titleId}>
     <span className="ny-agent-avatar" aria-hidden="true"><PixelCharacter agent={card.id}/></span>
     <div className="ny-agent-main">
@@ -48,7 +49,7 @@ function AgentCardView({ card, title, station, officeDown }: { card: AgentCard; 
       <div><dt>Model</dt><dd className="ny-agent-model">{card.model || 'Belum diatur'}</dd></div>
       <div><dt>Gerbang</dt><dd>{card.gateway ? <Badge tone={gatewayTone(card.gateway)}>{gatewayLabel(card.gateway)}</Badge> : <span className="ny-agent-dim">Tidak ada (alat CLI)</span>}</dd></div>
       <div><dt>Di kantor</dt><dd>{station
-        ? <>{officeStateLabel(station.state)}{station.activity ? <span className="ny-agent-dim"> · {station.activity}</span> : null}</>
+        ? <>{officeStateLabel(station.state)}{activity ? <span className="ny-agent-dim"> · {activity}</span> : null}</>
         : <span className="ny-agent-dim">{officeDown ? 'Belum terbaca' : 'Tidak terlihat di Kantor'}</span>}</dd></div>
     </dl>
   </article>
