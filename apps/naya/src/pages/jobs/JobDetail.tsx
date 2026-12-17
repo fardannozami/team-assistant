@@ -2,7 +2,7 @@ import { CircleDot, CircleHelp, ExternalLink, ImageOff, Info, LoaderCircle, Refr
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiPost } from '../../access.ts'
 import { apiFetch } from '../../api.ts'
-import { Accordion, Badge, Button, CARD_ICON, ConfirmDialog, CONTROL_ICON, CopyButton, Dialog, Input, Select, Skeleton } from '../../components/ny-ui/index.ts'
+import { Accordion, Badge, Button, CARD_ICON, ConfirmDialog, CONTROL_ICON, CopyButton, Dialog, Input, Select, Skeleton, Tooltip } from '../../components/ny-ui/index.ts'
 import { StatePanel } from '../../design/ny-ui.tsx'
 import { COMPACT, useMediaQuery } from '../../design/use-media-query.ts'
 import { formatDateTime } from '../../format.ts'
@@ -12,6 +12,7 @@ import { describeFailure } from '../../request-state.ts'
 import { useDraft } from '../board/detail/draft-context.ts'
 import { DraftGuard } from '../board/detail/draft-guard.tsx'
 import { send } from '../videos/video-model.ts'
+import { canReanalyze, REANALYZE_BLOCKED, sentDatePatch } from './job-input.ts'
 import { CUSTOM_FORMAT, DECISION_META, FIELD_GROUPS, fieldValue, FORMAT_LABEL, isKnownFormat, JOB_STATUS_META, PROPOSAL_STATUS_LABEL, proposalStatusLabel, scoreBand, SECTION_COPY } from './job-labels.ts'
 import { FORMATS, PROPOSAL_STATUSES, type Job, type JobSummary, type ProposalStatus, type Section } from './job-model.ts'
 import { jobTitle } from './job-page-model.ts'
@@ -66,10 +67,10 @@ function Screenshot({ id, section }: { id: string; section: Section }) {
   </figure>
 }
 
-/** The proposal the PM actually sent: text, status, format, date, tag, saved with PUT /api/jobs/:id (values as the API keeps them). */
-function Tracking({ job, onSaved }: { job: Job; onSaved: () => void }) {
+/** The tracking form as the API last returned it. */
+function trackingOf(job: Job) {
   const custom = Boolean(job.proposalFormat) && !isKnownFormat(job.proposalFormat)
-  const initial = {
+  return {
     status: job.proposalStatus,
     format: custom ? CUSTOM_FORMAT : (job.proposalFormat ?? NO_FORMAT),
     custom: custom ? job.proposalFormat! : '',
@@ -77,11 +78,26 @@ function Tracking({ job, onSaved }: { job: Job; onSaved: () => void }) {
     tag: job.tag ?? '',
     text: job.proposalText ?? '',
   }
+}
+
+/** The proposal the PM actually sent: text, status, format, date, tag, saved with PUT /api/jobs/:id (values as the API keeps them). */
+function Tracking({ job, onSaved }: { job: Job; onSaved: () => void }) {
+  const initial = trackingOf(job)
   const [saved, setSaved] = useState(initial)
   const [form, setForm] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const dirty = (Object.keys(form) as (keyof typeof form)[]).some((key) => form[key] !== saved[key])
+  // After a save the record is read again: what the API filled in (today's date for a status other than Draft
+  // without one) comes into the form, so the next save does not send the old, empty date back. Never over
+  // changes that are not saved yet.
+  const serverKey = JSON.stringify(initial)
+  const [syncedKey, setSyncedKey] = useState(serverKey)
+  if (serverKey !== syncedKey && !dirty && !busy) {
+    setSyncedKey(serverKey)
+    setSaved(initial)
+    setForm(initial)
+  }
   useDraft('tracking', dirty)
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => { setForm((current) => ({ ...current, [key]: value })); setMessage(undefined) }
 
@@ -92,7 +108,7 @@ function Tracking({ job, onSaved }: { job: Job; onSaved: () => void }) {
       proposalStatus: form.status,
       proposalFormat: form.format === CUSTOM_FORMAT ? (form.custom.trim() || CUSTOM_FORMAT) : (form.format === NO_FORMAT ? null : form.format),
       proposalText: form.text.trim() || null,
-      sentDate: form.sentDate || null,
+      ...sentDatePatch(form.sentDate, saved.sentDate),
       tag: form.tag.trim() || null,
     })
     setBusy(false)
@@ -215,6 +231,8 @@ export function JobDetail({ id, summary, onClose, onChanged, returnFocus }: {
   }
   // Re-analysis replaces a proposal draft, so it asks first (the old window.confirm, now a ConfirmDialog).
   const askRetry = () => { setError(undefined); if (job?.proposalStatus === 'Draft' && job.proposalText) setPending('retry'); else void retry() }
+  // An imported record with nothing to read again gets a 409 from the API: the button says why instead.
+  const reanalyzable = !job || canReanalyze(job)
   const askClose = () => { if (dirty) setPending('discard'); else onClose() }
 
   const title = job?.title || job?.fields.title || (summary ? jobTitle(summary) : 'Analisis lowongan')
@@ -232,7 +250,12 @@ export function JobDetail({ id, summary, onClose, onChanged, returnFocus }: {
     <Badge>{proposalStatusLabel(base.proposalStatus)}</Badge>
   </div>
   const actions = job && <>
-    {settled && <Button className="ny-job-head-action" aria-label="Analisis ulang" icon={<RotateCcw {...CONTROL_ICON}/>} disabled={busy} onClick={askRetry}><span className="ny-job-head-label">Analisis ulang</span></Button>}
+    {settled && (reanalyzable
+      ? <Button className="ny-job-head-action" aria-label="Analisis ulang" icon={<RotateCcw {...CONTROL_ICON}/>} disabled={busy} onClick={askRetry}><span className="ny-job-head-label">Analisis ulang</span></Button>
+      : <Tooltip content={REANALYZE_BLOCKED}>
+        <Button className="ny-job-head-action" aria-label="Analisis ulang" aria-disabled="true" aria-describedby="ny-job-retry-blocked" icon={<RotateCcw {...CONTROL_ICON}/>}><span className="ny-job-head-label">Analisis ulang</span></Button>
+      </Tooltip>)}
+    {settled && !reanalyzable && <span id="ny-job-retry-blocked" className="ny-sr-only">{REANALYZE_BLOCKED}</span>}
     {job.status !== 'running' && <Button variant="danger" className="ny-job-head-action" aria-label="Hapus analisis" icon={<Trash2 {...CONTROL_ICON}/>} disabled={busy} onClick={() => { setError(undefined); setPending('delete') }}><span className="ny-job-head-label">Hapus</span></Button>}
   </>
 

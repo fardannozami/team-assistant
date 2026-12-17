@@ -78,31 +78,34 @@ export const PLATFORM_LABEL: Record<typeof FORM_PLATFORMS[number], string> = { U
 
 export const BUDGET_TYPE_LABEL: Record<'Hourly' | 'Fixed price', string> = { Hourly: 'Per jam', 'Fixed price': 'Harga tetap' }
 
-/** Every field of JobFields, in Indonesian, by group (the form's manual section and the detail's job data). */
+/**
+ * Every field of JobFields, in Indonesian, by group (the form's manual section and the detail's job data). `max` is
+ * the API's limit per text field (nayaJobFieldsSchema: 300, 20,000, 1,000, else 100 or 50); job-input.test.ts checks it.
+ */
 export const FIELD_GROUPS: { id: 'job' | 'client' | 'competition'; title: string; fields: { key: keyof JobFields; label: string; placeholder?: string; max?: number }[] }[] = [
   { id: 'job', title: 'Lowongan', fields: [
     { key: 'title', label: 'Judul lowongan', max: 300 },
     { key: 'desc', label: 'Deskripsi lowongan', placeholder: 'Termasuk pertanyaan penyaringan bila ada', max: 20000 },
     { key: 'budgetType', label: 'Tipe anggaran' },
-    { key: 'budget', label: 'Anggaran / tarif', placeholder: 'mis. $25–40/jam atau $1,500' },
-    { key: 'duration', label: 'Durasi', placeholder: 'mis. 1 to 3 months' },
-    { key: 'level', label: 'Tingkat pengalaman / connects', placeholder: 'mis. Expert · 16 connects' },
+    { key: 'budget', label: 'Anggaran / tarif', placeholder: 'mis. $25–40/jam atau $1,500', max: 100 },
+    { key: 'duration', label: 'Durasi', placeholder: 'mis. 1 to 3 months', max: 100 },
+    { key: 'level', label: 'Tingkat pengalaman / connects', placeholder: 'mis. Expert · 16 connects', max: 100 },
   ] },
   { id: 'client', title: 'Klien', fields: [
     { key: 'payVerified', label: 'Pembayaran terverifikasi' },
-    { key: 'spent', label: 'Total belanja klien', placeholder: 'mis. $40K' },
-    { key: 'hireRate', label: 'Tingkat perekrutan', placeholder: 'mis. 72%' },
-    { key: 'rating', label: 'Rating klien', placeholder: 'mis. 4.9' },
-    { key: 'posted', label: 'Lowongan diposting', placeholder: 'mis. 18' },
-    { key: 'location', label: 'Lokasi' },
+    { key: 'spent', label: 'Total belanja klien', placeholder: 'mis. $40K', max: 100 },
+    { key: 'hireRate', label: 'Tingkat perekrutan', placeholder: 'mis. 72%', max: 50 },
+    { key: 'rating', label: 'Rating klien', placeholder: 'mis. 4.9', max: 50 },
+    { key: 'posted', label: 'Lowongan diposting', placeholder: 'mis. 18', max: 50 },
+    { key: 'location', label: 'Lokasi', max: 100 },
     { key: 'clientNote', label: 'Catatan klien lain', max: 1000 },
   ] },
   { id: 'competition', title: 'Kompetisi', fields: [
-    { key: 'proposals', label: 'Jumlah proposal', placeholder: 'mis. 10 to 15' },
-    { key: 'interviewing', label: 'Sedang wawancara' },
-    { key: 'invites', label: 'Undangan' },
-    { key: 'lastViewed', label: 'Terakhir dilihat' },
-    { key: 'postedAgo', label: 'Diposting', placeholder: 'mis. 2 hours ago' },
+    { key: 'proposals', label: 'Jumlah proposal', placeholder: 'mis. 10 to 15', max: 50 },
+    { key: 'interviewing', label: 'Sedang wawancara', max: 50 },
+    { key: 'invites', label: 'Undangan', max: 50 },
+    { key: 'lastViewed', label: 'Terakhir dilihat', max: 100 },
+    { key: 'postedAgo', label: 'Diposting', placeholder: 'mis. 2 hours ago', max: 100 },
   ] },
 ]
 

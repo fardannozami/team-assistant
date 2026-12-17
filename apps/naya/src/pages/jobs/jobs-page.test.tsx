@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { nayaJobImportSchema } from '@repo/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MeContext, type Me, type Permissions } from '../../access.ts'
 import { canOpen, navigation } from '../../routes.ts'
@@ -45,8 +46,16 @@ let blobs: Blob[] = []
 let root: Root | undefined
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
-type Routes = { list?: () => Response; detail?: (id: string) => Response; image?: (path: string) => Response; settings?: () => Response }
-async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03:00:00.000Z' }), detail, image, settings = () => json(SETTINGS) }: Routes = {}) {
+type Body = Record<string, unknown>
+type Routes = {
+  list?: () => Response; detail?: (id: string) => Response; image?: (path: string) => Response; settings?: () => Response
+  /** PUT /jobs/:id; the API answers `{ ok: true }`. */
+  put?: (id: string, body: Body) => Response
+  /** POST /jobs/import, once per batch; by default the API's count of what it saved. */
+  importRoute?: (body: { proposals: Body[] }, call: number) => Response
+}
+async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03:00:00.000Z' }), detail, image, settings = () => json(SETTINGS), put, importRoute }: Routes = {}) {
+  let imports = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(/^.*\/naya\//, '').replace(/\?.*$/, '')
     const method = init?.method ?? 'GET'
@@ -55,12 +64,15 @@ async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03
     if (method === 'GET' && path === 'jobs/settings') return settings()
     if (method === 'PUT' && path === 'jobs/settings') return json({ ...SETTINGS, ...JSON.parse(String(init?.body)), updatedAt: '2026-12-16T04:00:00.000Z' })
     if (method === 'GET' && path === 'jobs/export') return json({ proposals: [detailOf(JOBS[0]!)] })
-    if (method === 'POST' && path === 'jobs/import') return json({ saved: 1 })
+    if (method === 'POST' && path === 'jobs/import') {
+      const body = JSON.parse(String(init?.body)) as { proposals: Body[] }
+      return importRoute ? importRoute(body, ++imports) : json({ saved: body.proposals.length })
+    }
     if (method === 'POST' && path === 'jobs') return json({ id: 'j1' }, 201)
     if (method === 'GET' && /^jobs\/[^/]+\/images\//.test(path)) return image ? image(path) : new Response(new Blob(['<svg/>'], { type: 'image/svg+xml' }), { status: 200 })
     const one = /^jobs\/([^/]+)$/.exec(path)?.[1]
     if (method === 'GET' && one) return detail ? detail(one) : json(detailOf(JOBS.find((row) => row.id === one) ?? JOBS[0]!))
-    if (method === 'PUT' && one) return json(detailOf(JOBS[0]!))
+    if (method === 'PUT' && one) return put ? put(one, JSON.parse(String(init?.body)) as Body) : json({ ok: true })
     if (method === 'DELETE' || method === 'POST') return json({ ok: true })
     return json({ error: 'Tidak dikenal.' }, 404)
   }))
@@ -300,8 +312,9 @@ describe('Job Analyzer page (Fase 5C)', { timeout: 20_000 }, () => {
     expect(sheet()!.querySelector<HTMLTextAreaElement>('#ny-job-proposal-text')!.value).toBe('Hai, saya Raka. Portofolio terlampir.')
 
     await click(buttonIn(sheet()!, 'Simpan tracking'))
+    // The date was not touched, so it is not sent (the API keeps it); see the Temuan #4 case below.
     expect(calls.find((call) => call.method === 'PUT' && call.path === 'jobs/j1')?.body).toEqual({
-      proposalStatus: 'Interview', proposalFormat: 'Format B - Portfolio-Led', proposalText: 'Hai, saya Raka. Portofolio terlampir.', sentDate: '2026-12-08', tag: 'boosted',
+      proposalStatus: 'Interview', proposalFormat: 'Format B - Portfolio-Led', proposalText: 'Hai, saya Raka. Portofolio terlampir.', tag: 'boosted',
     })
     expect(sheet()!.querySelector('.ny-job-unsaved-badge')).toBeNull()
     expect(sheet()!.textContent).toContain('Tracking proposal tersimpan.')
@@ -435,3 +448,188 @@ describe('Job Analyzer page (Fase 5C)', { timeout: 20_000 }, () => {
     expect(card.textContent).toContain('Tersimpan. Berlaku untuk analisis berikutnya.')
   })
 })
+
+/** React's onBlur listens to focusout. */
+const blur = async (element: HTMLElement) => { await act(async () => { element.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) }); await settle() }
+async function importJson(content: unknown) {
+  const input = panel().querySelector<HTMLInputElement>('.ny-job-data-actions input[type="file"]')!
+  Object.defineProperty(input, 'files', { value: [new File([JSON.stringify(content)], 'impor.json', { type: 'application/json' })], configurable: true })
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+  await settle()
+}
+const importBodies = () => calls.filter((call) => call.method === 'POST' && call.path === 'jobs/import').map((call) => call.body as { proposals: Body[] })
+const IMPORTED = { criteria: [], redFlags: [], questions: [], imported: true }
+
+// What the parity audit found between the page and the real API (apps/api jobs.ts + nayaJob*Schema), which the
+// old mock let through.
+describe('Job Analyzer against the real API (audit)', { timeout: 30_000 }, () => {
+  it('imports this page\'s own export: nulls dropped, batches of 500, an id for every record, no copy of a record still here (Temuan #1)', async () => {
+    await mount()
+    await pickTab('Proposal & Analitik')
+    const exportedHere = { ...detailOf(JOBS[0]!), proposalFormat: null }
+    const fromElsewhere = detailOf(summary({ id: '8f1e4b1c-0000-4000-8000-0000000000aa', title: null, score: null, proposalFormat: null }), { proposalText: null })
+    const old = Array.from({ length: 1200 }, (_, at) => ({ id: `old-${at}`, title: `Proposal lama ${at}`, status: 'Draft', format: null, score: null }))
+    await importJson({ exportedAt: '2026-12-16T03:00:00.000Z', proposals: [exportedHere, fromElsewhere, { title: 'Tanpa id', status: 'Sent' }, 42, ...old] })
+
+    // The ids already here were read once (GET /export), because the file had records exported from this page.
+    expect(calls.filter((call) => call.method === 'GET' && call.path === 'jobs/export')).toHaveLength(1)
+    const bodies = importBodies()
+    expect(bodies.map((body) => body.proposals.length)).toEqual([500, 500, 202])
+    for (const body of bodies) {
+      expect(nayaJobImportSchema.safeParse(body).success).toBe(true)
+      expect(JSON.stringify(body)).not.toContain('null')
+    }
+    const sent = bodies.flatMap((body) => body.proposals)
+    expect(sent.map((item) => item.id)).not.toContain('j1')
+    expect(sent[0]).toMatchObject({ id: '8f1e4b1c-0000-4000-8000-0000000000aa', status: 'Draft', fields: { budget: '$30–45/hr' } })
+    for (const key of ['title', 'score', 'format', 'proposalText']) expect(sent[0], key).not.toHaveProperty(key)
+    expect(sent[1]!.id).toMatch(/^import-[0-9a-f]{16}$/)
+    expect(sent.every((item) => typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100)).toBe(true)
+    expect(text()).toContain('1202 proposal diimpor atau diperbarui. 1 dilewati karena sudah ada di Naya. 1 data dilewati karena bukan proposal yang valid. 1 proposal tanpa id diberi id otomatis.')
+  })
+
+  it('stops at a refused batch and says how many were already saved', async () => {
+    await mount({ importRoute: (body, call) => (call === 2 ? json({ error: 'proposals.3.title: Expected string, received number' }, 400) : json({ saved: body.proposals.length })) })
+    await pickTab('Proposal & Analitik')
+    const listReads = calls.filter((call) => call.method === 'GET' && call.path === 'jobs').length
+    await importJson(Array.from({ length: 1100 }, (_, at) => ({ id: `old-${at}`, title: `Proposal ${at}` })))
+    expect(importBodies()).toHaveLength(2)
+    const alert = panel().querySelector('[role="alert"]')?.textContent ?? text()
+    expect(alert).toContain('Impor berhenti di batch 2 dari 3: proposals.3.title: Expected string, received number 500 proposal sudah tersimpan.')
+    // What was saved shows up: the list is read again.
+    expect(calls.filter((call) => call.method === 'GET' && call.path === 'jobs').length).toBeGreaterThan(listReads)
+  })
+
+  it('takes the date the API filled in after a save, and sends null only when the person empties it (Temuan #4)', async () => {
+    let server = detailOf(JOBS[1]!, { proposalStatus: 'Sent', sentDate: null, tag: null })
+    await mount({
+      detail: () => json(server),
+      // As jobs.ts PUT: a status other than Draft without a date gets today, unless the row already has one.
+      put: (_id, body) => {
+        const before = server.sentDate
+        const next = { ...server, ...(body.proposalStatus ? { proposalStatus: body.proposalStatus as Job['proposalStatus'] } : {}), ...('tag' in body ? { tag: body.tag as string | null } : {}) }
+        if (body.sentDate !== undefined) next.sentDate = body.sentDate as string | null
+        if (body.proposalStatus && body.proposalStatus !== 'Draft' && !body.sentDate && !before) next.sentDate = '2026-12-17'
+        server = next
+        return json({ ok: true })
+      },
+    })
+    await openCard('Landing Page AI Startup')
+    const date = () => sheet()!.querySelector<HTMLInputElement>('#ny-job-sent-date')!
+    const puts = () => calls.filter((call) => call.method === 'PUT' && call.path === 'jobs/j2').map((call) => call.body)
+    expect(date().value).toBe('')
+
+    await type(sheet()!.querySelector<HTMLInputElement>('#ny-job-tag')!, 'boosted')
+    await click(buttonIn(sheet()!, 'Simpan tracking'))
+    expect(puts()[0]).not.toHaveProperty('sentDate')
+    expect(date().value).toBe('2026-12-17')
+    expect(sheet()!.querySelector('.ny-job-unsaved-badge')).toBeNull()
+
+    // The second save in the same panel used to send the old empty date back as null and wipe it.
+    await type(sheet()!.querySelector<HTMLInputElement>('#ny-job-tag')!, 'invite')
+    await click(buttonIn(sheet()!, 'Simpan tracking'))
+    expect(puts()[1]).not.toHaveProperty('sentDate')
+    expect(server.sentDate).toBe('2026-12-17')
+    expect(date().value).toBe('2026-12-17')
+
+    await type(date(), '')
+    await click(buttonIn(sheet()!, 'Simpan tracking'))
+    expect(puts()[2]).toMatchObject({ sentDate: null })
+    expect(server.sentDate).toBeNull()
+  })
+
+  it('adds https:// to a link without one, and says inline what is wrong with a bad link (Temuan #6)', async () => {
+    const host = await mount()
+    const form = host.querySelector<HTMLElement>('.ny-job-form')!
+    const url = form.querySelector<HTMLInputElement>('#ny-job-url')!
+    await type(url, 'www.upwork.com/jobs/~01xyz')
+    await blur(url)
+    expect(url.value).toBe('https://www.upwork.com/jobs/~01xyz')
+    expect(form.querySelector('#ny-job-url-error')).toBeNull()
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    expect(calls.find((call) => call.method === 'POST' && call.path === 'jobs')?.body).toMatchObject({ jobUrl: 'https://www.upwork.com/jobs/~01xyz' })
+    await escape(sheet()!)
+
+    // Sent without leaving the box: still fixed before it goes out.
+    await type(url, 'contra.com/p/42')
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    expect(calls.filter((call) => call.method === 'POST' && call.path === 'jobs').at(-1)?.body).toMatchObject({ jobUrl: 'https://contra.com/p/42' })
+    await escape(sheet()!)
+
+    await type(url, 'https://upwork')
+    await blur(url)
+    const error = form.querySelector('#ny-job-url-error')!
+    expect(error.getAttribute('role')).toBe('alert')
+    expect(error.textContent).toBe('Tautan tidak valid. Contoh: https://www.upwork.com/jobs/~01…')
+    expect(url.getAttribute('aria-invalid')).toBe('true')
+    expect(url.getAttribute('aria-describedby')).toContain('ny-job-url-error')
+    const posts = calls.filter((call) => call.method === 'POST' && call.path === 'jobs').length
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    expect(calls.filter((call) => call.method === 'POST' && call.path === 'jobs')).toHaveLength(posts)
+    expect(document.activeElement).toBe(url)
+    expect(form.querySelector('.ny-form-error')?.textContent).toBe('Periksa tautan lowongan sebelum mengirim.')
+    await type(url, 'https://www.upwork.com/jobs/~01ok')
+    expect(form.querySelector('#ny-job-url-error')).toBeNull()
+    expect(url.hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('cuts what "Ekstrak teks halaman" reads to the API\'s limits, says so, and keeps 50 as the count fields\' limit (Temuan #5)', async () => {
+    const title = `Senior Product Designer ${'untuk dashboard fintech '.repeat(15)}`.trim()
+    const pageText = ['Upwork', title, 'Posted 2 hours ago', 'Summary', 'Deskripsi'.padEnd(25_000, 'x'), 'Hourly', '$40.00-$60.00', 'About the client', 'Payment method verified', '72% hire rate'].join('\n')
+    expect(title.length).toBeGreaterThan(300)
+    window.localStorage.setItem('naya-job-draft-v1', JSON.stringify({ pageText }))
+    const host = await mount()
+    const form = host.querySelector<HTMLElement>('.ny-job-form')!
+    await click(buttonIn(form, 'Ekstrak teks halaman'))
+    expect(form.querySelector('.ny-form-success')?.textContent).toContain('Dipotong ke batas maksimal: Judul lowongan (300 karakter), Deskripsi lowongan (20.000 karakter).')
+    expect(form.querySelector<HTMLInputElement>('#ny-job-field-title')!.value).toHaveLength(300)
+    expect(form.querySelector<HTMLTextAreaElement>('#ny-job-field-desc')!.value).toHaveLength(20_000)
+    expect(form.querySelector<HTMLInputElement>('#ny-job-field-hireRate')!.value).toBe('72%')
+    for (const key of ['hireRate', 'rating', 'posted', 'proposals', 'interviewing', 'invites']) expect(form.querySelector(`#ny-job-field-${key}`)?.getAttribute('maxlength'), key).toBe('50')
+
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    const fields = (calls.find((call) => call.method === 'POST' && call.path === 'jobs')?.body as { fields: Record<string, string> }).fields
+    expect(fields.title).toHaveLength(300)
+    expect(fields.desc).toHaveLength(20_000)
+  })
+
+  it('cuts an old draft\'s field over the limit before sending, and says so', async () => {
+    window.localStorage.setItem('naya-job-draft-v1', JSON.stringify({ fields: { title: 'Desain dashboard', hireRate: 'x'.repeat(80) } }))
+    const host = await mount()
+    const form = host.querySelector<HTMLElement>('.ny-job-form')!
+    await click(buttonIn(form, 'Analisis dengan Claude'))
+    expect((calls.find((call) => call.method === 'POST' && call.path === 'jobs')?.body as { fields: Record<string, string> }).fields.hireRate).toHaveLength(50)
+    expect(form.querySelector('.ny-form-success')?.textContent).toContain('Dipotong ke batas maksimal: Tingkat perekrutan (50 karakter).')
+  })
+
+  it('turns "Analisis ulang" off, with the reason, for an imported record the API cannot analyze again (edge case 409)', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    await mount({ detail: (id) => json(detailOf(JOBS.find((row) => row.id === id)!, { externalId: 'old-1', result: IMPORTED, pageText: null, jobUrl: null, fields: {}, imageSections: [], proposalText: 'Draf lama.' })) })
+    await openCard('Landing Page AI Startup')
+    const retry = buttonIn(sheet()!, 'Analisis ulang')!
+    expect(retry.getAttribute('aria-disabled')).toBe('true')
+    // Still focusable (a disabled button would get no hover or focus, so no tooltip).
+    expect(retry.disabled).toBe(false)
+    const reason = document.getElementById(retry.getAttribute('aria-describedby')!.split(' ')[0]!)!
+    expect(reason.textContent).toBe('Data impor ini tidak punya isi lowongan (tautan, teks halaman, atau isian) untuk dianalisis ulang.')
+    await click(retry)
+    expect(calls.some((call) => call.path === 'jobs/j2/retry')).toBe(false)
+    expect(confirmBox()).toBeUndefined()
+    await act(async () => { retry.focus() })
+    await settle()
+    expect(document.querySelector('.ny-tooltip')?.textContent).toContain('Data impor ini tidak punya isi lowongan')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('keeps "Analisis ulang" for an imported record that has something to read', async () => {
+    await mount({ detail: (id) => json(detailOf(JOBS.find((row) => row.id === id)!, { externalId: 'old-1', result: IMPORTED, pageText: null, jobUrl: null, fields: { title: 'Desain landing page' } })) })
+    await openCard('Landing Page AI Startup')
+    const retry = buttonIn(sheet()!, 'Analisis ulang')!
+    expect(retry.hasAttribute('aria-disabled')).toBe(false)
+    await click(retry)
+    // The record holds a draft proposal, so it asks first (as before).
+    await click(buttonIn(confirmBox()!, 'Analisis ulang'))
+    expect(calls.some((call) => call.method === 'POST' && call.path === 'jobs/j2/retry')).toBe(true)
+  })
+})
+

@@ -6,7 +6,8 @@ import { Button, CONTROL_ICON, Select } from '../../components/ny-ui/index.ts'
 import { StatePanel } from '../../design/ny-ui.tsx'
 import { describeFailure } from '../../request-state.ts'
 import { DECISION_META, formatLabel, MONTHS, PERIOD_OPTIONS, PROPOSAL_STATUS_LABEL } from './job-labels.ts'
-import { analytics, download, PROPOSAL_STATUSES, toCsv, type Job, type JobSummary, type Period } from './job-model.ts'
+import { batches, importSummary, needsExistingIds, prepareImport } from './job-input.ts'
+import { analytics, download, toCsv, type Job, type JobSummary, type Period } from './job-model.ts'
 import { periodLabel, type JobPeriod } from './job-page-model.ts'
 import { JobCard } from './JobCard.tsx'
 
@@ -55,22 +56,45 @@ export function DataActions({ onMessage, onImported }: { onMessage: (message: Da
     }
   }
 
+  /** The ids already in this workspace (GET /api/jobs/export), so records exported from here are not added twice. */
+  const existingIds = async (): Promise<Set<string>> => {
+    const response = await apiFetch('/api/jobs/export')
+    const data = await response.json().catch(() => undefined) as { proposals?: { id?: unknown }[]; error?: string } | undefined
+    if (!response.ok || !Array.isArray(data?.proposals)) throw new Error(`data yang sudah ada belum bisa dicek. ${describeFailure(response.status, data?.error)}`)
+    return new Set(data.proposals.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])))
+  }
+
   const importFile = async (file: File) => {
     setBusy(true)
     onMessage(undefined)
+    let saved = 0
     try {
       const parsed = JSON.parse(await file.text()) as unknown
       const proposals = Array.isArray(parsed) ? parsed : (parsed as { proposals?: unknown })?.proposals
       if (!Array.isArray(proposals)) throw new Error('Bentuk JSON harus berupa array proposal atau objek dengan properti proposals.')
-      // The standalone page's records and this page's export both work; ids keep a second import from adding duplicates.
-      const normalized = proposals.map((item: Record<string, unknown>) => ({ ...item, id: String(item.externalId ?? item.id ?? ''), format: item.format ?? item.proposalFormat, status: item.status && (PROPOSAL_STATUSES as readonly unknown[]).includes(item.status) ? item.status : item.proposalStatus, score: typeof item.score === 'number' ? { total: item.score } : item.score }))
-      const result = await apiPost<{ saved: number }>('/api/jobs/import', { proposals: normalized })
-      onMessage(result.ok ? { ok: true, text: `${result.data.saved} proposal diimpor atau diperbarui.` } : { ok: false, text: result.message })
-      if (result.ok) onImported()
+      // The standalone page's records and this page's export both work: nulls out, texts cut to the API's limits,
+      // a stable id for a record without one (a second import updates it instead of adding it again).
+      const prepared = prepareImport(proposals, needsExistingIds(proposals) ? await existingIds() : undefined)
+      if (prepared.proposals.length === 0) {
+        if (prepared.existing) return onMessage({ ok: true, text: `Tidak ada yang diimpor: ${prepared.existing} proposal di file ini sudah ada di Naya.${prepared.invalid ? ` ${prepared.invalid} data lain bukan proposal yang valid.` : ''}` })
+        throw new Error(prepared.invalid ? `${prepared.invalid} data di file bukan proposal yang valid.` : 'File tidak berisi proposal.')
+      }
+      // At most 1000 per request (the API's limit): one batch after another, the counts added up.
+      const runs = batches(prepared.proposals)
+      for (const [index, run] of runs.entries()) {
+        const result = await apiPost<{ saved: number }>('/api/jobs/import', { proposals: run })
+        if (!result.ok) {
+          const where = runs.length > 1 ? ` di batch ${index + 1} dari ${runs.length}` : ''
+          return onMessage({ ok: false, text: `Impor berhenti${where}: ${result.message}${saved ? ` ${saved} proposal sudah tersimpan.` : ''}` })
+        }
+        saved += Number(result.data.saved) || 0
+      }
+      onMessage({ ok: true, text: importSummary(saved, prepared) })
     } catch (error) {
       onMessage({ ok: false, text: `Impor gagal: ${(error as Error).message}` })
     } finally {
       setBusy(false)
+      if (saved) onImported()
     }
   }
 

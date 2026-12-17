@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type 
 import { apiPost } from '../../access.ts'
 import { Accordion, Badge, Button, CARD_ICON, ConfirmDialog, CONTROL_ICON, Input, Select } from '../../components/ny-ui/index.ts'
 import { BUDGET_TYPE_LABEL, FIELD_GROUPS, FORM_PLATFORMS, GOAL_COPY, PLATFORM_LABEL, SECTION_COPY } from './job-labels.ts'
+import { clampFields, cutNotice, jobUrlError, normalizeJobUrl } from './job-input.ts'
 import { GOALS, SECTIONS, type JobFields, type Section } from './job-model.ts'
 import { extractPageText } from './page-text.ts'
 
@@ -93,6 +94,9 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [manualOpen, setManualOpen] = useState(() => Boolean(draft.fields.title || draft.fields.desc))
   const [confirmReset, setConfirmReset] = useState(false)
+  /** The link is checked once the person leaves the box or sends the form; from then on, as they type. */
+  const [urlChecked, setUrlChecked] = useState(false)
+  const urlInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => { saveDraft(draft) }, [draft])
 
@@ -122,37 +126,57 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
     void addImage(activeSection, file)
   }
 
-  // Fills the form from the pasted page; what it reads replaces what is there, the rest is kept.
+  // Fills the form from the pasted page; what it reads replaces what is there, the rest is kept. Each field is
+  // cut to what the API takes (a long description, a title over 300 characters), and the note says which.
   const extract = () => {
     const page = extractPageText(draft.pageText)
     const count = Object.keys(page.fields).length
     if (!count) return setMessage({ ok: false, text: 'Tidak ada isian yang dikenali dari teks halaman. Pastikan seluruh halaman tersalin (Ctrl+A).' })
+    const { fields, cut } = clampFields(page.fields)
     setDraft((current) => ({
       ...current,
       ...(page.platform ? { platform: page.platform } : {}),
       jobUrl: current.jobUrl.trim() || page.jobUrl || current.jobUrl,
-      fields: { ...current.fields, ...page.fields },
+      fields: { ...current.fields, ...fields },
     }))
     setManualOpen(true)
-    setMessage({ ok: true, text: `${count} isian terisi dari teks halaman. Tinjau di "Isian manual" sebelum mengirim.` })
+    setMessage({ ok: true, text: [`${count} isian terisi dari teks halaman. Tinjau di "Isian manual" sebelum mengirim.`, cutNotice(cut)].filter(Boolean).join(' ') })
+  }
+
+  /** "www.upwork.com/…" gets its https:// in the box itself, so what is sent is what the person sees. */
+  const tidyUrl = () => {
+    const next = normalizeJobUrl(draft.jobUrl)
+    if (next !== draft.jobUrl) set('jobUrl', next)
+    setUrlChecked(true)
+    return next
   }
 
   const hasInput = Boolean(draft.jobUrl.trim() || draft.pageText.trim() || draft.fields.title?.trim() || draft.fields.desc?.trim() || Object.keys(images).length)
   const hasAnything = hasInput || Boolean(draft.extra.trim() || draft.platformOther.trim() || filledFields(draft.fields))
   const filled = filledFields(draft.fields)
   const url = draft.jobUrl.trim()
+  const urlError = urlChecked ? jobUrlError(normalizeJobUrl(draft.jobUrl)) : undefined
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!hasInput) return setMessage({ ok: false, text: 'Isi minimal satu: tautan lowongan, teks halaman, screenshot, atau judul/deskripsi lowongan.' })
+    const jobUrl = tidyUrl()
+    const invalidUrl = jobUrlError(jobUrl)
+    if (invalidUrl) {
+      setMessage({ ok: false, text: 'Periksa tautan lowongan sebelum mengirim.' })
+      urlInput.current?.focus()
+      return
+    }
+    // A draft from before these limits may hold a longer field; it goes out cut, and the note says so.
+    const { fields, cut } = clampFields(draft.fields)
     setBusy(true)
     setMessage(undefined)
     const platform = draft.platform === 'Lainnya' ? (draft.platformOther.trim() || 'Platform lain') : draft.platform
     const result = await apiPost<{ id: string }>('/api/jobs', {
       platform,
-      jobUrl: draft.jobUrl.trim(),
+      jobUrl,
       ...(draft.pageText.trim() ? { pageText: draft.pageText } : {}),
-      fields: draft.fields,
+      fields,
       ...(draft.extra.trim() ? { extra: draft.extra } : {}),
       goal: draft.goal,
       images: (Object.entries(images) as [Section, string][]).map(([section, dataUrl]) => ({ section, dataUrl })),
@@ -161,13 +185,15 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
     if (!result.ok) return setMessage({ ok: false, text: result.message })
     setDraft({ ...EMPTY, platform: draft.platform, platformOther: draft.platformOther, goal: draft.goal })
     setImages({})
-    setMessage({ ok: true, text: 'Masuk antrean. Claude Code menganalisisnya dalam 1–3 menit; hasilnya muncul di daftar analisis terbaru.' })
+    setUrlChecked(false)
+    setMessage({ ok: true, text: ['Masuk antrean. Claude Code menganalisisnya dalam 1–3 menit; hasilnya muncul di daftar analisis terbaru.', cutNotice(cut)].filter(Boolean).join(' ') })
     onQueued(result.data.id)
   }
 
   const reset = () => {
     setDraft(EMPTY)
     setImages({})
+    setUrlChecked(false)
     setConfirmReset(false)
     setMessage({ ok: true, text: 'Form dikosongkan.' })
   }
@@ -209,10 +235,12 @@ export function JobForm({ onQueued }: { onQueued: (id: string) => void }) {
       <div className="ny-field">
         <label className="ny-label" htmlFor="ny-job-url">Tautan lowongan</label>
         <div className="ny-job-url-row">
-          <Input id="ny-job-url" type="url" inputMode="url" placeholder="https://www.upwork.com/jobs/~01…" maxLength={2000} value={draft.jobUrl} onChange={(event) => set('jobUrl', event.target.value)} aria-describedby="ny-job-url-hint"/>
+          <Input ref={urlInput} id="ny-job-url" type="url" inputMode="url" placeholder="https://www.upwork.com/jobs/~01…" maxLength={2000} value={draft.jobUrl} onChange={(event) => set('jobUrl', event.target.value)}
+            onBlur={() => { if (draft.jobUrl.trim()) tidyUrl() }} aria-invalid={urlError ? true : undefined} aria-describedby={urlError ? 'ny-job-url-error ny-job-url-hint' : 'ny-job-url-hint'}/>
           {/^https?:\/\//i.test(url) && <a className="ny-btn" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink {...CONTROL_ICON}/>Buka tautan<span className="ny-sr-only"> (tab baru)</span></a>}
         </div>
-        <p className="ny-hint" id="ny-job-url-hint">Halaman dibaca di server. Bila halaman butuh login atau CAPTCHA, tempel teksnya atau pakai screenshot. Tautan pendek yang tidak terbaca: buka dulu, lalu pakai URL akhir dari bilah alamat.</p>
+        {urlError && <p className="ny-field-error" id="ny-job-url-error" role="alert">{urlError}</p>}
+        <p className="ny-hint" id="ny-job-url-hint">Tanpa http:// atau https://, Naya menambahkan https:// otomatis. Halaman dibaca di server. Bila halaman butuh login atau CAPTCHA, tempel teksnya atau pakai screenshot. Tautan pendek yang tidak terbaca: buka dulu, lalu pakai URL akhir dari bilah alamat.</p>
       </div>
 
       <Accordion title="Tempel teks halaman" defaultOpen={Boolean(draft.pageText)} className="ny-job-accordion"

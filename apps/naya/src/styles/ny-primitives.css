@@ -47,6 +47,9 @@
 .ny-btn > svg { color: var(--ny-text-muted); }
 .ny-btn:hover:not(:disabled) { background: var(--ny-surface-3); }
 .ny-btn:disabled { cursor: not-allowed; opacity: .55; }
+/* Unavailable but still focusable, so a Tooltip can say why (a disabled button gets no hover or focus). */
+.ny-btn[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+.ny-btn[aria-disabled="true"]:hover { background: var(--ny-surface); }
 .ny-btn--primary { background: var(--ny-primary); border-color: var(--ny-primary); color: var(--ny-on-primary); }
 .ny-btn--primary > svg { color: currentColor; }
 .ny-btn--primary:hover:not(:disabled) { background: var(--ny-primary-hover); border-color: var(--ny-primary-hover); }
