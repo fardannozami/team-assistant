@@ -13,12 +13,12 @@ import { LOCKED_EVENT, loadMe, MeContext, type Me } from './access.ts'
 import { consumeAuthRedirect, setToken } from './api.ts'
 import { LoginScreen } from './LockScreen.tsx'
 import { usePolling } from './polling.ts'
-import { usePreferences } from './preferences.ts'
 import { canOpen, HOME, navigation, pageFromHash, pageLabel, pageSlug, type Page } from './routes.ts'
+import { ThemeProvider, useTheme } from './theme-context.ts'
 import type { DashboardSnapshot } from './types.ts'
 
 /** Redesigned pages that lay out their own width and padding (no legacy main padding). */
-const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content']
+const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content', 'Jobs', 'Brands', 'Settings']
 
 function currentPage(): Page {
   return typeof window === 'undefined' ? HOME : pageFromHash(window.location.hash)
@@ -31,7 +31,8 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [requested, setPage] = useState<Page>(currentPage)
   const page = allowed(requested) ? requested : HOME
   const menu = navigation.filter(allowed)
-  const { theme, toggleTheme } = usePreferences()
+  // Shared with Pengaturan's Terang/Gelap choice through ThemeProvider (one state, §3.2).
+  const { theme, toggleTheme } = useTheme()
   // The navigation is a drawer over the page, closed by default, like a game's menu.
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButton = useRef<HTMLButtonElement>(null)
@@ -114,5 +115,5 @@ export function App() {
   }, [])
   if (me === undefined) return <main className="lock-screen" aria-busy="true"/>
   if (me === null) return <LoginScreen error={authError}/>
-  return <MeContext.Provider value={me}><Shell me={me} onSignedOut={() => setMe(null)}/></MeContext.Provider>
+  return <MeContext.Provider value={me}><ThemeProvider><Shell me={me} onSignedOut={() => setMe(null)}/></ThemeProvider></MeContext.Provider>
 }

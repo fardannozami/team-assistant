@@ -14,6 +14,9 @@ import { groupLabel, relatedLabel, STATUS_HINT } from './detail-model.ts'
 import { NextStepSection } from './NextStepSection.tsx'
 import { PicPicker } from './PicPicker.tsx'
 
+/** An empty field reads as words, never as a dash glyph (R-F2b, final sweep 6B). */
+const EMPTY_VALUE = 'Belum ada'
+
 /** The tone of the status badge: who has the card now and whether it needs a person. */
 const STATUS_TONE: Record<ReturnType<typeof pillOf>, BadgeTone> = { queue: 'neutral', ai: 'info', review: 'warning', blocked: 'danger', done: 'success' }
 
@@ -126,9 +129,9 @@ export function PropertyRail({ task, detail, checklist, card, people, agentName,
     <Accordion title="Info Agent & Waktu" className="ny-rail-accordion">
       <dl className="ny-props">
         <dt>Agent</dt><dd>{assignee ? agentName(assignee) : 'Menunggu agent'}</dd>
-        <dt>Model</dt><dd>{detail?.model ?? '—'}</dd>
-        <dt>Skill</dt><dd>{detail?.skills?.length ? <span className="ny-skills">{detail.skills.map((skill) => <Badge key={skill}>{skill}</Badge>)}</span> : '—'}</dd>
-        {times.map(([label, value, full]) => <div key={label} className="ny-props-pair"><dt>{label}</dt><dd title={full && value ? full : undefined}>{value ?? '—'}</dd></div>)}
+        <dt>Model</dt><dd>{detail?.model ?? EMPTY_VALUE}</dd>
+        <dt>Skill</dt><dd>{detail?.skills?.length ? <span className="ny-skills">{detail.skills.map((skill) => <Badge key={skill}>{skill}</Badge>)}</span> : EMPTY_VALUE}</dd>
+        {times.map(([label, value, full]) => <div key={label} className="ny-props-pair"><dt>{label}</dt><dd title={full && value ? full : undefined}>{value ?? EMPTY_VALUE}</dd></div>)}
       </dl>
     </Accordion>
   </div>

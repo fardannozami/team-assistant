@@ -1,4 +1,4 @@
-/* Fase 5 pages (NAYA_REDESIGN_RULES.md §5.2–5.4): Agent (5A), Konten (5B); Job Analyzer next. Imported last
+/* Fase 5–6 pages (NAYA_REDESIGN_RULES.md §5.2–5.6): Agent (5A), Konten (5B), Job Analyzer (5C), Panduan Brand (6A), Pengaturan (6B). Imported last
    in src/styles.css. Colours from ny-tokens.css only; spacing on the 4px grid; the legacy CSS stays
    untouched (Freeze), so its global element rules are reset here under .ny-page. The shared PageToolbar
    (src/components/ny-ui/page-toolbar.tsx) and ConfirmDialog styles live here too. */
@@ -17,6 +17,14 @@
 .ny-page > .ny-banner, .ny-page > .ny-state { margin: 0; }
 /* The icon stays beside the message; a retry link wraps below it on narrow screens. */
 .ny-page > .ny-banner > span { flex: 1 1 200px; min-width: 0; }
+/* Fase 6 (R-F6 #2): tokens.css styles every nav (grid, 70px top margin), nav a, header (bottom border, flex,
+   11px monospace) and code (always dark); controls-pages.css rings a focused select in amber. :where() keeps
+   these at element weight, so they beat the legacy element rules (loaded earlier) but never a class of the redesign. */
+:where(.ny-page) nav { display: block; gap: 0; margin: 0; }
+:where(.ny-page) nav a, :where(.ny-page) nav a:hover { background: none; border-radius: 0; color: inherit; display: inline; font: inherit; justify-content: normal; padding: 0; text-align: inherit; }
+:where(.ny-page) header { border: 0; color: inherit; display: block; font: inherit; gap: 0; justify-content: normal; letter-spacing: normal; padding: 0; }
+:where(.ny-page) code { background: var(--ny-surface-3); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-sm); color: var(--ny-text); font: 12px/1.4 var(--ny-font-mono); padding: 0 4px; }
+:where(.ny-page) select:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
 
 /* ---------- PageToolbar (control scale of BoardToolbar: 32px / 6px; 44px on phones) ---------- */
 
@@ -129,10 +137,7 @@
 @media (min-width: 1024px) {
   .ny-content-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   /* The left column stays in view while the list scrolls; when it is taller than the screen it scrolls itself. */
-  .ny-content-side { max-height: calc(100dvh - var(--ny-header-h) - 2 * var(--ny-space-4)); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; position: sticky; scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; top: calc(var(--ny-header-h) + var(--ny-space-4)); }
-  .ny-content-side::-webkit-scrollbar { width: 6px; }
-  .ny-content-side::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
-  .ny-content-side:hover { scrollbar-color: var(--ny-scrollbar-thumb-hover) transparent; }
+  .ny-content-side { max-height: calc(100dvh - var(--ny-header-h) - 2 * var(--ny-space-4)); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; position: sticky; top: calc(var(--ny-header-h) + var(--ny-space-4)); }
 }
 
 .ny-content-panel { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: grid; gap: var(--ny-space-4); min-width: 0; padding: var(--ny-space-4); }
@@ -186,7 +191,8 @@
 .ny-content-progress > svg, .ny-content-error > svg { flex: none; margin-top: 3px; }
 .ny-content-error { align-items: flex-start; background: var(--ny-danger-surface); border-left: 3px solid var(--ny-danger-line); border-radius: var(--ny-radius-sm); color: var(--ny-danger); display: flex; font-size: var(--ny-text-sm); gap: var(--ny-space-2); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); }
 .ny-content-error > span { min-width: 0; }
-.ny-content-error--inline { flex-basis: 100%; }
+/* CopyButton (ny-ui): its alert takes a row of its own inside a wrapping action row. */
+.ny-copy-error { flex-basis: 100%; overflow-wrap: anywhere; }
 
 .ny-content-media { display: grid; gap: var(--ny-space-2); justify-items: start; min-width: 0; }
 .ny-content-media-frame { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; display: block; max-width: 100%; overflow: hidden; }
@@ -209,7 +215,6 @@
 .ny-content-caption { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); font-size: var(--ny-text-sm); line-height: 1.5; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
 .ny-content-source { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-xs)/1.6 var(--ny-font-mono); margin: 0; max-height: 360px; overflow: auto; overflow-wrap: anywhere; padding: var(--ny-space-3); white-space: pre-wrap; }
 .ny-content-article { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; max-height: 420px; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: var(--ny-space-3) var(--ny-space-4); }
-.ny-content-source, .ny-content-article { scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
 
 /* The article (legacy Markdown component) in the page's type and colours, as in the task drawer (G-64). */
 .ny-content-article .md { color: var(--ny-text); font-family: var(--ny-font-sans); max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
@@ -260,4 +265,415 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ny-agent-card--skeleton .ny-agent-avatar { animation: none; }
+}
+
+/* ---------- Job Analyzer (§5.4, Fase 5C): Radix tabs; Analisis = form 60% | newest ten 40% from 1024px ---------- */
+
+.ny-page--jobs .ny-state { max-width: none; }
+.ny-job-tabs { display: grid; gap: var(--ny-space-4); min-width: 0; }
+.ny-job-tabs > .ny-banner { margin: 0; }
+.ny-job-tablist { overflow-x: auto; scrollbar-width: none; }
+.ny-job-tablist::-webkit-scrollbar { display: none; }
+.ny-job-tablist .ny-tabs-trigger { align-items: center; display: inline-flex; flex: none; gap: 6px; white-space: nowrap; }
+.ny-tab-count { background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); font: 600 11px/1 var(--ny-font-sans); padding: 3px 6px; }
+.ny-job-panel { display: grid; gap: var(--ny-space-4); min-width: 0; padding-top: 0; }
+.ny-job-panel[hidden] { display: none; }
+
+.ny-job-layout { align-items: start; display: grid; gap: var(--ny-space-6); grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ny-job-side, .ny-job-recent { align-content: start; display: grid; gap: var(--ny-space-3); min-width: 0; }
+@media (min-width: 1024px) {
+  .ny-job-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  /* The short list stays in view beside the long form; taller than the screen, it scrolls itself. */
+  .ny-job-recent { max-height: calc(100dvh - var(--ny-header-h) - 2 * var(--ny-space-4)); overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; position: sticky; top: calc(var(--ny-header-h) + var(--ny-space-4)); }
+}
+.ny-job-recent .ny-content-list-head { align-items: center; }
+.ny-btn.ny-job-see-all { color: var(--ny-info); gap: 6px; margin-right: -8px; }
+.ny-btn.ny-job-see-all > svg { color: currentColor; }
+
+/* Job rows (one button each). */
+.ny-job-list { display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-job-card { align-items: center; background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: grid; font: inherit; gap: var(--ny-space-2) var(--ny-space-3); grid-template-areas: "main badges chevron"; grid-template-columns: minmax(0, 1fr) auto auto; min-height: 64px; min-width: 0; padding: 10px var(--ny-space-3); text-align: left; width: 100%; }
+.ny-job-card:hover { border-color: var(--ny-card-border-hover); box-shadow: var(--ny-shadow-card-hover); }
+.ny-job-card[data-status="failed"] { border-left: 3px solid var(--ny-danger-line); padding-left: 10px; }
+.ny-job-card-main { display: grid; gap: 2px; grid-area: main; min-width: 0; }
+.ny-job-card-title { -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ny-text); display: -webkit-box; font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ny-job-card-meta { color: var(--ny-text-muted); display: flex; font-size: var(--ny-text-xs); gap: 6px; line-height: 1.4; min-width: 0; }
+.ny-job-card-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-job-card-when { flex: none; }
+.ny-job-card-when::before { content: '·'; margin-right: 6px; }
+.ny-job-card-error { align-items: flex-start; color: var(--ny-danger); display: flex; font-size: var(--ny-text-xs); gap: 4px; line-height: 1.4; min-width: 0; }
+.ny-job-card-error > svg { flex: none; margin-top: 1px; }
+.ny-job-card-error > span { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; }
+.ny-job-card-badges { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; grid-area: badges; justify-content: flex-end; }
+.ny-job-card-chevron { color: var(--ny-text-dim); grid-area: chevron; }
+.ny-job-card--skeleton { cursor: default; grid-template-areas: "main badges"; grid-template-columns: minmax(0, 1fr) auto; }
+.ny-job-card--skeleton:hover { border-color: var(--ny-card-border); box-shadow: var(--ny-shadow-card); }
+.ny-job-card--skeleton .ny-job-card-main { gap: var(--ny-space-2); }
+
+/* The form. */
+.ny-job-form .ny-textarea { font-size: var(--ny-text-sm); min-height: 0; }
+.ny-job-form .ny-form-actions .ny-btn[type="submit"] { min-width: 176px; }
+.ny-job-url-row { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-job-url-row > .ny-input { flex: 1 1 auto; min-width: 0; }
+.ny-job-url-row > .ny-btn { flex: none; text-decoration: none; }
+.ny-job-form .ny-segmented + .ny-input { margin-top: var(--ny-space-1); width: 100%; }
+.ny-job-accordion { border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: 2px var(--ny-space-2); }
+.ny-job-accordion .ny-accordion-trigger { min-height: 40px; }
+.ny-job-accordion > .ny-accordion-panel { padding: var(--ny-space-1) var(--ny-space-1) var(--ny-space-3); }
+.ny-job-manual { display: grid; gap: var(--ny-space-4); }
+.ny-job-group .ny-form-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.ny-field--wide { grid-column: 1 / -1; }
+.ny-job-group .ny-input { width: 100%; }
+
+.ny-dropzones { display: grid; gap: var(--ny-space-2); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); min-width: 0; }
+.ny-dropzone { display: grid; gap: var(--ny-space-1); min-width: 0; }
+.ny-dropzone-target { align-content: center; background: var(--ny-surface-2); border: 1px dashed var(--ny-border-strong); border-radius: var(--ny-radius-md); box-sizing: border-box; cursor: pointer; display: grid; gap: var(--ny-space-1); justify-items: center; min-height: 128px; min-width: 0; padding: var(--ny-space-3); text-align: center; transition: background var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-dropzone-target:hover, .ny-dropzone[data-over] .ny-dropzone-target { background: var(--ny-primary-soft); border-color: var(--ny-primary); }
+.ny-dropzone[data-active] .ny-dropzone-target { border-style: solid; }
+.ny-dropzone[data-filled] .ny-dropzone-target { background: var(--ny-surface); border-style: solid; }
+.ny-dropzone-target:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-dropzone-target img { border-radius: var(--ny-radius-sm); display: block; height: 72px; max-width: 100%; object-fit: cover; width: 100%; }
+.ny-dropzone-icon { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: 50%; color: var(--ny-text-muted); display: inline-flex; height: 32px; justify-content: center; width: 32px; }
+.ny-dropzone-title { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); }
+.ny-dropzone-hint { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); overflow-wrap: anywhere; }
+.ny-btn.ny-dropzone-clear { color: var(--ny-danger); justify-self: end; }
+.ny-btn.ny-dropzone-clear > svg { color: currentColor; }
+
+.ny-job-goals { gap: var(--ny-space-2); }
+.ny-job-goals > legend { margin-bottom: 6px; padding: 0; }
+.ny-choice { align-items: flex-start; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); cursor: pointer; display: flex; gap: 10px; padding: 10px var(--ny-space-3); }
+.ny-choice:hover { border-color: var(--ny-border-strong); }
+.ny-choice[data-checked] { background: var(--ny-primary-soft); border-color: var(--ny-primary); }
+.ny-choice:has(input:focus-visible) { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-choice input { accent-color: var(--ny-primary); flex: none; height: 16px; margin: 2px 0 0; width: 16px; }
+.ny-choice-text { display: grid; gap: 2px; min-width: 0; }
+.ny-choice-title { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.35 var(--ny-font-sans); }
+.ny-choice-hint { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+
+/* Pengaturan: one clean card. */
+.ny-job-settings { max-width: 760px; width: 100%; }
+.ny-job-settings .ny-textarea.ny-job-long { font-size: var(--ny-text-sm); line-height: 1.55; min-height: 180px; }
+.ny-job-settings-foot { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-4); justify-content: space-between; }
+.ny-job-settings-foot > .ny-form-actions { margin-left: auto; }
+.ny-job-unsaved { color: var(--ny-warning); text-align: right; }
+
+/* Proposal & Analitik: toolbar pieces. */
+.ny-job-period { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-job-period-select { width: 172px; }
+.ny-job-year-select { width: 96px; }
+.ny-job-month-select { width: 132px; }
+.ny-job-data-actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
+
+/* KPI tiles: 5 in a row from 1280px; 3 + 2 on a 6-column grid from 768px; 2 columns on a phone, the fifth full width. */
+.ny-job-dashboard { display: grid; gap: var(--ny-space-5); min-width: 0; }
+.ny-page .ny-job-kpis { display: grid; gap: var(--ny-space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ny-job-kpis > :last-child { grid-column: 1 / -1; }
+@media (min-width: 768px) {
+  .ny-page .ny-job-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ny-job-kpis > * { grid-column: span 2; }
+  .ny-job-kpis > :nth-child(n+4) { grid-column: span 3; }
+}
+@media (min-width: 1280px) {
+  .ny-page .ny-job-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .ny-job-kpis > *, .ny-job-kpis > :nth-child(n+4) { grid-column: auto; }
+}
+.ny-job-kpi { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); display: grid; gap: var(--ny-space-1); min-width: 0; padding: var(--ny-space-3) var(--ny-space-4); }
+.ny-page .ny-job-kpi dt { font-size: var(--ny-text-sm); }
+.ny-page .ny-job-kpi dd { align-items: baseline; display: flex; flex-wrap: wrap; font: 700 var(--ny-text-2xl)/1.15 var(--ny-font-sans); gap: var(--ny-space-2); }
+.ny-job-kpi-hint { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.3 var(--ny-font-sans); }
+
+/* Bar lists: one hue (--ny-primary) on a quiet track; the value is printed beside every bar (dataviz: text tokens). */
+.ny-job-charts { display: grid; gap: var(--ny-space-3); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1024px) { .ny-job-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ny-job-chart { align-content: start; background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); display: grid; gap: var(--ny-space-3); min-width: 0; padding: var(--ny-space-4); }
+.ny-job-chart-title { color: var(--ny-text); font: 700 var(--ny-text-md)/1.3 var(--ny-font-sans); margin: 0; }
+.ny-bars { display: grid; gap: var(--ny-space-3); list-style: none; margin: 0; padding: 0; }
+.ny-bar-row { align-items: baseline; display: grid; font-size: var(--ny-text-sm); gap: var(--ny-space-1) var(--ny-space-3); grid-template-columns: minmax(0, 1fr) auto; min-width: 0; }
+.ny-bar-label { color: var(--ny-text); overflow-wrap: anywhere; }
+.ny-bar-value { color: var(--ny-text); font-weight: 600; white-space: nowrap; }
+.ny-bar-track { background: var(--ny-surface-3); border-radius: var(--ny-radius-pill); display: block; grid-column: 1 / -1; height: 8px; overflow: hidden; }
+.ny-bar-fill { background: var(--ny-primary); border-radius: var(--ny-radius-sm); display: block; height: 100%; }
+.ny-bar-note { color: var(--ny-text-muted); font-size: var(--ny-text-xs); grid-column: 1 / -1; overflow-wrap: anywhere; }
+.ny-job-records { display: grid; gap: var(--ny-space-3); min-width: 0; }
+
+/* ---------- JobDetail: the TaskDetailDrawer sheet (.ny-task-sheet) with the job's own sections ---------- */
+
+.ny-job-head-badges { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ny-job-main .ny-banner { margin: 0; }
+.ny-job-main .ny-banner > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.ny-job-url { justify-self: start; width: fit-content; }
+.ny-job-main .ny-content-block-head .ny-section-title { margin: 0; }
+.ny-job-points { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-job-points > li { align-items: flex-start; color: var(--ny-text); display: flex; font-size: var(--ny-text-sm); gap: var(--ny-space-2); line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.ny-job-points > li > svg { color: var(--ny-text-muted); flex: none; margin-top: 3px; }
+.ny-job-points[data-tone="danger"] > li > svg { color: var(--ny-danger); }
+.ny-job-analysis { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; min-width: 0; padding: var(--ny-space-3) var(--ny-space-4); }
+.ny-job-sheet .ny-job-analysis .md > :first-child { margin-top: 0; }
+.ny-job-sheet .ny-job-accordion { background: var(--ny-surface); }
+.ny-job-data { display: grid; gap: var(--ny-space-3); min-width: 0; }
+/* tokens.css / office-room.css style every dl/dt/dd (Freeze); the sheet is portalled outside .ny-page, so reset here (G-72). */
+.ny-job-sheet dl.ny-job-facts { display: grid; gap: var(--ny-space-2) var(--ny-space-4); grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); margin: 0; }
+.ny-job-sheet .ny-job-facts > div { display: grid; gap: 2px; min-width: 0; }
+.ny-job-sheet .ny-job-facts dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0; text-transform: none; }
+.ny-job-sheet .ny-job-facts dd { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ny-job-sheet .ny-job-facts dd[data-empty] { color: var(--ny-text-dim); }
+.ny-job-desc { display: grid; gap: var(--ny-space-1); min-width: 0; }
+.ny-job-desc > .ny-subtitle { margin: 0; }
+.ny-job-desc > p { color: var(--ny-text); font-size: var(--ny-text-sm); line-height: 1.55; margin: 0; max-height: 320px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ny-job-shots { display: grid; gap: var(--ny-space-3); grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.ny-job-shot { display: grid; gap: var(--ny-space-1); margin: 0; min-width: 0; }
+.ny-job-shot-link { border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); display: block; overflow: hidden; }
+.ny-job-shot-link img { display: block; height: auto; width: 100%; }
+.ny-job-shot figcaption { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-job-shot-error { align-content: start; background: var(--ny-danger-surface); border: 1px solid var(--ny-danger-line); border-left-width: 3px; border-radius: var(--ny-radius-md); color: var(--ny-danger); display: grid; gap: var(--ny-space-2); justify-items: start; padding: var(--ny-space-3); }
+.ny-job-shot-error > p { color: var(--ny-text); font-size: var(--ny-text-xs); line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+.ny-job-skeleton-row { display: grid; gap: 6px; }
+
+.ny-job-tracking { display: grid; gap: var(--ny-space-3); min-width: 0; }
+.ny-job-tracking .ny-section-head { justify-content: space-between; }
+.ny-job-tracking .ny-input { width: 100%; }
+.ny-job-tracking .ny-textarea.ny-job-proposal { font-size: var(--ny-text-sm); line-height: 1.55; min-height: 200px; }
+.ny-job-tracking-pair { display: grid; gap: var(--ny-space-3); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+/* Below 1024 the sheet scrolls as one column: neither part may shrink, or the long analysis would run under the tracking card. */
+.ny-job-sheet .ny-drawer-compact > * { flex: none; }
+.ny-job-rail-compact { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-4); }
+
+@media (max-width: 767px) {
+  /* Toolbar on a phone: the period row, then search + Filter, then refresh + JSON / CSV / Impor (full names for screen readers). */
+  .ny-page--jobs .ny-pagebar-start { flex-wrap: wrap; }
+  .ny-page--jobs .ny-pagebar-end { flex: 1 1 100%; }
+  .ny-job-period { display: grid; flex: 1 1 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ny-job-period-select { grid-column: 1 / -1; }
+  .ny-job-period .ny-select-trigger { width: 100%; }
+  .ny-job-data-actions { display: grid; flex: 1 1 0; grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; }
+  .ny-job-data-actions > .ny-btn { justify-content: center; min-width: 0; padding-inline: var(--ny-space-2); }
+  .ny-job-act-long { border: 0; clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+  .ny-job-tablist .ny-tabs-trigger { flex: 1 1 auto; justify-content: center; padding-inline: var(--ny-space-2); }
+
+  .ny-job-layout { gap: var(--ny-space-5); }
+  .ny-job-card { grid-template-areas: "main chevron" "badges chevron"; grid-template-columns: minmax(0, 1fr) auto; min-height: var(--ny-tap); }
+  .ny-job-card-badges { justify-content: flex-start; }
+  .ny-job-card--skeleton { grid-template-areas: "main" "badges"; grid-template-columns: minmax(0, 1fr); }
+  .ny-job-url-row { flex-wrap: wrap; }
+  .ny-job-url-row > .ny-btn { flex: 1 1 100%; justify-content: center; }
+  .ny-job-form .ny-form-actions .ny-btn[type="submit"] { min-width: 0; }
+  .ny-job-accordion .ny-accordion-trigger { min-height: var(--ny-tap); }
+  .ny-page .ny-job-kpi dd { font-size: var(--ny-text-xl); }
+  .ny-job-chart { padding: var(--ny-space-3); }
+
+  /* JobDetail header on a phone: [crumb] [actions X] / [title] / [badges]. */
+  .ny-job-sheet .ny-modal-top { display: contents; }
+  .ny-job-sheet .ny-modal-eyebrow { grid-column: 1; grid-row: 1; }
+  .ny-job-sheet .ny-job-head-badges { grid-column: 1 / -1; grid-row: 3; }
+  .ny-job-sheet .ny-job-head-action { height: 36px; padding: 0; width: 36px; }
+  .ny-job-sheet .ny-job-head-action:has(> svg:first-child) { padding-left: 0; }
+  .ny-job-sheet .ny-job-head-action { justify-content: center; }
+  .ny-job-head-label { display: none; }
+  .ny-job-rail-compact { padding: var(--ny-space-3); }
+}
+
+/* ---------- Panduan Brand (§5.5, Fase 6A, R-F6): sticky rail (260px) | one editor (max 780px) from 1024px;
+   below, a brand picker above the editor. Brand colours are data (inline on the swatches), never UI colours. ---------- */
+
+.ny-page--brands { max-width: calc(260px + 780px + 3 * var(--ny-space-6)); }
+.ny-page--brands .ny-state { max-width: 780px; }
+.ny-brand-layout { align-items: start; display: grid; gap: var(--ny-space-4); grid-template-columns: minmax(0, 1fr); min-width: 0; }
+@media (min-width: 1024px) {
+  .ny-brand-layout { gap: var(--ny-space-6); grid-template-columns: 260px minmax(0, 780px); }
+}
+@media (max-width: 1023px) {
+  .ny-page--brands { max-width: calc(780px + 2 * var(--ny-space-6)); }
+}
+
+/* Rail: stays in view under the sticky top bar (not top: 16px, which slid beneath it); scrolls itself when long. */
+.ny-brand-rail { align-content: start; background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: grid; gap: var(--ny-space-2); max-height: calc(100dvh - var(--ny-header-h) - var(--ny-space-4) - var(--ny-space-8)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--ny-space-3) var(--ny-space-2); position: sticky; scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; top: calc(var(--ny-header-h) + var(--ny-space-4)); }
+.ny-brand-rail-head { align-items: baseline; display: flex; justify-content: space-between; padding: 0 var(--ny-space-2); }
+.ny-brand-rail-title { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; text-transform: uppercase; }
+.ny-brand-list { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.ny-brand-item { background: transparent; border: 0; border-radius: var(--ny-radius-md); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: grid; font: inherit; gap: var(--ny-space-1); min-width: 0; padding: var(--ny-space-2) 10px; text-align: left; width: 100%; }
+.ny-brand-item:hover { background: var(--ny-surface-3); }
+.ny-brand-item[aria-current="true"] { background: var(--ny-primary-soft); box-shadow: inset 3px 0 0 var(--ny-primary); }
+.ny-page .ny-brand-item:focus-visible { outline-offset: -2px; }
+.ny-brand-item--skeleton { cursor: default; }
+.ny-brand-item-top { align-items: flex-start; display: flex; gap: 6px; min-width: 0; }
+.ny-brand-item-name { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; flex: 1 1 auto; font: 600 var(--ny-text-sm)/1.35 var(--ny-font-sans); line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.ny-brand-item[data-new] .ny-brand-item-name { font-style: italic; }
+.ny-brand-item-meta { align-items: center; color: var(--ny-text-muted); display: flex; font-size: var(--ny-text-xs); gap: var(--ny-space-2); }
+.ny-brand-mini-meter { background: var(--ny-surface-3); border-radius: var(--ny-radius-pill); display: block; flex: 0 0 48px; height: 4px; overflow: hidden; }
+.ny-brand-mini-meter > span, .ny-brand-meter > span { background: var(--ny-primary); border-radius: inherit; display: block; height: 100%; }
+
+.ny-brand-picker { display: grid; gap: 6px; min-width: 0; }
+.ny-brand-picker .ny-select-trigger { width: 100%; }
+
+/* Editor: a header card, seven section cards, a save bar. */
+.ny-brand-editor { display: grid; gap: var(--ny-space-4); max-width: 780px; min-width: 0; }
+.ny-brand-head, .ny-brand-section { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: grid; gap: var(--ny-space-3); min-width: 0; padding: var(--ny-space-4) var(--ny-space-5); }
+.ny-brand-head { gap: var(--ny-space-2); }
+.ny-brand-head-top { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-4); justify-content: space-between; }
+.ny-brand-head-title { align-items: center; display: flex; flex: 1 1 240px; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
+.ny-brand-title { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.25 var(--ny-font-sans); letter-spacing: normal; min-width: 0; overflow-wrap: anywhere; }
+.ny-brand-head-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ny-btn.ny-brand-delete { color: var(--ny-danger); }
+.ny-btn.ny-brand-delete > svg { color: currentColor; }
+.ny-btn.ny-brand-delete:hover:not(:disabled) { background: var(--ny-danger-soft); }
+.ny-brand-meter-row { align-items: center; display: flex; gap: var(--ny-space-3); margin-top: var(--ny-space-1); }
+.ny-brand-meter { background: var(--ny-surface-3); border-radius: var(--ny-radius-pill); display: block; flex: 1 1 auto; height: 8px; overflow: hidden; }
+.ny-brand-meter-text { color: var(--ny-text-muted); flex: none; font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); }
+.ny-brand-head .ny-hint, .ny-brand-section .ny-hint { overflow-wrap: anywhere; }
+
+.ny-brand-section-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); justify-content: space-between; min-height: 32px; }
+.ny-brand-editor .ny-input { width: 100%; }
+.ny-brand-editor .ny-textarea { font-size: var(--ny-text-sm); line-height: 1.55; min-height: 0; }
+.ny-brand-editor .ny-select-trigger { width: 100%; }
+.ny-brand-editor .ny-field-error { overflow-wrap: anywhere; }
+.ny-brand-editor :is(.ny-input, .ny-textarea)[aria-invalid="true"] { border-color: var(--ny-danger-line); }
+
+/* Tone scales: the two words at the ends, the value written beside the label. */
+.ny-brand-tones { display: grid; gap: var(--ny-space-3); }
+.ny-brand-tone { display: grid; gap: var(--ny-space-1); }
+.ny-brand-tone-value { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); }
+.ny-brand-tone-track { align-items: center; display: grid; gap: var(--ny-space-3); grid-template-columns: 56px minmax(0, 1fr) 56px; }
+.ny-brand-tone-end { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-brand-tone-end:last-child { text-align: right; }
+.ny-brand-range { accent-color: var(--ny-primary); cursor: pointer; height: 24px; margin: 0; min-width: 0; width: 100%; }
+.ny-brand-range:disabled { cursor: not-allowed; opacity: .6; }
+
+/* Tag lists: square 4px chips (no pills), the X is a real button. */
+.ny-brand-tags { gap: var(--ny-space-2); }
+.ny-brand-tag-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.ny-brand-tag { align-items: center; background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-sm); box-sizing: border-box; color: var(--ny-text); display: inline-flex; font-size: var(--ny-text-sm); gap: 2px; max-width: 100%; min-height: 28px; padding: 2px 2px 2px var(--ny-space-2); }
+.ny-brand-tag:not(:has(button)) { padding-right: var(--ny-space-2); }
+.ny-brand-tag-text { min-width: 0; overflow-wrap: anywhere; }
+.ny-brand-tag-remove { align-items: center; background: none; border: 0; border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; padding: 0; width: 24px; }
+.ny-brand-tag-remove:hover { background: var(--ny-surface-3); color: var(--ny-danger); }
+.ny-brand-tag-add { display: flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-brand-tag-add > .ny-input { flex: 1 1 auto; }
+.ny-brand-tag-add > .ny-btn { flex: none; }
+
+/* Claim and document rows: one line from 768px under quiet column names; a small card per row on a phone. */
+.ny-brand-rows { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-brand-row, .ny-brand-row-head { align-items: start; display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-brand-row--claim { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 176px) 32px; }
+.ny-brand-row--doc { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 32px; }
+.ny-brand-row-head { color: var(--ny-text-muted); font: 600 var(--ny-text-xs)/1.3 var(--ny-font-sans); }
+.ny-brand-row-errors { display: grid; gap: 2px; grid-column: 1 / -1; }
+.ny-brand-row-remove { color: var(--ny-text-muted); }
+.ny-brand-row-remove:hover:not(:disabled) { background: var(--ny-danger-soft); color: var(--ny-danger); }
+
+/* Colours: native picker (the swatch) + the hex code, checked as #RRGGBB. */
+.ny-brand-colors { display: grid; gap: var(--ny-space-2); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); list-style: none; margin: 0; padding: 0; }
+.ny-brand-color { align-items: center; display: grid; gap: 6px; grid-template-columns: 32px minmax(0, 1fr) 32px; min-width: 0; }
+.ny-brand-color > .ny-field-error { grid-column: 1 / -1; }
+.ny-brand-color-picker { background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; cursor: pointer; height: var(--ny-control-h); padding: 3px; width: 32px; }
+.ny-brand-color-picker:disabled { cursor: not-allowed; }
+.ny-brand-color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+.ny-brand-color-picker::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.ny-brand-color-picker::-moz-color-swatch { border: 0; border-radius: 3px; }
+.ny-brand-editor .ny-input.ny-brand-hex { font-family: var(--ny-font-mono); letter-spacing: .02em; }
+.ny-brand-add-inline { justify-self: start; }
+
+/* Save bar: a quiet footer while everything is saved; sticky at the bottom, raised, while there is something to save. */
+.ny-brand-savebar { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--ny-radius-md); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-4); justify-content: space-between; min-width: 0; padding: var(--ny-space-1) 0; }
+.ny-brand-savebar[data-state="pending"] { background: var(--ny-surface); border-color: var(--ny-border); bottom: var(--ny-space-3); box-shadow: var(--ny-shadow-raised); padding: var(--ny-space-3) var(--ny-space-4); position: sticky; z-index: var(--ny-z-sticky); }
+.ny-brand-savebar-status { align-items: center; display: flex; flex: 1 1 240px; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
+.ny-brand-savebar-status > .ny-form-error { flex: 1 1 100%; overflow-wrap: anywhere; }
+.ny-brand-savebar > .ny-form-actions { flex: none; margin-left: auto; }
+
+/* Pratinjau prompt AI: a narrower right sheet (portalled outside .ny-page). */
+@media (min-width: 768px) {
+  .ny-modal[data-variant="sheet"].ny-brand-prompt-sheet { width: min(760px, 94vw); }
+}
+.ny-brand-prompt-sheet .ny-modal-title { overflow-wrap: anywhere; }
+.ny-brand-prompt-crumb { overflow-wrap: anywhere; }
+.ny-brand-prompt { display: grid; gap: var(--ny-space-4); min-width: 0; }
+.ny-brand-prompt .ny-state { max-width: none; }
+.ny-brand-prompt-body { display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-brand-prompt-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); justify-content: space-between; }
+.ny-brand-prompt-head .ny-section-title { margin: 0; }
+.ny-brand-prompt-text { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-xs)/1.6 var(--ny-font-mono); margin: 0; max-width: 100%; overflow-wrap: anywhere; padding: var(--ny-space-3); white-space: pre-wrap; }
+.ny-brand-prompt-text:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-brand-prompt-skeleton { border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); display: grid; gap: 10px; padding: var(--ny-space-3); }
+
+@media (max-width: 767px) {
+  .ny-brand-head, .ny-brand-section { padding: var(--ny-space-3); }
+  .ny-brand-head-actions { flex: 1 1 100%; }
+  .ny-brand-head-actions > .ny-btn { flex: 1 1 0; justify-content: center; }
+  .ny-brand-tone-track { gap: var(--ny-space-2); grid-template-columns: 48px minmax(0, 1fr) 48px; }
+  .ny-brand-range { height: var(--ny-tap); }
+  .ny-brand-tag { min-height: 36px; }
+  .ny-brand-tag-remove { height: 32px; width: 32px; }
+  .ny-brand-row-head { display: none; }
+  .ny-brand-row--claim, .ny-brand-row--doc { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); grid-template-columns: minmax(0, 1fr) auto; padding: var(--ny-space-2); }
+  .ny-brand-row > :not(.ny-brand-row-remove) { grid-column: 1; }
+  .ny-brand-row > .ny-brand-row-remove { grid-column: 2; grid-row: 1; }
+  .ny-brand-row > .ny-brand-row-errors { grid-column: 1 / -1; }
+  .ny-brand-color { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .ny-brand-color-picker { height: var(--ny-tap); width: 44px; }
+  .ny-brand-savebar[data-state="pending"] { bottom: var(--ny-space-2); padding: var(--ny-space-2) var(--ny-space-3); }
+  .ny-brand-savebar > .ny-form-actions { flex: 1 1 100%; }
+}
+
+/* ---------- Pengaturan (§5.6, Fase 6B, R-F6): three cards in one column, max 760px. Capabilities carry an icon
+   and screen-reader text besides their colour (Check / Minus), so allowed and not allowed never differ by colour alone. ---------- */
+
+.ny-page--settings { max-width: calc(760px + 2 * var(--ny-space-6)); }
+.ny-prefs-card { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: grid; gap: var(--ny-space-4); min-width: 0; padding: var(--ny-space-4) var(--ny-space-5); }
+.ny-prefs-card-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-3); justify-content: space-between; min-width: 0; }
+.ny-prefs-card-title { display: grid; gap: 2px; min-width: 0; }
+.ny-page .ny-prefs-title { color: var(--ny-text); font: 700 var(--ny-text-lg)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0; }
+.ny-prefs-label { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); }
+.ny-prefs-muted { color: var(--ny-text-muted); font-size: var(--ny-text-sm); }
+.ny-prefs-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-3) var(--ny-space-4); justify-content: space-between; min-width: 0; }
+.ny-prefs-row-text { display: grid; flex: 1 1 240px; gap: 2px; min-width: 0; }
+.ny-prefs-segment { flex: none; width: 240px; }
+
+/* Account: avatar, name and badges, then the email (long addresses break anywhere instead of widening the page). */
+.ny-prefs-profile { align-items: flex-start; display: flex; gap: var(--ny-space-3); min-width: 0; }
+.ny-prefs-profile-text { display: grid; flex: 1 1 auto; gap: var(--ny-space-1); min-width: 0; }
+.ny-prefs-profile-name { align-items: center; display: flex; flex-wrap: wrap; gap: 6px var(--ny-space-2); min-width: 0; }
+.ny-page .ny-prefs-name { color: var(--ny-text); font: 700 var(--ny-text-lg)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ny-prefs-email { color: var(--ny-text-muted); font-size: var(--ny-text-sm); min-width: 0; overflow-wrap: anywhere; }
+.ny-page .ny-prefs-note { background: var(--ny-surface-2); border-radius: var(--ny-radius-md); color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.5 var(--ny-font-sans); padding: var(--ny-space-2) var(--ny-space-3); }
+
+.ny-prefs-groups { display: grid; gap: var(--ny-space-4); min-width: 0; }
+@media (min-width: 768px) {
+  .ny-prefs-groups { gap: var(--ny-space-6); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+.ny-prefs-group { align-content: start; display: grid; gap: var(--ny-space-2); min-width: 0; }
+.ny-page .ny-prefs-subtitle { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-prefs-caps { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-prefs-cap { align-items: flex-start; color: var(--ny-text-muted); display: flex; font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); gap: var(--ny-space-2); min-width: 0; }
+.ny-prefs-cap[data-allowed] { color: var(--ny-text); }
+.ny-prefs-cap-icon { align-items: center; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); display: inline-flex; flex: none; height: 20px; justify-content: center; width: 20px; }
+.ny-prefs-cap[data-allowed] .ny-prefs-cap-icon { background: var(--ny-success-soft); color: var(--ny-success); }
+.ny-prefs-cap-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* Chips (agent names, roles): square 4px badges that may wrap, never a pill. */
+.ny-prefs-row--chat { align-items: flex-start; border-top: 1px solid var(--ny-border); justify-content: flex-start; padding-top: var(--ny-space-3); }
+.ny-prefs-row--chat > .ny-prefs-label { flex: 0 0 auto; line-height: 22px; }
+.ny-prefs-chips { display: flex; flex: 1 1 200px; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; min-width: 0; padding: 0; }
+.ny-prefs-chips > li { max-width: 100%; min-width: 0; }
+.ny-badge.ny-prefs-chip { height: auto; line-height: 1.35; max-width: 100%; min-height: 22px; overflow-wrap: anywhere; padding-block: 2px; white-space: normal; }
+
+/* Tim AI: one row per agent, divided by quiet lines. */
+.ny-prefs-agents { display: grid; list-style: none; margin: 0; padding: 0; }
+.ny-prefs-agent { border-top: 1px solid var(--ny-border); display: grid; gap: var(--ny-space-1); min-width: 0; padding: var(--ny-space-3) 0; }
+.ny-prefs-agent:first-child { border-top: 0; padding-top: 0; }
+.ny-prefs-agent:last-child { padding-bottom: 0; }
+.ny-prefs-agent-head { align-items: center; display: flex; flex-wrap: wrap; gap: 6px var(--ny-space-2); min-width: 0; }
+.ny-page .ny-prefs-agent-name { color: var(--ny-text); font: 600 var(--ny-text-md)/1.35 var(--ny-font-sans); letter-spacing: normal; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ny-prefs-agent-profile { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-mono); overflow-wrap: anywhere; }
+.ny-page .ny-prefs-agent-desc { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); overflow-wrap: anywhere; }
+.ny-prefs-agent-roles { align-items: center; display: flex; flex-wrap: wrap; gap: 6px var(--ny-space-2); margin-top: var(--ny-space-1); min-width: 0; }
+.ny-prefs-agent-roles > .ny-prefs-muted { font-size: var(--ny-text-xs); }
+.ny-prefs-agent-roles > .ny-prefs-chips { flex: 0 1 auto; }
+.ny-page .ny-prefs-empty { color: var(--ny-text-muted); font-size: var(--ny-text-sm); }
+.ny-prefs-manage { align-items: center; border-top: 1px solid var(--ny-border); display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-4); justify-content: space-between; padding-top: var(--ny-space-3); }
+.ny-prefs-manage > .ny-hint { flex: 1 1 220px; min-width: 0; }
+.ny-prefs-manage > .ny-btn > svg { color: currentColor; }
+
+@media (max-width: 767px) {
+  .ny-prefs-card { padding: var(--ny-space-3); }
+  .ny-prefs-segment { width: 100%; }
+  .ny-prefs-manage > .ny-btn { flex: 1 1 100%; white-space: normal; }
 }

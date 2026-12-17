@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMe } from '../../access.ts'
 import { Select } from '../../components/ny-ui/index.ts'
 import { useBrands } from '../brands/brand-model.ts'
+import { brandOptionLabel } from '../brands/brand-page-model.ts'
 
 /** Radix Select values cannot be '': "Tanpa brand" travels as this word. */
 const NO_BRAND = 'none'
@@ -24,7 +25,8 @@ export function BrandPicker({ value, onChange }: { value: string; onChange: (id:
     <span className="ny-label">Brand</span>
     <Select className="ny-field-select" label="Brand" value={value && value !== 'auto' ? value : NO_BRAND} onValueChange={(next) => onChange(next === NO_BRAND ? '' : next)}
       options={[{ value: NO_BRAND, label: 'Tanpa brand', textValue: 'Tanpa brand' }, ...brands.map((brand) => {
-        const text = `${brand.name}${brand.isDefault ? ' (default)' : ''}`
+        // "Digdaya (Utama)": the default brand under the name Panduan Brand gives it (R-F6 #9).
+        const text = brandOptionLabel(brand)
         return { value: brand.id, label: text, textValue: text }
       })]}/>
   </div>

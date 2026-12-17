@@ -30,9 +30,11 @@ export function WordPressSettings({ current, onSaved }: { current: VideoSettings
     setEditing(true)
     setMessage(undefined)
   }
+  // The saved publish status goes along: the API checks the account's rights for it (publish_posts for
+  // "Langsung terbit"), and without it reads "draft" (videos.ts), so an account that cannot publish would pass.
   const connect = async (event: FormEvent) => {
     event.preventDefault()
-    if (await run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressUrl: url, wordpressUsername: username, wordpressAppPassword: password }), `${copy.name} terhubung.`)) {
+    if (await run(send<VideoSettings>('PUT', '/api/videos/settings', { wordpressUrl: url, wordpressUsername: username, wordpressAppPassword: password, wordpressPostStatus: state.postStatus }), `${copy.name} terhubung.`)) {
       setPassword('')
       setEditing(false)
     }

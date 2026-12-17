@@ -204,6 +204,32 @@ export const BRANDS: BrandRecord[] = [
   },
 ]
 
+/**
+ * Scenario "Ramai": twelve more brands (fifteen in all) for the rail and the phone picker, from nearly empty to
+ * complete, with an 80-character name (the API's maximum) and a 50-character name without a space.
+ */
+export function crowdBrands(): BrandRecord[] {
+  const base = { legalName: '', tagline: '', positioning: '', toneFormal: 5, toneTechnical: 5, toneWarm: 5, language: 'id' as const, address: 'Anda' as const, sampleWriting: '',
+    services: [], industries: [], requiredWords: [], bannedWords: [], claims: [], colors: [], fonts: '', logoUrl: '', visualNotes: '', documents: [], isDefault: false, updatedBy: 'Dimas Saputra' }
+  const names = [
+    'PT Sinar Harapan Nusantara Logistik & Distribusi Terpadu Wilayah Indonesia Timur',
+    'KlinikGigiSehatSentosaMandiriBersamaSejahteraAbadi',
+    'Toko Maju POS', 'Batik Sekar Jagad', 'Rumah Makan Padang Sederhana', 'Akademi Coding Remaja',
+    'Wisata Lombok Lestari', 'Koperasi Tani Makmur', 'Studio Foto Cahaya', 'Laundry Kilat 24 Jam',
+    'Bengkel Motor Jaya Abadi', 'Properti Griya Asri',
+  ]
+  return names.map((name, index) => ({
+    ...base,
+    id: `6f1c2a10-4b7e-4c1a-9d2e-1a2b3c4d5f${String(index + 10).padStart(2, '0')}`,
+    name,
+    updatedAt: daysAgo(index + 2),
+    // Some are filled in so the completeness spreads across the list.
+    ...(index % 3 === 0 ? { tagline: `${name}: dekat dengan pelanggan`, positioning: 'Usaha lokal yang tumbuh bersama komunitasnya.', services: ['Layanan utama'], industries: ['UMKM'] } : {}),
+    ...(index % 4 === 0 ? { colors: ['#0F766E', '#F59E0B'], fonts: 'Inter', logoUrl: 'https://digdaya.test/brand/placeholder.svg', bannedWords: ['termurah'] } : {}),
+    ...(index === 2 ? { claims: [{ claim: 'Dipakai 120 toko', source: 'Dasbor penjualan 2026', status: 'allowed' as const }], documents: [{ label: 'Profil usaha', url: 'https://digdaya.test/docs/toko-maju.pdf' }], sampleWriting: 'Halo Kak, terima kasih sudah mampir.', legalName: 'CV Toko Maju' } : {}),
+  }))
+}
+
 /* ---------- Kanban cards (Hermes side) and their human half (daily side) ---------- */
 
 export interface TaskRecord {

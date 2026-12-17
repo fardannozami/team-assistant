@@ -24,9 +24,9 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.uns
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
-async function mount(props: Parameters<typeof Agents>[0], { officeFails = false } = {}) {
+async function mount(props: Parameters<typeof Agents>[0], { officeFails = false, stations = STATIONS }: { officeFails?: boolean; stations?: OfficeStation[] } = {}) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    if (url.includes('/naya/office')) return officeFails ? json({ error: 'Kantor sibuk.' }, 503) : json({ stations: STATIONS, summary: {}, fetchedAt: RUNTIME.fetchedAt })
+    if (url.includes('/naya/office')) return officeFails ? json({ error: 'Kantor sibuk.' }, 503) : json({ stations, summary: {}, fetchedAt: RUNTIME.fetchedAt })
     return json({ error: 'Tidak dikenal.' }, 404)
   }))
   const host = document.createElement('div')
@@ -92,6 +92,20 @@ describe('Agent page (Fase 5A)', () => {
     await act(async () => { retry.click() })
     expect(onRefresh).toHaveBeenCalledTimes(1)
     expect(text(host)).toContain('Roster Agent Naya')
+  })
+
+  it('says what each agent is doing in Indonesian, without the state twice (Bug #3)', async () => {
+    const host = await mount({ runtime: RUNTIME }, { stations: [
+      station('naya', 'Naya', 'Reviewing', { activity: 'Reviewing: Draf artikel Q4' }),
+      station('ceo', 'CEO', 'Idle', { activity: 'On a break · gateway stopped' }),
+      station('pm', 'PM', 'Working', { activity: 'Kanban: Riset prospek' }),
+      station('opencode', 'Coder', 'Working', { activity: 'Using tools' }),
+      station('claude-code', 'Coder', 'Idle', { activity: 'On a break' }),
+    ] })
+    const inOffice = [...host.querySelectorAll('.ny-agent-props > div:last-child dd')].map((node) => node.textContent)
+    expect(inOffice).toEqual(['Mereview · Draf artikel Q4', 'Santai · Sedang istirahat · gerbang berhenti', 'Bekerja · Mengerjakan: Riset prospek', 'Bekerja · Memakai alat', 'Santai · Sedang istirahat'])
+    const page = text(host)
+    for (const english of ['Reviewing', 'On a break', 'gateway stopped', 'Kanban:', 'Using tools', 'Mereview · Mereview']) expect(page).not.toContain(english)
   })
 
   it('marks stale data in the toolbar and a banner', async () => {

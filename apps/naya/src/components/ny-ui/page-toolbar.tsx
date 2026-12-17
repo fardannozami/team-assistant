@@ -33,10 +33,11 @@ export interface PageSync {
  * of BoardToolbar (32px tall, 6px corners; 44px on phones) without its board switcher and "Instruksi Baru".
  * Left: `leading` (tabs, a select), search, `filter` (a FilterPopover). Right: refresh/stale, `actions`.
  * `chips` (ActiveFilterChips) go on a row below; an empty row takes no space. The h1 is visually hidden:
- * the page name is the breadcrumb in the top bar, as on Papan Tugas and Tugas Saya.
+ * the page name is the breadcrumb in the top bar, as on Papan Tugas and Tugas Saya. Without `heading` no h1
+ * is rendered (a page with tabs, Job Analyzer, keeps its one h1 above the tabs).
  */
 export function PageToolbar({ heading, leading, search, filter, sync, actions, chips }: {
-  heading: string
+  heading?: string
   leading?: ReactNode
   search?: PageSearch
   filter?: ReactNode
@@ -50,7 +51,7 @@ export function PageToolbar({ heading, leading, search, filter, sync, actions, c
   const when = sync?.fetchedAt ? <>Diperbarui <span className="ny-num">{formatTime(sync.fetchedAt)}</span></> : null
   return <div className="ny-pagebar-wrap">
     <div className="ny-pagebar">
-      <h1 className="ny-sr-only">{heading}</h1>
+      {heading && <h1 className="ny-sr-only">{heading}</h1>}
       <div className="ny-pagebar-start">
         {leading}
         {search && <div className="ny-pagebar-search" role="search">

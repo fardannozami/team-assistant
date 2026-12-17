@@ -6,6 +6,20 @@
    Control scale: 32px tall (--ny-control-h), 6px corners (--ny-radius-control), 16px icons, 13px text;
    44px tall on phones (--ny-tap). Nothing on the control scale is a pill. */
 
+/* ---------- One scrollbar for every scroller of the redesign ----------
+   Thin, a faint thumb on a transparent track (the board column, R-F2); an inner scroller shows its thumb
+   clearer on hover. Applies to the page itself, sheets, drawers, popovers, lists and textareas. Zero
+   specificity, so a scroller that hides its bar (scrollbar-width: none, Radix Select viewport) still wins.
+   Kantor's stage (.app-office .ny-main, FREEZE) and the page behind it keep the browser default; because
+   scrollbar-color is inherited, that stage is reset explicitly. Safari before 18.2 reads ::-webkit-scrollbar. */
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *)) { scrollbar-color: var(--ny-scrollbar-thumb) transparent; scrollbar-width: thin; }
+:where(:not(html, body, .app-office .ny-main, .app-office .ny-main *)):hover { scrollbar-color: var(--ny-scrollbar-thumb-hover) transparent; }
+.app-office .ny-main { scrollbar-color: auto; scrollbar-width: auto; }
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar { height: 6px; width: 6px; }
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar-track { background: transparent; }
+:where(:not(html:has(.app-office), .app-office .ny-main, .app-office .ny-main *))::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb); border-radius: var(--ny-radius-pill); }
+:where(:not(html, body, .app-office .ny-main, .app-office .ny-main *)):hover::-webkit-scrollbar-thumb { background: var(--ny-scrollbar-thumb-hover); }
+
 /* ---------- Type: clean system sans, smooth, tabular figures for numbers ---------- */
 
 :is(.ny-board-page, .ny-modal, .ny-popover, .ny-select-content, .ny-tooltip, .ny-header, .ny-drawer) {
@@ -22,6 +36,9 @@
 :is(.ny-btn, .ny-icon-btn, .ny-select-trigger, .ny-tabs-trigger, .ny-input-clear):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
 :is(.ny-input, .ny-textarea):focus-visible { border-color: var(--ny-focus); outline: 2px solid var(--ny-focus); outline-offset: -1px; }
 :is(.ny-btn, .ny-icon-btn, .ny-select-trigger, .ny-tabs-trigger, .ny-input-clear):focus:not(:focus-visible) { outline: none; }
+/* A tab picked with the mouse: no keyboard ring (Radix focuses it from script, see ny-ui/tabs.tsx). Four
+   classes so it beats the page-wide `.ny-page / .ny-modal :is(button, [tabindex]):focus-visible` rings. */
+.ny-tabs-list .ny-tabs-trigger[data-pointer-focus]:focus-visible { outline: none; }
 
 /* ---------- Button ---------- */
 
@@ -30,6 +47,9 @@
 .ny-btn > svg { color: var(--ny-text-muted); }
 .ny-btn:hover:not(:disabled) { background: var(--ny-surface-3); }
 .ny-btn:disabled { cursor: not-allowed; opacity: .55; }
+/* Unavailable but still focusable, so a Tooltip can say why (a disabled button gets no hover or focus). */
+.ny-btn[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+.ny-btn[aria-disabled="true"]:hover { background: var(--ny-surface); }
 .ny-btn--primary { background: var(--ny-primary); border-color: var(--ny-primary); color: var(--ny-on-primary); }
 .ny-btn--primary > svg { color: currentColor; }
 .ny-btn--primary:hover:not(:disabled) { background: var(--ny-primary-hover); border-color: var(--ny-primary-hover); }

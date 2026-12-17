@@ -32,6 +32,34 @@ export function agentTitle(id: string, station?: Pick<OfficeStation, 'name'>): s
   return tool && label === 'Coder' ? `Coder · ${tool.name}` : label
 }
 
+/**
+ * The bridge's activity lines in English (mission-control.ts `activityLabel` and its ACTIVITY_LABELS), as this page
+ * says them. Kantor shows the bridge's words as they are (Office.tsx, office-state.ts are not touched).
+ */
+const ACTIVITY_TEXT: Record<string, string> = {
+  'On a break · gateway stopped': 'Sedang istirahat · gerbang berhenti',
+  'On a break': 'Sedang istirahat',
+  'Replying to a chat': 'Membalas chat',
+  'Running a scheduled job': 'Menjalankan tugas terjadwal',
+  'Using tools': 'Memakai alat',
+  'Working on a request': 'Mengerjakan permintaan',
+  'Building via OpenCode': 'Membangun lewat OpenCode',
+}
+
+/**
+ * What an agent is doing, after its office state ("Mereview · <judul>"): "Kanban: <judul>" reads "Mengerjakan:
+ * <judul>", and "Reviewing: <judul>" is the title alone, since the state before it already says "Mereview".
+ * Lines the bridge writes in Indonesian ("Bekerja di …") stay as they are. Undefined when there is nothing.
+ */
+export function stationActivity(station: Pick<OfficeStation, 'state' | 'activity'>): string | undefined {
+  const activity = station.activity?.trim()
+  if (!activity) return undefined
+  const [, prefix, title] = /^(Kanban|Reviewing):\s*([\s\S]*)$/.exec(activity) ?? []
+  if (prefix === 'Kanban') return title ? `Mengerjakan: ${title}` : undefined
+  if (prefix === 'Reviewing') return !title ? undefined : station.state === 'Reviewing' ? title : `Mereview: ${title}`
+  return ACTIVITY_TEXT[activity] ?? activity
+}
+
 /** Every Hermes profile, then the coding tools that are installed. */
 export function agentCards(runtime: RuntimeSnapshot): AgentCard[] {
   const profiles = runtime.profiles.availability === 'available' ? runtime.profiles.data : []

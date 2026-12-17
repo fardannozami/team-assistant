@@ -561,3 +561,72 @@ describe('TaskDetailDrawer: below 1024px (tablet and phone)', () => {
     expect(drawer()!.querySelector('.ny-summary-bar .ny-select-trigger')).toBeNull()
   })
 })
+
+// What the real bridge sends that the old mock did not (parity audit): the approval sentence in `result` once a
+// card is done, the agent's work in its latest comment, and event payloads as JSON text.
+describe('TaskDetailDrawer: against the real bridge (audit)', () => {
+  const DOC = '## Laporan mingguan\n\nTiga proyek **on track**, satu berisiko.'
+  const swap = (id: string, detail: TaskDetail) => { const before = DETAILS[id]!; DETAILS[id] = detail; return () => { DETAILS[id] = before } }
+  const resultSection = () => drawer()!.querySelector<HTMLElement>('section[aria-labelledby="ny-result-title"]')
+
+  it('keeps the agent\'s work under Hasil Kerja after approval, not "Disetujui oleh …" (Temuan #2)', async () => {
+    const restore = swap('t_done', base('t_done', {
+      result: 'Disetujui oleh Raka Pratama (Owner): Semua 1 item checklist Selesai.',
+      comments: [{ author: 'naya-2c', body: DOC }, { author: 'Raka Pratama (Owner)', body: 'Oke, terima kasih.' }],
+    }))
+    try {
+      await mount(OWNER)
+      await openCard('Laporan mingguan')
+      const section = resultSection()!
+      expect(section.querySelector('h3')?.textContent).toBe('Hasil Kerja')
+      expect(section.textContent).toContain('Tiga proyek on track, satu berisiko.')
+      expect(section.querySelector('strong')?.textContent).toBe('on track')
+      expect(section.textContent).not.toContain('Disetujui oleh')
+      expect(section.textContent).not.toContain('Pratinjau dipotong')
+    } finally { restore() }
+  })
+
+  it('says when the work shown is cut at 4,000 characters, and hides an approval with no work behind it', async () => {
+    const restore = swap('t_done', base('t_done', { result: 'Disetujui oleh Raka Pratama (Owner)', comments: [{ author: 'naya-2c', body: `## Panjang\n\n${'a'.repeat(4_000)}`.slice(0, 4_000) }] }))
+    try {
+      await mount(OWNER)
+      await openCard('Laporan mingguan')
+      expect(resultSection()?.textContent).toContain('Pratinjau dipotong di 4.000 karakter. Unduh hasil untuk versi lengkap.')
+    } finally { restore() }
+    act(() => root!.unmount()); root = undefined; document.body.replaceChildren()
+
+    const again = swap('t_done', base('t_done', { result: 'Disetujui oleh Raka Pratama (Owner): Semua 1 item checklist Selesai.', comments: [{ author: 'Raka Pratama (Owner)', body: 'Catatan' }] }))
+    try {
+      await mount(OWNER)
+      await openCard('Laporan mingguan')
+      expect(resultSection()).toBeNull()
+      expect(text()).not.toContain('Disetujui oleh')
+    } finally { again() }
+  })
+
+  it('reads JSON event payloads in Riwayat instead of showing them raw (Temuan #3)', async () => {
+    const reason = `Butuh akses API ${'x'.repeat(500)}`
+    const restore = swap('t_todo', base('t_todo', {
+      events: [
+        { kind: 'created', detail: 'Raka Pratama', createdAt: '2026-12-13T03:00:00.000Z' },
+        { kind: 'claimed', detail: '{"profile":"claude"}', createdAt: '2026-12-13T03:01:00.000Z' },
+        { kind: 'handoff', detail: '{"status":"review","summary":"Draf siap"}' },
+        { kind: 'blocked', detail: JSON.stringify({ reason, run_id: 7 }).slice(0, 400) },
+      ],
+    }))
+    try {
+      await mount(OWNER)
+      await openCard('Riset prospek FMCG')
+      const tab = [...drawer()!.querySelectorAll<HTMLElement>('[role="tab"]')].find((node) => node.textContent?.startsWith('Riwayat'))!
+      await act(async () => { tab.focus() })
+      const details = [...drawer()!.querySelectorAll('[role="tabpanel"][data-state="active"] .ny-history-detail')].map((node) => node.textContent ?? '')
+      expect(details[0]).toBe('Raka Pratama')
+      expect(details[1]).not.toMatch(/[{}"]|profile/)
+      expect(details[1]!.length).toBeGreaterThan(0)
+      expect(details[2]).toBe('Status: Menunggu review · Ringkasan: Draf siap')
+      expect(details[3]).toMatch(/^Alasan: Butuh akses API x+…$/)
+      for (const detail of details) expect(detail).not.toContain('{')
+    } finally { restore() }
+  })
+})
+

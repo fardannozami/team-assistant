@@ -61,6 +61,7 @@ async function mount({ videos = () => json({ videos: VIDEOS, fetchedAt: '2026-12
     if (method === 'GET' && path === 'videos/settings') return settings()
     if (method === 'GET' && path === 'brands') return json({ brands: [{ id: 'b-digdaya', name: 'Digdaya', isDefault: true }], canEdit: true })
     if (method === 'GET' && /^videos\/[^/]+\/file$/.test(path)) return new Response(new Blob(['x'], { type: 'image/jpeg' }), { status: 200 })
+    if (method === 'PUT' && path === 'videos/settings') return json(SETTINGS)
     if (method === 'POST' && path === 'videos') return json({ id: 'v-new' }, 201)
     if (method === 'POST') return json({ ok: true })
     if (method === 'DELETE') return json({ ok: true })
@@ -280,5 +281,19 @@ describe('Konten page (Fase 5B)', () => {
     const host = await mount()
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
     expect(document.activeElement).toBe(host.querySelector('#ny-content-search'))
+  })
+
+  it('sends the saved publish status when the WordPress account is changed, so the API checks the right rights (edge case)', async () => {
+    const host = await mount({ settings: () => json({ ...SETTINGS, wordpress: { ...SETTINGS.wordpress, postStatus: 'publish' } }) })
+    const settings = host.querySelector<HTMLElement>('.ny-settings')!
+    await click([...settings.querySelectorAll<HTMLButtonElement>('.ny-accordion-trigger')].find((node) => node.textContent?.startsWith('WordPress')))
+    await click(buttonIn(settings, 'Ganti akun'))
+    await type(settings.querySelector<HTMLInputElement>('#ny-wordpress-url')!, 'https://blog-baru.digdaya.test')
+    await type(settings.querySelector<HTMLInputElement>('#ny-wordpress-username')!, 'editor-baru')
+    await type(settings.querySelector<HTMLInputElement>('#ny-wordpress-password')!, 'abcd efgh ijkl mnop')
+    await click(buttonIn(settings, 'Hubungkan'))
+    expect(calls.find((call) => call.method === 'PUT' && call.path === 'videos/settings')?.body).toEqual({
+      wordpressUrl: 'https://blog-baru.digdaya.test', wordpressUsername: 'editor-baru', wordpressAppPassword: 'abcd efgh ijkl mnop', wordpressPostStatus: 'publish',
+    })
   })
 })

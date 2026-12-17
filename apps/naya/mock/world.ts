@@ -3,7 +3,7 @@
 // request comes in, so cards, content and jobs move on by themselves while the pages poll.
 // Reloading the page starts over from fixtures.ts.
 
-import { nayaBrandCompleteness, nayaBrandGaps, nayaBrandMarker, nayaNextStep, type NayaBrandInput } from '@repo/shared'
+import { NAYA_JOB_FIELDS, NAYA_PROPOSAL_STATUSES, nayaBrandCompleteness, nayaBrandGaps, nayaBrandMarker, nayaNextStep, type NayaBrandInput, type nayaJobImportSchema } from '@repo/shared'
 import { rosterAgent } from '@repo/shared/naya-roster'
 import type { Me } from '../src/access.ts'
 import type { Brand } from '../src/pages/brands/brand-model.ts'
@@ -61,13 +61,19 @@ export const world = {
   tasks: seeded(() => (SCENARIO === 'ramai' ? [...F.initialTasks(), ...F.crowdTasks()] : F.initialTasks())),
   videos: seeded(F.initialVideos),
   jobs: seeded(F.initialJobs),
-  brands: seeded(() => F.BRANDS.map((brand) => ({ ...brand }))),
+  // "Ramai" adds twelve brands (fifteen in all, long names included) for the Panduan Brand rail and picker.
+  brands: seeded(() => [...F.BRANDS, ...(SCENARIO === 'ramai' ? F.crowdBrands() : [])].map((brand) => ({ ...brand }))),
   // "Sebagian gagal" also shows Konten with Instagram not postable by the server (API_PUBLIC_URL unset).
   videoSettings: SCENARIO === 'sebagian' ? { ...structuredClone(F.VIDEO_SETTINGS), instagram: { ...F.VIDEO_SETTINGS.instagram, available: false } } : structuredClone(F.VIDEO_SETTINGS),
   jobSettings: { ...F.JOB_SETTINGS },
   media: new Map<string, Blob>(),
   jobImages: new Map<string, Blob>(),
+  /** Who approved a card ("Raka Pratama (Owner)"): Hermes keeps it in the card's result (kanban-write.ts approve). */
+  approvals: new Map<string, string>(),
 }
+
+/** A person as the bridge writes them into Hermes, "Name (Role)" (kanban-write.ts author); agents go by their code. */
+export const who = (persona: Pick<F.Persona, 'name' | 'role'>) => `${persona.name}${persona.role ? ` (${persona.role})` : ''}`
 let sequence = 0
 const next = () => ++sequence
 
@@ -282,7 +288,8 @@ export function decide(task: TaskRecord, itemId: string, status: ChecklistStatus
   if (outcome === 'approve') {
     task.status = 'done'
     task.completedAt = now
-    task.comments.push({ author: persona.name, body: `Semua ${task.items.length} item checklist Selesai.`, createdAt: now })
+    // Like the API: no comment, the approval goes to Hermes as the card's result ("Disetujui oleh …: …").
+    world.approvals.set(task.id, who(persona))
     return outcome
   }
   const handoff = task.items
@@ -292,7 +299,7 @@ export function decide(task: TaskRecord, itemId: string, status: ChecklistStatus
   for (const item of task.items) if (item.status !== 'done') Object.assign(item, { status: 'in_progress', decidedAt: null, handedAt: null, updatedAt: now, version: item.version + 1 })
   if (outcome === 'changes') {
     task.status = 'running'
-    task.comments.push({ author: persona.name, body: handoff, createdAt: now })
+    task.comments.push({ author: who(persona), body: handoff, createdAt: now })
     later(15_000, () => handOver(task))
   } else {
     task.status = 'blocked'
@@ -309,7 +316,7 @@ export function review(task: TaskRecord, action: 'reject' | 'retry', note: strin
     task.comments.push({ author: 'naya', body: `BLOCKED: [Ditolak oleh ${persona.name}] ${note.trim()}`, createdAt: now })
     return
   }
-  if (note?.trim()) task.comments.push({ author: persona.name, body: note.trim(), createdAt: now })
+  if (note?.trim()) task.comments.push({ author: who(persona), body: note.trim(), createdAt: now })
   task.status = 'ready'
   task.lastError = undefined
   work(task, 4_000, 18_000)
@@ -448,27 +455,63 @@ function finishJob(job: Job) {
   })
 }
 
-export function importJobs(proposals: Record<string, unknown>[], persona: F.Persona): number {
+/**
+ * As the API's import (apps/api jobs.ts): the records (already checked against nayaJobImportSchema) become finished
+ * analyses keyed on `externalId` = the record's id, so the same file twice updates them, while a file exported
+ * here (whose ids are row ids, `externalId` null) would add copies, as it does there. No analysis, link or page
+ * text comes with them, so "Analisis ulang" has nothing to read when the file had no fields either.
+ */
+export function importJobs(proposals: ReturnType<typeof nayaJobImportSchema.parse>['proposals'], persona: F.Persona): number {
+  const text = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null)
   let saved = 0
-  for (const record of proposals) {
-    const externalId = String(record.id ?? '') || null
-    const existing = externalId ? world.jobs.find((job) => job.externalId === externalId || job.id === externalId) : undefined
-    const score = typeof record.score === 'object' && record.score ? Number((record.score as { total?: unknown }).total) : Number(record.score)
-    const patch: Partial<Job> = {
-      ...(typeof record.title === 'string' ? { title: record.title } : {}),
-      ...(typeof record.status === 'string' ? { proposalStatus: record.status as Job['proposalStatus'] } : {}),
-      ...(typeof record.format === 'string' ? { proposalFormat: record.format } : {}),
-      ...(typeof record.sentDate === 'string' ? { sentDate: record.sentDate } : {}),
-      ...(Number.isFinite(score) ? { score } : {}),
+  for (const item of proposals) {
+    const raw = (item.fields ?? {}) as Record<string, unknown>
+    const fields = Object.fromEntries(NAYA_JOB_FIELDS.flatMap((key) => (typeof raw[key] === 'string' && raw[key] ? [[key, (raw[key] as string).slice(0, 20_000)]] : []))) as Job['fields']
+    const created = item.createdAt && !Number.isNaN(Date.parse(item.createdAt)) ? new Date(item.createdAt).toISOString() : iso()
+    const values = {
+      platform: text(item.platform, 60) ?? 'Upwork', fields, extra: text(raw.extra, 5000), status: 'done' as const, title: text(item.title, 300) ?? fields.title ?? 'Untitled job',
+      score: typeof item.score?.total === 'number' ? Math.max(0, Math.min(100, Math.round(item.score.total))) : null,
+      result: {
+        criteria: (item.score?.details ?? []).slice(0, 10).map((detail) => ({ name: detail.name.slice(0, 80), score: Math.round(detail.score), max: Math.round(detail.max) || 1, reason: (detail.reason ?? '').slice(0, 600) })),
+        redFlags: (item.score?.redFlags ?? []).slice(0, 15).map((flag) => flag.slice(0, 300)), questions: [], imported: true,
+      },
+      proposalText: text(item.proposalText, 10_000),
+      proposalStatus: ((NAYA_PROPOSAL_STATUSES as readonly string[]).includes(item.status ?? '') ? item.status : 'Draft') as Job['proposalStatus'],
+      proposalFormat: text(item.format, 100),
+      sentDate: typeof item.sentDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(item.sentDate) ? item.sentDate.slice(0, 10) : null,
+      finishedAt: created,
     }
-    if (existing) Object.assign(existing, patch)
+    const existing = world.jobs.find((job) => job.externalId === item.id)
+    if (existing) Object.assign(existing, values)
     else {
-      const base = F.jobFromSeed({ n: 950 + next(), title: String(record.title ?? 'Proposal impor'), score: Number.isFinite(score) ? score : 70, createdDaysAgo: 0 })
-      world.jobs.unshift({ ...base, ...patch, id: uuid(), externalId, createdBy: persona.name, result: base.result && { ...base.result, imported: true } })
+      world.jobs.unshift({
+        ...values, id: uuid(), externalId: item.id, createdBy: persona.name, createdAt: created, jobUrl: null, error: null, decision: null, winChance: null, goal: 2,
+        tag: null, startedAt: null, pageText: null, imageSections: [], analysis: null,
+      })
     }
     saved++
   }
   return saved
+}
+
+/** Like PUT /naya/jobs/:id: a status other than Draft without a date gets today's (UTC), unless the record has one. */
+export function updateJob(job: Job, input: { proposalStatus?: Job['proposalStatus']; proposalFormat?: string | null; proposalText?: string | null; sentDate?: string | null; tag?: string | null }) {
+  // The API reads the row's date as it was before this update: an emptied date stays empty.
+  const before = job.sentDate
+  if (input.proposalStatus) job.proposalStatus = input.proposalStatus
+  if (input.proposalFormat !== undefined) job.proposalFormat = input.proposalFormat || null
+  if (input.proposalText !== undefined) job.proposalText = input.proposalText || null
+  if (input.tag !== undefined) job.tag = input.tag || null
+  if (input.sentDate !== undefined) job.sentDate = input.sentDate
+  if (input.proposalStatus && input.proposalStatus !== 'Draft' && !input.sentDate && !before) job.sentDate = iso().slice(0, 10)
+}
+
+/** Like POST /naya/jobs/:id/retry, with its two refusals. */
+export function retryJob(job: Job) {
+  if (job.status === 'queued' || job.status === 'running') throw new HttpError(409, 'Analisis ini masih berjalan.')
+  if (job.externalId && !job.pageText && !job.jobUrl && !Object.keys(job.fields).length) throw new HttpError(409, 'Data impor ini tidak punya isi job untuk dianalisis ulang.')
+  Object.assign(job, { status: 'queued', error: null, startedAt: null, finishedAt: null })
+  analyze(job, 3_000, 15_000)
 }
 
 /* ---------- Brand Bible ---------- */

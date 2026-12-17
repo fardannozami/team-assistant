@@ -8,7 +8,7 @@ import { usePeople } from '../../../people.ts'
 import type { CardSummary, Task } from '../../../types.ts'
 import { BlockedResolutionBanner } from './BlockedResolutionBanner.tsx'
 import { ChecklistReviewPanel } from './ChecklistReviewPanel.tsx'
-import { breadcrumbOf, canRejectCard, canRetryCard, mayAssign, reviewFirst } from './detail-model.ts'
+import { breadcrumbOf, canRejectCard, canRetryCard, mayAssign, resolveResult, reviewFirst } from './detail-model.ts'
 import type { Mutate, Notice } from './detail-types.ts'
 import { DraftGuard } from './draft-guard.tsx'
 import { InstructionSection } from './InstructionSection.tsx'
@@ -73,8 +73,10 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   }
   const folded = reviewFirst(status)
   const checklistSection = checklist && (folded || checklist.items.length > 0 || checklist.continuesFrom) && <ChecklistReviewPanel checklist={checklist} mutate={mutate}/>
+  // The agent's work, not the approval sentence Hermes keeps in `result` once the card is approved.
+  const work = resolveResult(detail)
   const result = <>
-    {detail?.result && <ResultMarkdownViewer text={detail.result}/>}
+    {work && <ResultMarkdownViewer text={work.text} note={work.truncated ? 'Pratinjau dipotong di 4.000 karakter. Unduh hasil untuk versi lengkap.' : undefined}/>}
     <ResultDownloads task={task} version={version}/>
     <ResultAttachments task={task} version={version}/>
   </>
