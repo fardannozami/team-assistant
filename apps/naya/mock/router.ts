@@ -1,7 +1,7 @@
 // Answers Naya's API calls (`/__mock/naya/*`, what `/api/*` maps to in mock mode) with the shapes
 // the real API (apps/api/src/modules/naya) returns, including its per-role refusals.
 
-import { nayaBrandPrompt, nayaBrandSchema, type NayaBrandInput } from '@repo/shared'
+import { nayaBrandPrompt, nayaBrandSchema, nayaJobImportSchema, nayaJobSchema, nayaJobUpdateSchema, type NayaBrandInput } from '@repo/shared'
 import type { Me } from '../src/access.ts'
 import { inputOf, type BrandInput } from '../src/pages/brands/brand-model.ts'
 import type { Job, Section } from '../src/pages/jobs/job-model.ts'
@@ -187,12 +187,42 @@ on('GET', 'tasks', ({ persona }) => {
   return json({ tasks: available(tasks), boards, ...(failedBoards.length ? { failedBoards } : {}), fetchedAt: now() })
 })
 
+/** An event payload as the bridge sends it: JSON text cut at 400 characters (mission-control.ts clean). */
+const payload = (value: Record<string, unknown>) => JSON.stringify(value).slice(0, 400)
+
+/**
+ * The comments as Hermes holds them: the agent's work is its latest comment (what the export and the bridge's
+ * deliverable read), cut at 4,000 characters in the detail. The world keeps that work in `result`, so it is put
+ * into the agent's latest comment here (or added as one).
+ */
+function hermesComments(task: W.TaskRecord): TaskDetail['comments'] {
+  const comments = task.comments.map((comment) => ({ ...comment, body: comment.body.slice(0, 4000) }))
+  if (!task.result || !task.assignee) return comments
+  let at = comments.length - 1
+  while (at >= 0 && (comments[at]!.author !== task.assignee || comments[at]!.body.startsWith('BLOCKED:'))) at--
+  if (at >= 0) comments[at] = { ...comments[at]!, body: `${task.comments[at]!.body}\n\n${task.result}`.slice(0, 4000) }
+  else comments.push({ author: task.assignee, body: task.result.slice(0, 4000), createdAt: task.items[0]?.handedAt ?? task.completedAt ?? task.startedAt })
+  return comments
+}
+
+/** Hermes's `result`: the latest summary while the card is worked on, the reviewer's approval once it is done (kanban-write.ts). */
+function hermesResult(task: W.TaskRecord): string | undefined {
+  if (task.status === 'done') {
+    const persona = Object.values(F.PERSONAS).find((item) => item.employeeId === task.pic)
+    const person = F.PEOPLE.find((item) => item.id === task.pic)
+    const approver = W.world.approvals.get(task.id) ?? (persona ? W.who(persona) : person ? W.who({ name: person.name, role: person.team ?? '' }) : 'Reviewer')
+    return `Disetujui oleh ${approver}: Semua ${task.items.length} item checklist Selesai.`
+  }
+  return task.result ? 'Hasil diserahkan untuk review.' : undefined
+}
+
 function detail(task: W.TaskRecord): TaskDetail {
-  const events: TaskDetail['events'] = [{ kind: 'created', detail: task.createdBy, createdAt: task.createdAt }]
-  if (task.startedAt) events.push({ kind: 'claimed', detail: task.assignee, createdAt: task.startedAt, runId: `run_${task.id}` })
-  if (task.status === 'review') events.push({ kind: 'handoff', detail: 'Menunggu review PIC', createdAt: task.items[0]?.handedAt ?? undefined, runId: `run_${task.id}` })
-  if (task.status === 'blocked') events.push({ kind: 'blocked', detail: task.lastError ?? 'Ditahan', runId: `run_${task.id}` })
-  if (task.completedAt) events.push({ kind: 'completed', createdAt: task.completedAt, runId: `run_${task.id}` })
+  // Payloads are JSON, as Hermes sends them ({"profile":"naya-2a"}); a long reason is cut mid-string.
+  const events: TaskDetail['events'] = [{ kind: 'created', detail: payload({ created_by: task.createdBy }), createdAt: task.createdAt }]
+  if (task.startedAt) events.push({ kind: 'claimed', detail: payload({ profile: task.assignee }), createdAt: task.startedAt, runId: `run_${task.id}` })
+  if (task.status === 'review') events.push({ kind: 'handoff', detail: payload({ status: 'review', summary: 'Menunggu review PIC' }), createdAt: task.items[0]?.handedAt ?? undefined, runId: `run_${task.id}` })
+  if (task.status === 'blocked') events.push({ kind: 'blocked', detail: payload({ reason: task.lastError ?? 'Ditahan', run_id: `run_${task.id}` }), runId: `run_${task.id}` })
+  if (task.completedAt) events.push({ kind: 'completed', detail: payload({ status: 'done' }), createdAt: task.completedAt, runId: `run_${task.id}` })
   const runs: TaskDetail['runs'] = task.startedAt ? [{
     id: `run_${task.id}`, profile: task.assignee, status: task.status === 'running' ? 'running' : 'finished',
     outcome: task.status === 'blocked' ? 'blocked' : task.status === 'running' ? undefined : 'completed',
@@ -200,8 +230,8 @@ function detail(task: W.TaskRecord): TaskDetail {
   }] : []
   return {
     id: task.id, title: task.title, status: task.status, assignee: task.assignee, priority: task.priority, skills: task.skills, model: task.model,
-    createdAt: task.createdAt, createdBy: task.createdBy, startedAt: task.startedAt, completedAt: task.completedAt, body: task.body, result: task.result,
-    lastError: task.lastError, parents: task.parents, children: task.children, comments: task.comments, events, runs,
+    createdAt: task.createdAt, createdBy: task.createdBy, startedAt: task.startedAt, completedAt: task.completedAt, body: task.body, result: hermesResult(task),
+    lastError: task.lastError, parents: task.parents, children: task.children, comments: hermesComments(task), events, runs,
   }
 }
 
@@ -457,6 +487,13 @@ on('DELETE', 'videos/:id', (context) => {
 
 /* ---------- Job Analyzer ---------- */
 
+/** A body checked like apps/api parseWith: the schema's result, or a 400 "path: message; path: message". */
+function checked<T>(schema: { safeParse: (data: unknown) => { success: true; data: T } | { success: false; error: { issues: { path: (string | number)[]; message: string }[] } } }, body: unknown): T {
+  const result = schema.safeParse(body)
+  if (!result.success) throw new W.HttpError(400, result.error.issues.map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`).join('; '))
+  return result.data
+}
+
 const findJob = (id: string) => {
   const job = W.world.jobs.find((item) => item.id === id)
   if (!job) throw new W.HttpError(404, 'Analisis tidak ditemukan.')
@@ -471,20 +508,18 @@ on('PUT', 'jobs/settings', (context) => {
   Object.assign(W.world.jobSettings, { profile: text(context.body.profile) ?? W.world.jobSettings.profile, proposalRules: text(context.body.proposalRules) ?? W.world.jobSettings.proposalRules, updatedAt: now(), updatedBy: context.persona.name })
   return json(W.world.jobSettings)
 })
-on('GET', 'jobs/export', (context) => { sees(context, 'jobs'); return json({ proposals: W.world.jobs }) })
+/** Every row in full, as the API's export: nulls included, no `createdBy` or `imageSections`; `externalId` null for a job made here. */
+on('GET', 'jobs/export', (context) => { sees(context, 'jobs'); return json({ exportedAt: now(), proposals: W.world.jobs.map((job) => omit(job, ['createdBy', 'imageSections'])) }) })
+/** Checked with nayaJobImportSchema like the API: a `null` (format, title, score…) or an empty id is a 400, and so are over 1000 records. */
 on('POST', 'jobs/import', (context) => {
   sees(context, 'jobs')
-  const proposals = context.body.proposals
-  if (!Array.isArray(proposals)) return fail(400, 'Daftar proposal tidak terbaca.')
-  return json({ saved: W.importJobs(proposals as Record<string, unknown>[], context.persona) })
+  return json({ saved: W.importJobs(checked(nayaJobImportSchema, context.body).proposals, context.persona) })
 })
+/** Checked with nayaJobSchema: field lengths (50, 100, 300…), a link without http(s)://, and "at least one input". */
 on('POST', 'jobs', (context) => {
   sees(context, 'jobs')
-  const body = context.body
-  const job = W.createJob({
-    platform: text(body.platform), jobUrl: text(body.jobUrl), pageText: text(body.pageText), fields: (body.fields ?? {}) as Job['fields'], extra: text(body.extra),
-    goal: Number(body.goal) || 2, images: Array.isArray(body.images) ? (body.images as { section: Section; dataUrl: string }[]) : [],
-  }, context.persona)
+  const input = checked(nayaJobSchema, context.body)
+  const job = W.createJob({ ...input, fields: input.fields as Job['fields'], images: input.images as { section: Section; dataUrl: string }[] }, context.persona)
   return json({ id: job.id }, 201)
 })
 on('GET', 'jobs/:id', (context) => { sees(context, 'jobs'); return json(findJob(context.params.id!)) })
@@ -496,18 +531,16 @@ on('GET', 'jobs/:id/images/:section', (context) => {
   if (uploaded) return file(uploaded, uploaded.type)
   return job.imageSections.includes(section as Section) ? file(svgBlob(screenshotSvg(section, job.title ?? 'Job')), 'image/svg+xml') : fail(404, 'Screenshot tidak ada.')
 })
+/** As the API: `{ ok: true }` (not the job), and today's date for a status other than Draft sent without one. */
 on('PUT', 'jobs/:id', (context) => {
   sees(context, 'jobs')
   const job = findJob(context.params.id!)
-  const body = context.body
-  for (const field of ['proposalStatus', 'proposalFormat', 'proposalText', 'sentDate', 'tag'] as const) if (field in body) (job as unknown as Body)[field] = body[field] ?? null
-  return json(job)
+  W.updateJob(job, checked(nayaJobUpdateSchema, context.body))
+  return ok()
 })
 on('POST', 'jobs/:id/retry', (context) => {
   sees(context, 'jobs')
-  const job = findJob(context.params.id!)
-  Object.assign(job, { status: 'queued', error: null, startedAt: null, finishedAt: null })
-  W.analyze(job, 3_000, 15_000)
+  W.retryJob(findJob(context.params.id!))
   return ok()
 })
 on('DELETE', 'jobs/:id', (context) => {
