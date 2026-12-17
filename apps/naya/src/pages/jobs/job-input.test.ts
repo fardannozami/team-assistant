@@ -3,7 +3,7 @@
 import { NAYA_JOB_FIELDS, nayaJobFieldsSchema, nayaJobImportSchema, nayaJobSchema, nayaJobUpdateSchema } from '@repo/shared'
 import { describe, expect, it } from 'vitest'
 import { FIELD_GROUPS } from './job-labels.ts'
-import { batches, canReanalyze, clampFields, cutNotice, IMPORT_BATCH, importSummary, JOB_FIELD_MAX, jobUrlError, needsExistingIds, normalizeJobUrl, prepareImport, REANALYZE_BLOCKED, sentDatePatch, withoutNulls } from './job-input.ts'
+import { batches, canReanalyze, clampFields, cutNotice, IMPORT_BATCH, importSummary, importWouldEmpty, JOB_FIELD_MAX, jobUrlError, normalizeJobUrl, prepareImport, REANALYZE_BLOCKED, sentDatePatch, withoutNulls, workspaceJobs } from './job-input.ts'
 import type { Job, JobFields } from './job-model.ts'
 
 const long = (length: number) => 'a'.repeat(length)
@@ -164,9 +164,10 @@ describe('Impor JSON (Temuan #1)', () => {
 
   it('leaves out records exported from this page that are still here (the API would add a copy)', () => {
     const items = [exportedRow('row-1'), exportedRow('row-9'), { id: 'old-1', title: 'Halaman lama' }]
-    expect(needsExistingIds(items)).toBe(true)
-    expect(needsExistingIds([{ id: 'old-1', title: 'Halaman lama' }, exportedRow('row-1', { externalId: 'old-7' })])).toBe(false)
-    const prepared = prepareImport(items, new Set(['row-1']))
+    const workspace = workspaceJobs([exportedRow('row-1'), exportedRow('row-7', { externalId: 'old-7' }), null, 42])
+    expect([...workspace.ids]).toEqual(['row-1', 'row-7'])
+    expect([...workspace.imported.keys()]).toEqual(['old-7'])
+    const prepared = prepareImport(items, workspace)
     expect(prepared.existing).toBe(1)
     expect(prepared.proposals.map((item) => item.id)).toEqual(['row-9', 'old-1'])
   })
@@ -184,5 +185,108 @@ describe('Impor JSON (Temuan #1)', () => {
   it('says how many went in and what was left out and why', () => {
     expect(importSummary(3, { invalid: 0, existing: 0, generatedIds: 0 })).toBe('3 proposal diimpor atau diperbarui.')
     expect(importSummary(3, { invalid: 2, existing: 1, generatedIds: 4 })).toBe('3 proposal diimpor atau diperbarui. 1 dilewati karena sudah ada di Naya. 2 data dilewati karena bukan proposal yang valid. 4 proposal tanpa id diberi id otomatis.')
+    expect(importSummary(1, { invalid: 0, existing: 1, kept: 2, generatedIds: 0 })).toBe('1 proposal diimpor atau diperbarui. 1 dilewati karena sudah ada di Naya. 2 dilewati agar analisis yang lebih lengkap di Naya tidak tertimpa.')
+  })
+})
+
+/**
+ * What POST /naya/jobs/import writes for one record, line for line from apps/api/src/modules/naya/jobs.ts, after
+ * the record went through nayaJobImportSchema as the API parses it. Kept here so a change on either side shows.
+ */
+function apiWrites(record: unknown) {
+  const item = nayaJobImportSchema.parse({ proposals: [record] }).proposals[0]!
+  const raw = (item.fields ?? {}) as Record<string, unknown>
+  return {
+    score: typeof item.score?.total === 'number' ? Math.max(0, Math.min(100, Math.round(item.score.total))) : null,
+    extra: typeof raw.extra === 'string' && raw.extra.trim() ? raw.extra.trim().slice(0, 5000) : null,
+    result: {
+      criteria: (item.score?.details ?? []).slice(0, 10).map((detail) => ({ name: detail.name.slice(0, 80), score: Math.round(detail.score), max: Math.round(detail.max) || 1, reason: (detail.reason ?? '').slice(0, 600) })),
+      redFlags: (item.score?.redFlags ?? []).slice(0, 15).map((flag) => flag.slice(0, 300)),
+      questions: [] as string[],
+      imported: true,
+    },
+  }
+}
+
+describe('Impor JSON: the analysis of an export survives an import (Bug #1)', () => {
+  const exportedRow = (id: string, over: Record<string, unknown> = {}) => ({
+    id, externalId: null, platform: 'Upwork', jobUrl: null, status: 'done', error: null, title: 'Dashboard SaaS', score: null, decision: 'APPLY', winChance: 'tinggi', goal: 2,
+    pageText: null, fields: { budget: '$30' }, extra: null, result: null, analysis: '## Ringkasan', proposalText: null, proposalStatus: 'Sent', proposalFormat: null,
+    sentDate: '2026-12-09', tag: null, createdAt: '2026-12-10T03:00:00.000Z', startedAt: null, finishedAt: null, updatedAt: '2026-12-10T03:05:00.000Z', ...over,
+  })
+  const CRITERIA = [
+    { name: 'Kecocokan skill', score: 28, max: 30, reason: 'Portofolio SaaS kuat.' },
+    { name: 'Kualitas klien', score: 15, max: 20, reason: 'Pembayaran terverifikasi.' },
+  ]
+  /** A finished analysis as the finish handler stores it (criteria, red flags, questions, category, source note). */
+  const ANALYSIS = { criteria: CRITERIA, redFlags: ['Anggaran di bawah pasar'], questions: ['Siapa pengguna utamanya?'], category: 'Tinggi', sourceNote: 'Dibaca dari teks halaman.' }
+
+  it('moves result.criteria, result.redFlags and extra to where POST /import reads them', () => {
+    const row = exportedRow('8f1e4b1c-0000-4000-8000-000000000002', { score: 82, extra: 'Klien minta mulai minggu ini.', result: ANALYSIS })
+    // Before the fix: only the total went out, and the API rebuilt result from it with nothing in it.
+    expect(apiWrites({ ...withoutNulls(row), score: { total: 82 } }).result).toMatchObject({ criteria: [], redFlags: [] })
+
+    const [record] = prepareImport([row]).proposals
+    expect(record).toEqual(expect.objectContaining({ score: { total: 82, details: CRITERIA, redFlags: ANALYSIS.redFlags }, fields: { budget: '$30', extra: 'Klien minta mulai minggu ini.' } }))
+    // Moved, not copied: the API does not read these two where the export keeps them.
+    expect(record).not.toHaveProperty('result')
+    expect(record).not.toHaveProperty('extra')
+    expect(nayaJobImportSchema.safeParse({ proposals: [record] }).success).toBe(true)
+
+    const written = apiWrites(record)
+    expect(written.score).toBe(82)
+    expect(written.extra).toBe('Klien minta mulai minggu ini.')
+    expect(written.result.criteria).toEqual(CRITERIA)
+    expect(written.result.redFlags).toEqual(ANALYSIS.redFlags)
+    // The limit of POST /import itself (no place for them in its payload): questions and the source note are not
+    // brought back. A record already here that has them is not written over (next test).
+    expect(written.result.questions).toEqual([])
+  })
+
+  it('keeps what a record already has in score, and restores criteria even without a total', () => {
+    const own = { name: 'Dari berkas', score: 9, max: 10 }
+    const [kept, unscored] = prepareImport([
+      { id: 'old-1', title: 'Halaman lama', score: { total: 70, details: [own] }, result: ANALYSIS, fields: { extra: 'Isian sendiri' }, extra: 'Dari ekspor' },
+      exportedRow('8f1e4b1c-0000-4000-8000-000000000003', { score: null, result: { criteria: [CRITERIA[0], { name: 'Rusak' }], redFlags: [], questions: [] } }),
+    ]).proposals
+    expect(kept).toMatchObject({ score: { total: 70, details: [own], redFlags: ANALYSIS.redFlags }, fields: { extra: 'Isian sendiri' } })
+    expect(unscored!.score).toEqual({ details: [CRITERIA[0]] })
+    expect(apiWrites(unscored)).toMatchObject({ score: null, result: { criteria: [CRITERIA[0]], redFlags: [] } })
+    // Nothing to restore: the record goes out as before.
+    expect(prepareImport([exportedRow('8f1e4b1c-0000-4000-8000-000000000004', { score: 64, result: { criteria: [], redFlags: [], questions: [] } })]).proposals[0]!.score).toEqual({ total: 64 })
+  })
+
+  it('leaves a record already here alone when the import would empty a fuller analysis', () => {
+    const IMPORTED = { criteria: [CRITERIA[0]], redFlags: ['Anggaran di bawah pasar'], questions: [], imported: true }
+    const workspace = workspaceJobs([
+      // Analysed again after an import: it has questions and a source note now.
+      exportedRow('row-7', { externalId: 'old-7', score: 74, result: ANALYSIS }),
+      exportedRow('row-8', { externalId: 'old-8', score: 66, result: IMPORTED }),
+      exportedRow('row-9', { externalId: 'old-9', score: 50, result: IMPORTED }),
+    ])
+    const prepared = prepareImport([
+      { id: 'old-7', title: 'Halaman lama', status: 'Hired', score: 74 },
+      // This page's own export of row-7 goes out under its externalId: the same record, with its questions.
+      exportedRow('row-7', { externalId: 'old-7', score: 74, result: ANALYSIS }),
+      exportedRow('row-8', { externalId: 'old-8', score: 66, result: IMPORTED }),
+      { id: 'old-9', title: 'Tanpa skor' },
+      { id: 'old-10', title: 'Baru' },
+    ], workspace)
+    expect(prepared.kept).toBe(3)
+    // Imported and unchanged since: the same analysis goes back, nothing is lost.
+    expect(prepared.proposals.map((item) => item.id)).toEqual(['old-8', 'old-10'])
+    expect(apiWrites(prepared.proposals[0]).result).toEqual(IMPORTED)
+    expect(nayaJobImportSchema.safeParse({ proposals: prepared.proposals }).success).toBe(true)
+  })
+
+  it('names what an import would empty', () => {
+    const record = { id: 'old-1', score: { total: 70, details: [CRITERIA[0]], redFlags: ['x'] } }
+    expect(importWouldEmpty({ score: 70, result: { criteria: [CRITERIA[0]], redFlags: ['x'], questions: [], imported: true } }, record)).toBe(false)
+    expect(importWouldEmpty({ score: null, result: null }, { id: 'old-1' })).toBe(false)
+    expect(importWouldEmpty({ score: 70, result: { criteria: [], redFlags: [], questions: ['Kapan mulai?'] } }, record)).toBe(true)
+    expect(importWouldEmpty({ score: 70, result: { criteria: [], redFlags: [], questions: [], sourceNote: 'Dari teks halaman.' } }, record)).toBe(true)
+    expect(importWouldEmpty({ score: 70, result: { criteria: [CRITERIA[0]], redFlags: [], questions: [] } }, { id: 'old-1', score: { total: 70 } })).toBe(true)
+    expect(importWouldEmpty({ score: 70, result: { criteria: [], redFlags: ['x'], questions: [] } }, { id: 'old-1', score: { total: 70 } })).toBe(true)
+    expect(importWouldEmpty({ score: 70, result: null }, { id: 'old-1' })).toBe(true)
   })
 })

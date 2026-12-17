@@ -125,8 +125,68 @@ function stableHash(text: string): string {
 /** A record this page exported itself: it carries `externalId: null` and its own row id (the API would add it again). */
 const exportedHere = (item: unknown): item is Plain & { id: string } => isPlain(item) && 'externalId' in item && item.externalId == null && typeof item.id === 'string'
 
-/** Whether the file has records exported from this page, whose ids must be checked against the workspace first. */
-export const needsExistingIds = (items: unknown[]) => items.some(exportedHere)
+const filled = (value: unknown): value is unknown[] => Array.isArray(value) && value.length > 0
+
+/**
+ * This page's export keeps the analysis in `result` (criteria, red flags) and the extra note in `extra`, but
+ * POST /import reads them only from `score.details`, `score.redFlags` and `fields.extra` (apps/api jobs.ts): they
+ * are moved there, so importing an export again keeps them. What the record already has there wins.
+ */
+function restoreAnalysis(record: Plain) {
+  const result = isPlain(record.result) ? record.result : undefined
+  delete record.result
+  if (result) {
+    const score: Plain = isPlain(record.score) ? { ...record.score } : {}
+    let moved = false
+    if (!filled(score.details) && filled(result.criteria)) { score.details = result.criteria; moved = true }
+    if (!filled(score.redFlags) && filled(result.redFlags)) { score.redFlags = result.redFlags; moved = true }
+    if (moved) record.score = cleanScore(score)
+  }
+  const extra = toText(record.extra)?.trim()
+  delete record.extra
+  if (extra) {
+    const fields = isPlain(record.fields) ? record.fields : {}
+    if (!toText(fields.extra)?.trim()) record.fields = { ...fields, extra }
+  }
+}
+
+/** A stored record's analysis, as GET /api/jobs/export gives it. */
+export interface StoredAnalysis { score: unknown; result: unknown }
+
+/** What is already in the workspace, read once (GET /api/jobs/export) before an import. */
+export interface WorkspaceJobs {
+  /** Row ids: a record exported from this page and still here is not added again. */
+  ids: ReadonlySet<string>
+  /** Per `externalId` (the id an import upserts on): the analysis the import would write over. */
+  imported: ReadonlyMap<string, StoredAnalysis>
+}
+
+export const NO_JOBS: WorkspaceJobs = { ids: new Set(), imported: new Map() }
+
+/** The snapshot from the rows of GET /api/jobs/export. */
+export function workspaceJobs(rows: unknown[]): WorkspaceJobs {
+  const ids = new Set<string>()
+  const imported = new Map<string, StoredAnalysis>()
+  for (const row of rows) {
+    if (!isPlain(row)) continue
+    if (typeof row.id === 'string') ids.add(row.id)
+    if (typeof row.externalId === 'string' && row.externalId) imported.set(row.externalId, { score: row.score, result: row.result })
+  }
+  return { ids, imported }
+}
+
+/**
+ * Whether the import would empty part of a stored analysis: it rebuilds `result` from `score` alone, always with
+ * no questions and no source note, and sets `score` to null without a total (apps/api jobs.ts POST /import).
+ */
+export function importWouldEmpty(stored: StoredAnalysis, record: Plain): boolean {
+  const result = isPlain(stored.result) ? stored.result : {}
+  const score = isPlain(record.score) ? record.score : {}
+  return filled(result.questions) || Boolean(toText(result.sourceNote)?.trim())
+    || (filled(result.criteria) && !filled(score.details))
+    || (filled(result.redFlags) && !filled(score.redFlags))
+    || (typeof stored.score === 'number' && typeof score.total !== 'number')
+}
 
 export interface PreparedImport {
   /** What goes to POST /api/jobs/import, in batches of IMPORT_BATCH. */
@@ -135,19 +195,23 @@ export interface PreparedImport {
   invalid: number
   /** Exported from this page and still here: sending it again would make a copy, so it is left out. */
   existing: number
+  /** Its id is already here with an analysis the import would empty (questions, criteria…): left as it is. */
+  kept: number
   /** Had no usable id (missing, empty or over 100 characters) and got a stable one from its content. */
   generatedIds: number
 }
 
 /**
  * The records of a JSON file (the old standalone page's export, or this page's) shaped for the import schema:
- * the old field names mapped as before, nulls dropped, texts cut to their limits, and an id for every record.
+ * the old field names mapped as before, nulls dropped, texts cut to their limits, the analysis of this page's
+ * export moved to where the import reads it, and an id for every record. A record that would add a copy, or
+ * empty a fuller analysis already in the workspace, is left out.
  */
-export function prepareImport(items: unknown[], existingIds: ReadonlySet<string> = new Set()): PreparedImport {
-  const prepared: PreparedImport = { proposals: [], invalid: 0, existing: 0, generatedIds: 0 }
+export function prepareImport(items: unknown[], workspace: WorkspaceJobs = NO_JOBS): PreparedImport {
+  const prepared: PreparedImport = { proposals: [], invalid: 0, existing: 0, kept: 0, generatedIds: 0 }
   for (const item of items) {
     if (!isPlain(item)) { prepared.invalid++; continue }
-    if (exportedHere(item) && existingIds.has(item.id)) { prepared.existing++; continue }
+    if (exportedHere(item) && workspace.ids.has(item.id)) { prepared.existing++; continue }
     const status = item.status && (PROPOSAL_STATUSES as readonly unknown[]).includes(item.status) ? item.status : item.proposalStatus
     const record: Plain = withoutNulls({ ...item, format: item.format ?? item.proposalFormat, status, score: typeof item.score === 'number' ? { total: item.score } : item.score })
     for (const [key, max] of Object.entries(TEXT_MAX)) {
@@ -166,12 +230,14 @@ export function prepareImport(items: unknown[], existingIds: ReadonlySet<string>
     else delete record.score
     if (Object.keys(record).length === 0) { prepared.invalid++; continue }
     const id = (toText(item.externalId) ?? toText(item.id) ?? '').trim()
-    if (id && id.length <= ID_MAX) record.id = id
-    else {
-      const content = Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'id' && key !== 'externalId'))
-      record.id = `import-${stableHash(id || JSON.stringify(content))}`
-      prepared.generatedIds++
-    }
+    const generated = !id || id.length > ID_MAX
+    const content = Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'id' && key !== 'externalId'))
+    record.id = generated ? `import-${stableHash(id || JSON.stringify(content))}` : id
+    // After the id: a generated id stays the hash of the record as it was before this step.
+    restoreAnalysis(record)
+    const stored = workspace.imported.get(record.id as string)
+    if (stored && importWouldEmpty(stored, record)) { prepared.kept++; continue }
+    if (generated) prepared.generatedIds++
     prepared.proposals.push(record)
   }
   return prepared
@@ -185,10 +251,11 @@ export function batches<T>(items: T[], size = IMPORT_BATCH): T[][] {
 }
 
 /** The line after an import: how many went in, and what was left out and why. */
-export function importSummary(saved: number, prepared: Pick<PreparedImport, 'invalid' | 'existing' | 'generatedIds'>): string {
+export function importSummary(saved: number, prepared: Pick<PreparedImport, 'invalid' | 'existing' | 'generatedIds'> & Partial<Pick<PreparedImport, 'kept'>>): string {
   return [
     `${saved} proposal diimpor atau diperbarui.`,
     prepared.existing ? `${prepared.existing} dilewati karena sudah ada di Naya.` : '',
+    prepared.kept ? `${prepared.kept} dilewati agar analisis yang lebih lengkap di Naya tidak tertimpa.` : '',
     prepared.invalid ? `${prepared.invalid} data dilewati karena bukan proposal yang valid.` : '',
     prepared.generatedIds ? `${prepared.generatedIds} proposal tanpa id diberi id otomatis.` : '',
   ].filter(Boolean).join(' ')

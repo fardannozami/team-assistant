@@ -53,8 +53,10 @@ type Routes = {
   put?: (id: string, body: Body) => Response
   /** POST /jobs/import, once per batch; by default the API's count of what it saved. */
   importRoute?: (body: { proposals: Body[] }, call: number) => Response
+  /** GET /jobs/export; by default the first job, made here (`externalId: null`). */
+  exportRoute?: () => Response
 }
-async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03:00:00.000Z' }), detail, image, settings = () => json(SETTINGS), put, importRoute }: Routes = {}) {
+async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03:00:00.000Z' }), detail, image, settings = () => json(SETTINGS), put, importRoute, exportRoute }: Routes = {}) {
   let imports = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(/^.*\/naya\//, '').replace(/\?.*$/, '')
@@ -63,7 +65,7 @@ async function mount({ list = () => json({ jobs: JOBS, fetchedAt: '2026-12-16T03
     if (method === 'GET' && path === 'jobs') return list()
     if (method === 'GET' && path === 'jobs/settings') return settings()
     if (method === 'PUT' && path === 'jobs/settings') return json({ ...SETTINGS, ...JSON.parse(String(init?.body)), updatedAt: '2026-12-16T04:00:00.000Z' })
-    if (method === 'GET' && path === 'jobs/export') return json({ proposals: [detailOf(JOBS[0]!)] })
+    if (method === 'GET' && path === 'jobs/export') return exportRoute ? exportRoute() : json({ proposals: [detailOf(JOBS[0]!)] })
     if (method === 'POST' && path === 'jobs/import') {
       const body = JSON.parse(String(init?.body)) as { proposals: Body[] }
       return importRoute ? importRoute(body, ++imports) : json({ saved: body.proposals.length })
@@ -471,7 +473,7 @@ describe('Job Analyzer against the real API (audit)', { timeout: 30_000 }, () =>
     const old = Array.from({ length: 1200 }, (_, at) => ({ id: `old-${at}`, title: `Proposal lama ${at}`, status: 'Draft', format: null, score: null }))
     await importJson({ exportedAt: '2026-12-16T03:00:00.000Z', proposals: [exportedHere, fromElsewhere, { title: 'Tanpa id', status: 'Sent' }, 42, ...old] })
 
-    // The ids already here were read once (GET /export), because the file had records exported from this page.
+    // What is already here was read once (GET /export), before anything went out.
     expect(calls.filter((call) => call.method === 'GET' && call.path === 'jobs/export')).toHaveLength(1)
     const bodies = importBodies()
     expect(bodies.map((body) => body.proposals.length)).toEqual([500, 500, 202])
@@ -482,10 +484,40 @@ describe('Job Analyzer against the real API (audit)', { timeout: 30_000 }, () =>
     const sent = bodies.flatMap((body) => body.proposals)
     expect(sent.map((item) => item.id)).not.toContain('j1')
     expect(sent[0]).toMatchObject({ id: '8f1e4b1c-0000-4000-8000-0000000000aa', status: 'Draft', fields: { budget: '$30–45/hr' } })
-    for (const key of ['title', 'score', 'format', 'proposalText']) expect(sent[0], key).not.toHaveProperty(key)
+    for (const key of ['title', 'format', 'proposalText', 'result', 'extra']) expect(sent[0], key).not.toHaveProperty(key)
+    // No total (its score was null), but its criteria and red flags go where POST /import reads them (Bug #1).
+    expect(sent[0]!.score).toEqual({ details: [{ name: 'Kecocokan skill', score: 28, max: 30, reason: 'Portofolio SaaS kuat.' }], redFlags: ['Anggaran di bawah pasar'] })
     expect(sent[1]!.id).toMatch(/^import-[0-9a-f]{16}$/)
     expect(sent.every((item) => typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100)).toBe(true)
     expect(text()).toContain('1202 proposal diimpor atau diperbarui. 1 dilewati karena sudah ada di Naya. 1 data dilewati karena bukan proposal yang valid. 1 proposal tanpa id diberi id otomatis.')
+  })
+
+  it('imports its own export again with the analysis kept, and leaves a fuller analysis here alone (Bug #1)', async () => {
+    const criterion = { name: 'Kecocokan skill', score: 28, max: 30, reason: 'Portofolio SaaS kuat.' }
+    const rows = [
+      // Imported before and unchanged since.
+      detailOf(JOBS[0]!, { externalId: 'old-1', extra: 'Klien minta mulai minggu ini.', result: { criteria: [criterion], redFlags: ['Anggaran di bawah pasar'], questions: [], imported: true } }),
+      // Imported, then analysed again: it has questions the import cannot bring back.
+      detailOf(JOBS[1]!, { externalId: 'old-2' }),
+    ]
+    await mount({ exportRoute: () => json({ exportedAt: '2026-12-16T03:00:00.000Z', proposals: rows }) })
+    await pickTab('Proposal & Analitik')
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await click(buttonIn(panel().querySelector('.ny-job-data-actions')!, 'Ekspor JSON'))
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    await importJson(JSON.parse(await blobs.at(-1)!.text()) as unknown)
+
+    const sent = importBodies().flatMap((body) => body.proposals)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ id: 'old-1', score: { total: 86, details: [criterion], redFlags: ['Anggaran di bawah pasar'] }, fields: { extra: 'Klien minta mulai minggu ini.' } })
+    expect(nayaJobImportSchema.safeParse({ proposals: sent }).success).toBe(true)
+    expect(text()).toContain('1 proposal diimpor atau diperbarui. 1 dilewati agar analisis yang lebih lengkap di Naya tidak tertimpa.')
+
+    // Only the fuller one in the file: nothing goes out, and the line says why.
+    calls = []
+    await importJson([{ id: 'old-2', title: 'Landing Page AI Startup', status: 'Sent', score: 72 }])
+    expect(importBodies()).toHaveLength(0)
+    expect(text()).toContain('Tidak ada yang diimpor: 1 proposal dibiarkan agar analisis yang lebih lengkap di Naya tidak tertimpa.')
   })
 
   it('stops at a refused batch and says how many were already saved', async () => {

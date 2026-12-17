@@ -6,7 +6,7 @@ import { Button, CONTROL_ICON, Select } from '../../components/ny-ui/index.ts'
 import { StatePanel } from '../../design/ny-ui.tsx'
 import { describeFailure } from '../../request-state.ts'
 import { DECISION_META, formatLabel, MONTHS, PERIOD_OPTIONS, PROPOSAL_STATUS_LABEL } from './job-labels.ts'
-import { batches, importSummary, needsExistingIds, prepareImport } from './job-input.ts'
+import { batches, importSummary, prepareImport, workspaceJobs, type WorkspaceJobs } from './job-input.ts'
 import { analytics, download, toCsv, type Job, type JobSummary, type Period } from './job-model.ts'
 import { periodLabel, type JobPeriod } from './job-page-model.ts'
 import { JobCard } from './JobCard.tsx'
@@ -56,12 +56,15 @@ export function DataActions({ onMessage, onImported }: { onMessage: (message: Da
     }
   }
 
-  /** The ids already in this workspace (GET /api/jobs/export), so records exported from here are not added twice. */
-  const existingIds = async (): Promise<Set<string>> => {
+  /**
+   * What is already in this workspace (GET /api/jobs/export): records exported from here are not added twice, and
+   * a record whose id is already here with a fuller analysis is not written over (any file can hold one).
+   */
+  const existingJobs = async (): Promise<WorkspaceJobs> => {
     const response = await apiFetch('/api/jobs/export')
-    const data = await response.json().catch(() => undefined) as { proposals?: { id?: unknown }[]; error?: string } | undefined
+    const data = await response.json().catch(() => undefined) as { proposals?: unknown[]; error?: string } | undefined
     if (!response.ok || !Array.isArray(data?.proposals)) throw new Error(`data yang sudah ada belum bisa dicek. ${describeFailure(response.status, data?.error)}`)
-    return new Set(data.proposals.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])))
+    return workspaceJobs(data.proposals)
   }
 
   const importFile = async (file: File) => {
@@ -73,10 +76,15 @@ export function DataActions({ onMessage, onImported }: { onMessage: (message: Da
       const proposals = Array.isArray(parsed) ? parsed : (parsed as { proposals?: unknown })?.proposals
       if (!Array.isArray(proposals)) throw new Error('Bentuk JSON harus berupa array proposal atau objek dengan properti proposals.')
       // The standalone page's records and this page's export both work: nulls out, texts cut to the API's limits,
-      // a stable id for a record without one (a second import updates it instead of adding it again).
-      const prepared = prepareImport(proposals, needsExistingIds(proposals) ? await existingIds() : undefined)
+      // a stable id for a record without one (a second import updates it instead of adding it again), and the
+      // analysis of this page's export where the import reads it.
+      const prepared = prepareImport(proposals, await existingJobs())
       if (prepared.proposals.length === 0) {
-        if (prepared.existing) return onMessage({ ok: true, text: `Tidak ada yang diimpor: ${prepared.existing} proposal di file ini sudah ada di Naya.${prepared.invalid ? ` ${prepared.invalid} data lain bukan proposal yang valid.` : ''}` })
+        const left = [
+          prepared.existing ? `${prepared.existing} proposal di file ini sudah ada di Naya.` : '',
+          prepared.kept ? `${prepared.kept} proposal dibiarkan agar analisis yang lebih lengkap di Naya tidak tertimpa.` : '',
+        ].filter(Boolean)
+        if (left.length) return onMessage({ ok: true, text: `Tidak ada yang diimpor: ${left.join(' ')}${prepared.invalid ? ` ${prepared.invalid} data lain bukan proposal yang valid.` : ''}` })
         throw new Error(prepared.invalid ? `${prepared.invalid} data di file bukan proposal yang valid.` : 'File tidak berisi proposal.')
       }
       // At most 1000 per request (the API's limit): one batch after another, the counts added up.
