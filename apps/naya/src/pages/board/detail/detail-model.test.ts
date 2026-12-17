@@ -167,6 +167,57 @@ describe('Riwayat: event details (Temuan #3)', () => {
   })
 })
 
+describe('Riwayat on a real Hermes v0.23.3 card (Bug #2)', () => {
+  /** Event payloads as `hermes kanban show` gave them on a live card, sent by the bridge as JSON cut at 400 characters. */
+  const detail = (payload: Record<string, unknown>) => JSON.stringify(payload).slice(0, 400)
+  const STARTED_AT = 'c37c5465-f772-4ca3-abea-76894cdd0973:89922|106465'
+  const LOCK = 'a9b5738627a5:181'
+  const rows: [kind: string, detail: string, shown: string | undefined][] = [
+    // Cut by the bridge in the middle of a key.
+    ['created', '{"assignee":"default","status":"ready","parents":[],"creator_task_id":null,"tenant":null,"workspace_kind":"scratch","workspace_path":null,"branch_name":null,"project_id":null,"skills":null,"goal_', 'Agent: Asisten Umum · Status: Siap'],
+    ['claimed', detail({ lock: LOCK, expires: 1797489027 }), undefined],
+    ['claimed', detail({ lock: LOCK, expires: 1797489088, source_status: 'review' }), undefined],
+    ['tip_scratch_workspace', detail({ note: 'scratch workspaces are ephemeral — they\'re deleted when the task completes. Use --workspace worktree: (git worktree) or --workspace dir:/abs/path (existing dir) to preserve worker output.' }), undefined],
+    ['spawned', detail({ pid: 665, started_at: STARTED_AT }), undefined],
+    ['owner_admitted', detail({ db: '/opt/data/state.db', pid: 181, birth: 904.07 }), undefined],
+    ['commented', detail({ author: 'default', len: 75 }), 'Oleh: Asisten Umum'],
+    ['worker_bound', detail({ pid: 798, claim_lock: LOCK, started_at: STARTED_AT }), undefined],
+    ['review_requested', detail({ summary: 'Draf selesai, mohon ditinjau.', implementer: 'default' }), 'Agent: Asisten Umum · Ringkasan: Draf selesai, mohon ditinjau.'],
+    ['worker_result', detail({ pid: 798, claim_lock: LOCK, exit_code: 1 }), 'Kode keluar: 1'],
+    ['worker_result', detail({ pid: 798, claim_lock: LOCK, exit_code: 0 }), undefined],
+    ['completed', detail({ result_len: 41, summary: 'Disetujui oleh Raka Pratama (Owner)' }), 'Ringkasan: Disetujui oleh Raka Pratama (Owner)'],
+    // The bridge's own reject (kanban-write.ts: block --kind needs_input).
+    ['blocked', detail({ reason: '[Ditolak oleh Raka Pratama (Owner)] Judul kurang tajam', kind: 'needs_input', recurrences: 1, source_status: 'ready' }), 'Alasan: [Ditolak oleh Raka Pratama (Owner)] Judul kurang tajam'],
+  ]
+
+  it('names every kind in Indonesian', () => {
+    const kinds = ['commented', 'spawned', 'owner_admitted', 'worker_bound', 'worker_result', 'worker_lost', 'review_requested', 'tip_scratch_workspace', 'unblocked', 'decomposed']
+    for (const kind of kinds) expect(eventLabel(kind), kind).not.toBe(kind)
+    expect(eventLabel('owner_admitted')).toBe('Diterima penjadwal')
+    expect(eventLabel('worker_result')).toBe('Proses agent selesai')
+    expect(eventLabel('review_requested')).toBe('Minta review')
+    // A tip Hermes adds later still reads as one.
+    expect(eventLabel('tip_new_hint')).toBe('Info untuk agent')
+  })
+
+  it('leaves out the process, lock, database and lengths: a row of bookkeeping is its label alone', () => {
+    for (const [kind, text, shown] of rows) expect(eventDetailText(kind, text, agentName), `${kind} ${text}`).toBe(shown)
+  })
+
+  it('shows no technical key or English note on any row', () => {
+    const all = rows.map(([kind, text]) => eventDetailText(kind, text, agentName) ?? '').join(' | ')
+    for (const word of ['pid', 'lock', 'expires', 'db', 'birth', 'len', 'started_at', 'workspace_kind', 'source_status', 'recurrences', 'kind:', 'exit_code', 'implementer', 'ephemeral', '{']) expect(all, word).not.toContain(word)
+  })
+
+  it('says an exit code other than 0, and names the agent once when two keys hold it', () => {
+    expect(eventDetailText('worker_result', '{"exit_code":"0"}', agentName)).toBeUndefined()
+    expect(eventDetailText('worker_result', '{"exit_code":137}', agentName)).toBe('Kode keluar: 137')
+    expect(eventDetailText('review_requested', '{"profile":"default","implementer":"default"}', agentName)).toBe('Agent: Asisten Umum')
+    // A person's name stays as written; an unknown key that is not bookkeeping still shows (the list is open).
+    expect(eventDetailText('commented', '{"author":"Raka Pratama (Owner)","len":12,"priority":2}', agentName)).toBe('Oleh: Raka Pratama (Owner) · priority: 2')
+  })
+})
+
 describe('Hasil Kerja: the agent\'s work, not the approval (Temuan #2)', () => {
   const DOC = '## Proposal\n\nIsi **lengkap** proposal dengan tabel biaya.'
   const comments = [

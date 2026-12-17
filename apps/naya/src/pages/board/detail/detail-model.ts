@@ -44,29 +44,45 @@ export const NOTE_FIELD: Record<'feedback' | 'rejected', string> = { feedback: '
 const EVENT_LABEL: Record<string, string> = {
   created: 'Kartu dibuat', claimed: 'Diambil agent', started: 'Mulai dikerjakan', handoff: 'Diserahkan untuk review', blocked: 'Tertahan',
   completed: 'Selesai dikerjakan', retried: 'Dikembalikan ke antrean', rejected: 'Ditolak', archived: 'Diarsipkan',
+  // Seen on real cards (Hermes v0.23.3): the dispatcher and the agent's process report each step.
+  commented: 'Komentar ditambahkan', spawned: 'Agent dijalankan', owner_admitted: 'Diterima penjadwal', worker_bound: 'Agent terhubung ke kartu',
+  worker_result: 'Proses agent selesai', worker_lost: 'Agent terputus', review_requested: 'Minta review', tip_scratch_workspace: 'Info: ruang kerja sementara',
+  // What the bridge's own writes leave (kanban-write.ts: unblock, decompose) and the dispatcher's other steps.
+  unblocked: 'Tidak lagi tertahan', decomposed: 'Dipecah jadi beberapa kartu', assigned: 'Ditugaskan ke agent', promoted: 'Siap dikerjakan',
+  reclaimed: 'Diambil kembali dari agent', crashed: 'Agent berhenti tiba-tiba', timed_out: 'Kehabisan waktu',
 }
-export const eventLabel = (kind: string) => EVENT_LABEL[kind] ?? kind
+/** Hermes tips (`tip_…`) are notes to the agent, in English: the label is all a person needs. */
+const TIP_KIND = /^tip_/
+export const eventLabel = (kind: string) => EVENT_LABEL[kind] ?? (TIP_KIND.test(kind) ? 'Info untuk agent' : kind)
 
 const RUN_LABEL: Record<string, string> = { running: 'Sedang berjalan', finished: 'Selesai', completed: 'Selesai', blocked: 'Tertahan', failed: 'Gagal', crashed: 'Berhenti tiba-tiba', timed_out: 'Kehabisan waktu' }
 export const runLabel = (value: string | undefined) => (value ? RUN_LABEL[value] ?? value : undefined)
 
 /* ---------- Riwayat: an event's detail in words ---------- */
 
-/** What a payload key means; the agent keys read as the agent's name. Keys not listed show as `key: value`. */
-const DETAIL_KEYS: { keys: string[]; label?: string; read?: 'agent' | 'status' | 'run' }[] = [
-  { keys: ['profile', 'assignee', 'agent'], label: 'Agent', read: 'agent' },
+/**
+ * What a payload key means; the agent keys read as the agent's name, and so do the "by" keys (an agent's code
+ * becomes its name, a person's "Name (Role)" stays). Keys not listed show as `key: value`.
+ */
+const DETAIL_KEYS: { keys: string[]; label: string; read?: 'agent' | 'by' | 'status' | 'run' }[] = [
+  { keys: ['profile', 'assignee', 'agent', 'implementer'], label: 'Agent', read: 'agent' },
   { keys: ['status'], label: 'Status', read: 'status' },
   { keys: ['outcome'], label: 'Hasil', read: 'run' },
   { keys: ['reason'], label: 'Alasan' },
   { keys: ['note', 'comment', 'message'], label: 'Catatan' },
   { keys: ['summary', 'result'], label: 'Ringkasan' },
   { keys: ['error'], label: 'Kesalahan' },
-  { keys: ['by', 'actor', 'author', 'created_by'], label: 'Oleh' },
+  { keys: ['by', 'actor', 'author', 'created_by'], label: 'Oleh', read: 'by' },
 ]
 /** Event kinds whose detail is the agent itself: its name alone says it ("Diambil agent · Asisten Umum"). */
 const AGENT_KINDS = new Set(['claimed', 'assigned'])
-/** Ids (run_id, task_id…) mean nothing to a person. */
-const ID_KEY = /(?:^|_)id$/i
+/**
+ * Hermes bookkeeping that means nothing to a person: ids (run_id, task_id…), lengths (len, result_len), the
+ * process and its lock (pid, lock, claim_lock, expires, birth, started_at…), the database and the workspace.
+ */
+const TECHNICAL_KEY = /(?:^|_)(?:id|ids|len|pid|lock|path|db|at|kind)$/i
+const TECHNICAL_KEYS = new Set(['expires', 'birth', 'parents', 'children', 'skills', 'tenant', 'branch_name', 'source_status', 'recurrences'])
+const technical = (key: string) => TECHNICAL_KEY.test(key) || TECHNICAL_KEYS.has(key)
 
 type Plain = Record<string, unknown>
 const isPlain = (value: unknown): value is Plain => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -96,33 +112,38 @@ const shown = (value: unknown) => (typeof value === 'string' ? value.trim() : ty
 
 /**
  * The detail of a Riwayat event in plain Indonesian: a JSON payload becomes "Agent: Asisten Umum · Alasan: …"
- * (just the agent's name for a claim), plain text stays as it came. Undefined when nothing in it is worth showing.
+ * (just the agent's name for a claim), plain text stays as it came. Hermes bookkeeping is left out, and so is an
+ * exit code of 0; another one reads "Kode keluar: 1". Undefined when nothing in it is worth showing (the row is
+ * then the event's label alone).
  */
 export function eventDetailText(kind: string, detail: string | undefined, agentName: (id: string | undefined) => string): string | undefined {
   const text = detail?.trim()
-  if (!text) return undefined
+  if (!text || TIP_KIND.test(kind)) return undefined
   const payload = payloadObject(text)
   if (!payload) return AGENT_KINDS.has(kind) ? agentName(text) : text
   const used = new Set<string>()
   const parts: string[] = []
+  const add = (part: string) => { if (!parts.includes(part)) parts.push(part) }
   for (const { keys, label, read } of DETAIL_KEYS) {
     for (const key of keys) {
       const value = shown(payload[key])
       used.add(key)
       if (!value) continue
-      const words = read === 'agent' ? agentName(value) : read === 'status' ? taskStatusLabel(value) : read === 'run' ? runLabel(value) ?? value : value
-      parts.push(read === 'agent' && AGENT_KINDS.has(kind) ? words : `${label}: ${words}`)
+      const words = read === 'agent' || read === 'by' ? agentName(value) : read === 'status' ? taskStatusLabel(value) : read === 'run' ? runLabel(value) ?? value : value
+      add(read === 'agent' && AGENT_KINDS.has(kind) ? words : `${label}: ${words}`)
     }
   }
   const from = shown(payload.from)
   const to = shown(payload.to)
-  used.add('from').add('to')
-  if (from && to) parts.push(`Dari ${taskStatusLabel(from)} ke ${taskStatusLabel(to)}`)
-  else if (to) parts.push(`Ke ${taskStatusLabel(to)}`)
+  used.add('from').add('to').add('exit_code')
+  if (from && to) add(`Dari ${taskStatusLabel(from)} ke ${taskStatusLabel(to)}`)
+  else if (to) add(`Ke ${taskStatusLabel(to)}`)
+  const exit = shown(payload.exit_code)
+  if (exit && Number(exit) !== 0) add(`Kode keluar: ${exit}`)
   for (const [key, raw] of Object.entries(payload)) {
     const value = shown(raw)
-    if (used.has(key) || ID_KEY.test(key) || !value) continue
-    parts.push(`${key}: ${value}`)
+    if (used.has(key) || technical(key) || !value) continue
+    add(`${key}: ${value}`)
   }
   return parts.length ? parts.join(' · ') : undefined
 }
