@@ -196,7 +196,8 @@ DECOMPOSE_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string"},
+                    "title": {"type": "string",
+                              "description": "A short, plain-language name a non-technical teammate understands, in the task's language, e.g. \"Kebutuhan produk & daftar fitur (PRD, user story, backlog)\". Jargon only in brackets after the plain words; never repeat the parent task's name."},
                     "body": {"type": "string"},
                     "agent": AGENT_CODES,
                     "after": {"type": "array", "items": {"type": "integer"},
@@ -273,6 +274,11 @@ results it needs; it sees those results in full. Leave "after" empty when it can
 subtasks with nothing to wait for run at the same time, so only add a dependency when the later
 step really uses the earlier result. The original task runs last, sees every subtask's result and
 assembles the final answer. Keep "subtasks" empty for "single".
+
+Subtask titles are read by sales, PMs and clients on the board, next to the original task: name
+what the part delivers in plain words a non-technical person understands (at most about 8 words),
+put any technical terms (PRD, ERD, OpenAPI, SoW) in brackets after them, and do not repeat the
+original task's name or the project name.
 
 Pick each agent by matching the work to its input and output. Use the generalist only when no
 specialist fits. Roster:
