@@ -51,7 +51,7 @@ const item = (id: string, title: string, status: ChecklistItem['status'], pic: s
 const NEXT: Checklist['next'] = { step: 'development', pic: null, suggested: { id: 'e-bagas', name: 'Bagas Nugroho', presence: 'standby' } }
 const CHECKLISTS: Record<string, Checklist> = {
   t_rev: { status: 'review', pic: 'e-ayu', pool: 'review', group: null, next: NEXT, continuesFrom: null, continuedTo: null, continuedStep: null,
-    items: [item('i1', 'Slide ringkasan', 'in_progress', 'e-ayu'), item('i2', 'Tabel harga', 'in_progress', 'e-raka'), item('i3', 'Naskah penutup', 'done', 'e-ayu', { note: 'Sudah rapi', decidedAt: '2026-12-14T05:00:00.000Z' })] },
+    items: [item('i1', 'Slide ringkasan', 'in_progress', 'e-ayu'), item('i2', 'Tabel harga', 'in_progress', 'e-raka', { sourceTaskId: 't_parent' }), item('i3', 'Naskah penutup', 'done', 'e-ayu', { note: 'Sudah rapi', decidedAt: '2026-12-14T05:00:00.000Z' })] },
   t_done: { status: 'done', pic: 'e-raka', pool: 'review', group: null, next: NEXT, continuesFrom: null, continuedTo: null, continuedStep: null, items: [item('d1', 'Item selesai', 'done', 'e-raka')] },
 }
 const TEAM_COMMENTS: Record<string, TeamComment[]> = { t_rev: [{ id: 'c1', author: 'Dimas Saputra', body: 'Tolong cek harga di slide 3', createdAt: '2026-12-14T06:00:00.000Z' }] }
@@ -215,6 +215,26 @@ describe('TaskDetailDrawer: the shell', () => {
     expect(sheet.querySelector('.ny-crumb')?.textContent).toBe('default / #t_parent')
     expect(text()).toContain('Bandingkan tiga aplikasi.')
     expect(text()).not.toContain('Slide ringkasan') // the previous card's checklist items are gone
+  })
+  it('opens a checklist item\'s own sub-card, then goes back to the card it came from', async () => {
+    await mount(OWNER)
+    await openCard('Proposal Toko Maju Jaya')
+    const sheet = drawer()!
+    const rows = [...sheet.querySelectorAll('.ny-item')]
+    expect(buttonIn(rows[0]!, 'Buka detail')).toBeUndefined() // no sub-card of its own
+    const open = buttonIn(rows[1]!, 'Buka detail')!
+    expect(open.getAttribute('aria-label')).toBe('Buka detail Tabel harga')
+    expect(sheet.querySelector('.ny-back')).toBeNull()
+    await click(open)
+    expect(drawer()).toBe(sheet)
+    expect(sheet.querySelector('.ny-modal-title')?.textContent).toBe('Riset kompetitor')
+    expect(text()).toContain('Bandingkan tiga aplikasi.')
+    const back = sheet.querySelector<HTMLButtonElement>('.ny-back')!
+    expect(back.textContent).toBe('Kembali ke Proposal Toko Maju Jaya')
+    await click(back)
+    expect(sheet.querySelector('.ny-modal-title')?.textContent).toBe('Proposal Toko Maju Jaya')
+    expect(sheet.querySelector('.ny-back')).toBeNull()
+    expect(text()).toContain('Tabel harga')
   })
 })
 

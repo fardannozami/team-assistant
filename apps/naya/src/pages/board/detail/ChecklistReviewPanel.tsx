@@ -1,4 +1,4 @@
-import { Check, MessageSquareWarning, Undo2, X } from 'lucide-react'
+import { Check, ChevronRight, MessageSquareWarning, Undo2, X } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { imageIdsIn, withImageMarkers, withoutImageMarkers } from '@repo/shared/naya-images'
 import { rosterAgent } from '@repo/shared/naya-roster'
@@ -20,8 +20,9 @@ import { PicPicker } from './PicPicker.tsx'
  * (what to fix, required) or Ditolak (why, required), with an inline note and a way to take the decision
  * back. There is no "approve all": the card only moves once nobody is still checking. A reviewer can
  * decide any item; an item's PIC (or anyone of a team card's team, for items without PIC) decides theirs.
+ * An item made by its own sub-card (`sourceTaskId`) opens that card under the same panel.
  */
-export function ChecklistReviewPanel({ checklist, mutate }: { checklist: Checklist; mutate: Mutate }) {
+export function ChecklistReviewPanel({ checklist, mutate, onOpenTask }: { checklist: Checklist; mutate: Mutate; onOpenTask?: (id: string) => void }) {
   const me = useMe()
   const people = usePeople()
   const [notice, setNotice] = useState<Notice>()
@@ -52,7 +53,7 @@ export function ChecklistReviewPanel({ checklist, mutate }: { checklist: Checkli
     {items.length > 0 && !open && <p className="ny-hint">{status === 'done' ? 'Kartu sudah selesai.' : 'AI sedang mengerjakan versi berikutnya; keputusan dibuka lagi saat kartu kembali ke Review.'}</p>}
     {items.length > 0 && <ul className="ny-checklist-items">{items.map((item) => <ChecklistItemRow key={item.id} item={item} open={open} people={people} canAssign={assign}
       canDecide={mayDecide(item, { employeeId: me.user.employeeId, canReview: me.can.review, group: checklist.group, myPool })}
-      onAssign={(pic) => void reassign(item, pic)} onDecide={(next, note) => decide(item, next, note)}/>)}</ul>}
+      onAssign={(pic) => void reassign(item, pic)} onDecide={(next, note) => decide(item, next, note)} onOpen={onOpenTask}/>)}</ul>}
     {open && items.length > 0 && <p className="ny-hint">Kartu baru maju setelah semua item diputuskan: semua Selesai menutup kartu; Feedback dan Ditolak dikirim ke agent beserta catatannya.</p>}
     {notice && <p className={notice.ok ? 'ny-form-success' : 'ny-form-error'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}
   </section>
@@ -60,7 +61,7 @@ export function ChecklistReviewPanel({ checklist, mutate }: { checklist: Checkli
 
 type NoteMode = 'feedback' | 'rejected'
 
-function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, onDecide }: {
+function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, onDecide, onOpen }: {
   item: ChecklistItem
   open: boolean
   people: Member[]
@@ -68,6 +69,7 @@ function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, 
   canDecide: boolean
   onAssign: (pic: string | null) => void
   onDecide: (status: ChecklistStatus, note?: string) => Promise<boolean>
+  onOpen?: (id: string) => void
 }) {
   const ids = useId()
   const [mode, setMode] = useState<NoteMode>()
@@ -94,6 +96,8 @@ function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, 
       <Badge tone={ITEM_STATUS_TONE[item.status]}>{ITEM_STATUS_LABEL[item.status]}</Badge>
       <b className="ny-item-title">{item.title}</b>
       <span className="ny-mono ny-num ny-item-version">v{item.version}</span>
+      {item.sourceTaskId && onOpen && <Button variant="ghost" className="ny-item-open" aria-label={`Buka detail ${item.title}`} title={`#${item.sourceTaskId}`}
+        icon={<ChevronRight {...CONTROL_ICON}/>} onClick={() => onOpen(item.sourceTaskId!)}>Buka detail</Button>}
     </div>
     <div className="ny-item-meta">
       {canAssign && open

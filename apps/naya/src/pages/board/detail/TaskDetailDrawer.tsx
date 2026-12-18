@@ -1,4 +1,4 @@
-import { Ban, Lock } from 'lucide-react'
+import { ArrowLeft, Ban, Lock } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { AgentName } from '../../../agent-name.ts'
 import { apiPost, useMe } from '../../../access.ts'
@@ -28,7 +28,8 @@ import { useTaskDetail } from './use-task-detail.ts'
  *
  * Focus goes to the close button on open and back to the card that opened it on close (Escape, the X or a
  * click on the backdrop; a click outside is ignored while a form holds unsent text). Opening a related card
- * swaps the content under the same panel.
+ * swaps the content under the same panel (a checklist item opens its own sub-card the same way); the header
+ * then offers "Kembali ke …" to the card it came from, so a person never loses the parent card.
  */
 export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, onClose, onChanged, returnFocus }: {
   task: Task
@@ -51,6 +52,8 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   const [rejecting, setRejecting] = useState(false)
   const [notice, setNotice] = useState<{ key: string; value: Notice }>()
   const rejectButton = useRef<HTMLButtonElement>(null)
+  // The cards opened before this one in the same panel, the latest last.
+  const [trail, setTrail] = useState<{ id: string; title: string }[]>([])
   const { detail, loading, unavailable, teamComments, checklist, checklistFailed } = useTaskDetail(task, version)
 
   const key = `${task.board ?? ''}/${task.id ?? task.title}`
@@ -62,17 +65,28 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
     if (result.ok) { setVersion((value) => value + 1); onChanged() }
     return result
   }, [task.id, task.board, onChanged])
+  const openTask = (id: string) => {
+    if (task.id && id !== task.id) setTrail((cards) => [...cards, { id: task.id!, title }])
+    onOpenTask(id)
+  }
+  // The address can move on its own (back in the browser); skip a step that is the card already shown.
+  const back = [...trail].reverse().find((card) => card.id !== task.id)
+  const goBack = () => {
+    if (!back) return
+    setTrail((cards) => cards.slice(0, cards.lastIndexOf(back)))
+    onOpenTask(back.id)
+  }
   const announce = (value: string) => setNotice({ key, value: { ok: true, text: value } })
   const current = notice?.key === key ? notice.value : undefined
   if (!me) return null
 
   const assign = mayAssign(me.can)
   const rail = {
-    task, detail, checklist, card, people, agentName, titleOf, onOpenTask, mutate, canAssign: assign, canPlan: me.can.instruct,
+    task, detail, checklist, card, people, agentName, titleOf, onOpenTask: openTask, mutate, canAssign: assign, canPlan: me.can.instruct,
     isLead: Boolean(me.user.lead) && me.user.lead === checklist?.next?.step,
   }
   const folded = reviewFirst(status)
-  const checklistSection = checklist && (folded || checklist.items.length > 0 || checklist.continuesFrom) && <ChecklistReviewPanel checklist={checklist} mutate={mutate}/>
+  const checklistSection = checklist && (folded || checklist.items.length > 0 || checklist.continuesFrom) && <ChecklistReviewPanel checklist={checklist} mutate={mutate} onOpenTask={openTask}/>
   // The agent's work, not the approval sentence Hermes keeps in `result` once the card is approved.
   const work = resolveResult(detail)
   const result = <>
@@ -93,7 +107,10 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
 
   return <Dialog variant="sheet" className="ny-task-sheet" onOpenChange={(open) => { if (!open) onClose() }} title={title} closeLabel={`Tutup detail ${task.title}`}
     dismissible={!dirty && !rejecting} returnFocus={returnFocus}
-    eyebrow={<span className="ny-crumb" title={breadcrumbOf(task)}>{breadcrumbOf(task)}</span>}
+    eyebrow={<>
+      {back && <button type="button" className="ny-link-button ny-back" onClick={goBack}><ArrowLeft {...CARD_ICON}/>Kembali ke {back.title}</button>}
+      <span className="ny-crumb" title={breadcrumbOf(task)}>{breadcrumbOf(task)}</span>
+    </>}
     meta={task.private ? <Badge icon={<Lock {...CARD_ICON}/>} className="ny-private">Privat</Badge> : undefined}
     actions={canRejectCard(me.can.review, status) && task.id ? <Button ref={rejectButton} variant="danger" className="ny-reject-card" aria-label="Tolak Kartu" icon={<Ban {...CONTROL_ICON}/>} onClick={() => setRejecting(true)}><span>Tolak<span className="ny-reject-more"> Kartu</span></span></Button> : undefined}>
     <DraftGuard key={key} onChange={setDirty}>

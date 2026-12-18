@@ -19,6 +19,7 @@
 .ny-task-sheet .ny-modal-eyebrow { font-family: var(--ny-font-mono); font-size: var(--ny-text-xs); font-weight: 500; letter-spacing: normal; text-transform: none; }
 .ny-task-sheet .ny-modal-actions { margin: 0; }
 .ny-crumb { overflow-wrap: anywhere; }
+.ny-task-sheet .ny-back { align-items: center; display: inline-flex; font-family: var(--ny-font-sans); gap: 4px; margin-right: var(--ny-space-2); max-width: 100%; text-align: left; }
 .ny-task-sheet .ny-modal-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 .ny-task-sheet .ny-modal-body > .ny-drawer-body { flex: 1 1 auto; min-height: 0; }
 .ny-task-sheet { background: var(--ny-drawer-bg); }
@@ -112,6 +113,7 @@
 .ny-item-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
 .ny-item-title { flex: 1 1 12ch; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .ny-item-version { color: var(--ny-text-muted); }
+.ny-item-open { flex: none; }
 .ny-item-meta { align-items: end; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-4); }
 .ny-item-meta .ny-field { min-width: 200px; }
 .ny-item-note { background: var(--ny-surface-2); border-radius: var(--ny-radius-sm); color: var(--ny-text); font-size: var(--ny-text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
