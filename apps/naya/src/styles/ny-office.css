@@ -1,0 +1,134 @@
+/* Kantor chrome (NAYA_REDESIGN_RULES.md, Kantor K-1…K-10): the controls, sheets and panels around the office
+   scene, in the redesign's look. Imported last in src/styles.css. Colours from ny-tokens.css only; spacing on the
+   4px grid. The scene itself (pixel room, 3D canvas, in-world labels, .office-stage geometry) and the 11 legacy
+   stylesheets stay untouched (Freeze): every rule here is scoped to the redesigned chrome. */
+
+/* ---------- K-1: the four overlays are right sheets (OfficeOverlay → ny-ui Dialog variant="sheet") ----------
+   From 768px: Tanya Naya min(480px, 94vw), Pemakaian Token min(720px, 94vw); Papan Tugas and Kalender keep the
+   default sheet (min(720px, 94vw) on a tablet, min(1080px, 80vw) from 1024px). Phones: full screen (ny-primitives). */
+
+@media (min-width: 768px) {
+  .ny-modal[data-variant="sheet"].ny-office-sheet--chat { width: min(480px, 94vw); }
+  .ny-modal[data-variant="sheet"].ny-office-sheet--usage { width: min(720px, 94vw); }
+}
+/* "Buka halaman penuh": icon only on phones (the words stay as its accessible name). */
+@media (max-width: 767px) {
+  .ny-office-sheet .ny-office-sheet-full.ny-btn { padding: 0; width: var(--ny-tap); }
+  .ny-office-sheet-full-label { border: 0; clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+}
+
+/* ---------- K-3: Papan Tugas (BoardPage, unchanged) inside its sheet ----------
+   The page is sized against the top bar (ny-board.css: height / min-height calc(100dvh - --ny-header-h), sticky
+   phone tabs at top: --ny-header-h). In the sheet it fills the body instead: from 768px the columns scroll on
+   their own; on phones the body scrolls with the tabs sticky at its top and "Baru" floating as on the page. */
+
+.ny-office-sheet--tasks .ny-modal-body { background: var(--ny-bg); display: flex; flex: 1 1 auto; flex-direction: column; padding: 0; }
+.ny-office-sheet--tasks .ny-board-page { flex: 1 1 auto; height: auto; min-height: 0; }
+/* Page shortcuts are off while a dialog is open (use-hotkeys.ts), so no "/" keycap in the search field. */
+.ny-office-sheet--tasks .ny-search-kbd { display: none; }
+@media (min-width: 768px) {
+  .ny-office-sheet--tasks .ny-modal-body { overflow: hidden; }
+}
+@media (max-width: 767px) {
+  .ny-office-sheet--tasks .ny-board-tabs { top: 0; }
+}
+
+/* ---------- Tanya Naya: the chat fills the sheet, the log scrolls, the form stays at the bottom ---------- */
+
+.ny-office-sheet--chat .ny-modal-body { display: flex; flex: 1 1 auto; flex-direction: column; }
+.ny-office-sheet--chat .ny-office-legacy { flex: 1 1 auto; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.ny-office-sheet--chat .chat { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.ny-office-sheet--chat .chat-log { align-content: start; max-height: none; }
+
+/* ---------- Legacy content in a sheet: Kalender, Pemakaian Token, Tanya Naya ----------
+   Calendar.tsx, TokenUsage.tsx and Chat.tsx keep their markup and classes (the Statistik panel and the agent
+   detail use them too). Under .ny-office-legacy they read like the rest of the redesign: system font, --ny-*
+   colours, 32px / 6px controls (44px on phones). Element rules use :where() so they beat the legacy global
+   element rules (tokens.css, office-room.css: monospace header/strong/small/dt/dd, a header with a bottom
+   border; loaded earlier) but never a class; class rules carry .ny-office-legacy to beat the legacy class. */
+
+.ny-office-legacy { color: var(--ny-text); display: grid; font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); gap: var(--ny-space-4); letter-spacing: normal; min-width: 0; }
+:where(.ny-office-legacy) :is(h2, h3, p) { margin: 0; }
+:where(.ny-office-legacy) header { border: 0; color: inherit; font: inherit; gap: 0; justify-content: normal; letter-spacing: normal; padding: 0; }
+:where(.ny-office-legacy) :is(strong, b) { font: inherit; font-weight: 700; }
+:where(.ny-office-legacy) small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+:where(.ny-office-legacy) dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 2px; text-transform: none; }
+:where(.ny-office-legacy) dd { color: var(--ny-text); font: 600 var(--ny-text-lg)/1.3 var(--ny-font-sans); font-variant-numeric: tabular-nums; margin: 0; }
+:where(.ny-office-legacy) code { background: var(--ny-surface-3); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-sm); color: var(--ny-text); font: 12px/1.4 var(--ny-font-mono); padding: 0 4px; }
+.ny-office-legacy :is(a, button, select, textarea, input):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+
+/* Text */
+.ny-office-legacy .eyebrow { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-office-legacy .muted { color: var(--ny-text-muted); }
+.ny-office-legacy .card-note { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); margin: 0; }
+.ny-office-legacy .card-note b { color: var(--ny-text); font-weight: 600; }
+.ny-office-legacy .field-label { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0; text-transform: none; }
+
+/* Controls (the legacy buttons, on the ny-ui control scale). The period buttons are listed apart: inside :is() their
+   element part would raise the whole list to 0,2,1, above the per-class overrides below (primary fill, icon size). */
+.ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button, .icon-button), .ny-office-legacy .period-toggle button { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); gap: 6px; height: var(--ny-control-h); justify-content: center; letter-spacing: normal; padding: 0 var(--ny-space-3); text-transform: none; }
+.ny-office-legacy :is(.secondary-button, .refresh-button, .icon-button, .period-toggle button):hover:not(:disabled) { background: var(--ny-surface-3); border-color: var(--ny-border-strong); color: var(--ny-text); }
+.ny-office-legacy .primary-button { background: var(--ny-primary); border-color: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-office-legacy .primary-button:hover:not(:disabled) { background: var(--ny-primary-hover); border-color: var(--ny-primary-hover); }
+.ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button):disabled { cursor: not-allowed; opacity: .55; }
+.ny-office-legacy .icon-button { font-size: var(--ny-text-lg); padding: 0; width: var(--ny-control-h); }
+.ny-office-legacy .review-actions { gap: var(--ny-space-2); }
+/* Period (24J / 7H / 30H): a segmented toggle like Pengaturan's Terang / Gelap. */
+.ny-office-legacy .period-toggle { gap: var(--ny-space-1); }
+.ny-office-legacy .period-toggle button { font-variant-numeric: tabular-nums; min-width: 48px; }
+.ny-office-legacy .period-toggle button[aria-pressed="true"] { background: var(--ny-primary-soft); border-color: var(--ny-primary); color: var(--ny-text); }
+.ny-office-legacy :is(select, textarea) { background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-legacy select { height: var(--ny-control-h); padding: 0 var(--ny-space-2); }
+.ny-office-legacy textarea { font-size: var(--ny-text-md); line-height: 1.5; min-height: 96px; padding: var(--ny-space-2) 10px; resize: vertical; width: 100%; }
+
+/* States and notices */
+.ny-office-legacy .empty-state { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); margin: 0; padding: var(--ny-space-6); }
+.ny-office-legacy .empty-state h2 { color: var(--ny-text); font: 700 var(--ny-text-lg)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 var(--ny-space-1); }
+.ny-office-legacy .empty-state p { color: var(--ny-text-muted); }
+.ny-office-legacy :is(.file-notice, .form-error) { border: 1px solid; border-left-width: 3px; border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-office-legacy .file-notice { background: var(--ny-warning-surface); border-color: var(--ny-warning-line); }
+.ny-office-legacy .form-error { background: var(--ny-danger-surface); border-color: var(--ny-danger-line); }
+.ny-office-legacy :is(.chip, .badge) { border-radius: var(--ny-radius-sm); font: 600 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; padding: 1px 6px; }
+.ny-office-legacy .chip { background: var(--ny-surface-3); color: var(--ny-text); }
+
+/* Pemakaian Token (TokenUsage): the sheet is the card, so no card inside it */
+.ny-office-legacy .card { background: none; border: 0; margin: 0; padding: 0; }
+.ny-office-legacy .usage-card { gap: var(--ny-space-4); }
+.ny-office-legacy .metric-grid { gap: var(--ny-space-2); }
+.ny-office-legacy .metric-grid > div { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-3); }
+.ny-office-legacy .usage-sections h3 { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0 0 var(--ny-space-2); text-transform: uppercase; }
+.ny-office-legacy .usage-bars > div { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); font-variant-numeric: tabular-nums; }
+.ny-office-legacy .usage-bars > div.muted-row { color: var(--ny-text-muted); }
+.ny-office-legacy .usage-track:has(> i) { background: var(--ny-surface-3); border-radius: var(--ny-radius-pill); overflow: hidden; }
+.ny-office-legacy .usage-track i { background: var(--ny-primary); border-radius: var(--ny-radius-pill); }
+.ny-office-legacy .usage-track em { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+
+/* Kalender (MonthView) */
+.ny-office-legacy .month-view { gap: var(--ny-space-3); margin: 0; }
+.ny-office-legacy .month-head { gap: var(--ny-space-2); }
+.ny-office-legacy .month-head h2 { color: var(--ny-text); font: 700 var(--ny-text-lg)/1.3 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-legacy :is(.month-filter, .month-legend) { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-legacy .month-weekday { color: var(--ny-text-muted); font: 600 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: .04em; }
+.ny-office-legacy .month-cell { background: var(--ny-surface); border-color: var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); }
+.ny-office-legacy .month-cell:hover { border-color: var(--ny-border-strong); }
+.ny-office-legacy .month-cell.empty { background: transparent; border-color: transparent; }
+.ny-office-legacy .month-cell.today { border-color: var(--ny-accent-line); }
+.ny-office-legacy .month-cell.selected { box-shadow: inset 0 0 0 2px var(--ny-primary); }
+.ny-office-legacy .month-day { font: 600 var(--ny-text-xs)/1.3 var(--ny-font-sans); font-variant-numeric: tabular-nums; }
+.ny-office-legacy :is(.month-entry, .month-more) { font-family: var(--ny-font-sans); }
+.ny-office-legacy .month-more { color: var(--ny-text-muted); }
+.ny-office-legacy .month-day-detail { border-top-color: var(--ny-border); }
+.ny-office-legacy .month-day-detail strong { font-size: var(--ny-text-md); }
+
+/* Tanya Naya (AgentChat) */
+.ny-office-legacy .chat { gap: var(--ny-space-3); }
+.ny-office-legacy .chat-log { background: var(--ny-bg); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-3); }
+.ny-office-legacy .chat-message { border-radius: var(--ny-radius-lg); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); }
+.ny-office-legacy .chat-message.user { background: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-office-legacy .chat-message.assistant { background: var(--ny-surface); border: 1px solid var(--ny-border); color: var(--ny-text); }
+.ny-office-legacy .chat-tool { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+
+@media (max-width: 767px) {
+  .ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button, .period-toggle button, select) { height: var(--ny-tap); }
+  .ny-office-legacy .icon-button { height: var(--ny-tap); width: var(--ny-tap); }
+}

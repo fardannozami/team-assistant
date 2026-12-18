@@ -6,6 +6,7 @@ import { teamStations } from '../team.ts'
 import { LoadingState } from '../ui.tsx'
 import { useMe } from '../access.ts'
 import { hudItems } from './office/hud.ts'
+import { withDisplayActivity } from './office/office-chrome.ts'
 import { OfficeDetail, TeamKanban } from './office/OfficeDetail.tsx'
 import { OfficeOverlay } from './office/OfficeOverlay.tsx'
 import { OfficePanel } from './office/OfficePanel.tsx'
@@ -50,7 +51,8 @@ export function Office({ dashboard, dashboardPending = false, onNavigate }: { da
   const select = (station: OfficeStation, trigger: HTMLElement | null) => { selectedTrigger.current = trigger; setSelectedId(station.id) }
   // The agents, then the people who are in today (their avatars follow their standup).
   const agents = office?.stations ?? []
-  const crew = [...agents, ...teamStations(team?.members ?? [], agents)]
+  // Activity lines in Indonesian for every view (2D, 3D, panel, detail); only that text changes (seats, rooms, states stay).
+  const crew = [...agents, ...teamStations(team?.members ?? [], agents)].map(withDisplayActivity)
   const counts = Object.fromEntries(ROOMS.map((item) => [item, crew.filter((station) => station.room === item).length])) as Record<OfficeRoom, number>
   // Until the viewer picks a room, open wherever the crew currently is.
   const room: OfficeRoom = chosenRoom ?? (counts.Workspace === 0 && counts.Lounge > 0 ? 'Lounge' : 'Workspace')
@@ -68,7 +70,7 @@ export function Office({ dashboard, dashboardPending = false, onNavigate }: { da
     <div className="office-hud" role="list" aria-label="Statistik utama">{hud.map((item) => { const body = <><span>{item.label}</span><b>{item.value}</b></>; return <div role="listitem" key={item.label}>{item.page && onNavigate && canOpen(item.page, me?.can.see) ? <button type="button" className={`hud-chip${item.tone ? ` ${item.tone}` : ''}`} title={item.title ?? `Buka ${pageLabel(item.page)}`} onClick={() => onNavigate(item.page!)}>{body}</button> : <span className={`hud-chip${item.tone ? ` ${item.tone}` : ''}`} title={item.title}>{body}</span>}</div> })}</div>
     <div className="office-stage-tools">
       <div className="view-toggle" role="group" aria-label="Tampilan kantor">{(['2d', '3d'] as const).map((item) => <button type="button" key={item} className={view === item ? 'active' : ''} aria-pressed={view === item} onClick={() => chooseView(item)} disabled={item === '3d' && !webgl} title={item === '3d' && !webgl ? 'WebGL tidak tersedia di browser ini' : undefined}>{item.toUpperCase()}</button>)}</div>
-      {overlays.map((item) => <button type="button" key={item} className={`panel-toggle${overlay === item ? ' active' : ''}`} aria-pressed={overlay === item} onClick={() => setOverlay(overlay === item ? undefined : item)}>{item === 'chat' ? '✦ Tanya Naya' : item === 'tasks' ? '▦ Tugas' : item === 'calendar' ? '◷ Kalender' : '◔ Token'}</button>)}
+      {overlays.map((item) => <button type="button" key={item} className={`panel-toggle${overlay === item ? ' active' : ''}`} data-office-overlay={item} aria-pressed={overlay === item} onClick={() => setOverlay(overlay === item ? undefined : item)}>{item === 'chat' ? '✦ Tanya Naya' : item === 'tasks' ? '▦ Tugas' : item === 'calendar' ? '◷ Kalender' : '◔ Token'}</button>)}
       <button type="button" className={`panel-toggle${panel ? ' active' : ''}`} aria-expanded={Boolean(panel)} aria-controls="office-panel" onClick={() => choosePanel(panel ? undefined : 'Crew')}>◧ Panel</button>
     </div>
     <div className="office-canvas">
