@@ -4,13 +4,12 @@ import { useMe } from '../../access.ts'
 import { Badge, CARD_ICON, Dialog } from '../../components/ny-ui/index.ts'
 import { formatCompact, formatNumber } from '../../format.ts'
 import { usePolling } from '../../polling.ts'
-import { stationBadge } from '../../team.ts'
 import type { OfficeStation, TeamTask, UsageSnapshot } from '../../types.ts'
 import { formatCost } from '../../usage.ts'
 import { AgentChat } from '../Chat.tsx'
-import { STATION_TONE } from './office-chrome.ts'
-import { officeStateLabel, roomLabel } from './office-prefs.ts'
+import { roomLabel } from './office-prefs.ts'
 import { PixelCharacter } from './PixelCharacter.tsx'
+import { StationBadge } from './StationBadge.tsx'
 
 const KANBAN: { status: TeamTask['status']; label: string }[] = [
   { status: 'doing', label: 'Dikerjakan' },
@@ -45,7 +44,7 @@ type DetailTab = 'Overview' | 'Chat'
 const DETAIL_LABEL: Record<DetailTab, string> = { Overview: 'Ringkasan', Chat: 'Chat' }
 
 /**
- * An agent's or a colleague's detail over the office (Kantor K-2): a right sheet (ny-ui Dialog, `variant="sheet"`),
+ * An agent's or a colleague's detail over the office: a right sheet (ny-ui Dialog, `variant="sheet"`),
  * rendered in place (`portal={false}`) so the static-render tests still read it. Radix traps Tab (close button
  * first, the tabs last: nothing focusable may follow them on Ringkasan), Escape, the X or a click outside closes
  * it. Office.tsx gives focus back to what opened it once the sheet is gone; `returnFocus` names the same element
@@ -56,14 +55,13 @@ export function OfficeDetail({ station, onClose, returnFocus }: { station: Offic
   const me = useMe()
   const canChat = Boolean(me?.can.chat.includes(station.id))
   const tabs: DetailTab[] = ['Overview', ...(canChat ? ['Chat' as const] : [])]
-  const badge = stationBadge(station)
   const employee = station.employee
   const profile = employee ? undefined : station.id
   const note = employee ? (employee.offShift ? 'Shift malam belum mulai, sedang tidur.' : PRESENCE_NOTE[employee.presence]) : station.activity
   return <Dialog portal={false} variant="sheet" className={`ny-office-detail ny-office-detail--${employee ? 'member' : 'agent'}`}
     onOpenChange={(open) => { if (!open) onClose() }} returnFocus={returnFocus}
     eyebrow={employee ? 'ANGGOTA TIM' : 'DETAIL AGENT'} title={station.name}
-    meta={<><Badge tone={STATION_TONE[badge.tone]}>{officeStateLabel(station)}</Badge>{station.privacy === 'locked' && <Badge icon={<Lock {...CARD_ICON}/>}>Terkunci</Badge>}</>}
+    meta={<><StationBadge station={station}/>{station.privacy === 'locked' && <Badge icon={<Lock {...CARD_ICON}/>}>Terkunci</Badge>}</>}
     closeLabel={`Tutup detail ${station.name}`} closeClassName="office-close">
     <div className="ny-office-detail-head">
       <div className="ny-office-detail-avatar"><PixelCharacter agent={station.id}/></div>

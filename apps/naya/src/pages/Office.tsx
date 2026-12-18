@@ -1,4 +1,6 @@
+import { Calendar, Coins, LayoutGrid, PanelRight, Sparkles, type LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Button, CONTROL_ICON } from '../components/ny-ui/index.ts'
 import { usePolling } from '../polling.ts'
 import { canOpen, pageLabel, type Page } from '../routes.ts'
 import type { ActivitySnapshot, ChannelSnapshot, DashboardSnapshot, OfficeRoom, OfficeSnapshot, OfficeStation, TeamSnapshot } from '../types.ts'
@@ -6,7 +8,7 @@ import { teamStations } from '../team.ts'
 import { LoadingState } from '../ui.tsx'
 import { useMe } from '../access.ts'
 import { hudItems } from './office/hud.ts'
-import { withDisplayActivity } from './office/office-chrome.ts'
+import { displayHud, withDisplayActivity } from './office/office-chrome.ts'
 import { OfficeDetail, TeamKanban } from './office/OfficeDetail.tsx'
 import { OfficeOverlay } from './office/OfficeOverlay.tsx'
 import { OfficePanel } from './office/OfficePanel.tsx'
@@ -19,6 +21,24 @@ export { OfficeDetail, PixelCharacter, TeamKanban }
 
 // The 3D view (three.js) is only downloaded when someone switches to it.
 const Office3D = lazy(() => import('./Office3D.tsx'))
+
+/** The overlay buttons of the toolbar: label (hidden on phones, still the accessible name) and lucide icon. */
+const OVERLAY_TOOL: Record<OverlayKind, { label: string; icon: LucideIcon }> = {
+  chat: { label: 'Tanya Naya', icon: Sparkles }, tasks: { label: 'Tugas', icon: LayoutGrid }, calendar: { label: 'Kalender', icon: Calendar }, usage: { label: 'Token', icon: Coins },
+}
+
+/**
+ * Keeps --ny-office-bar-h on the stage equal to the top bar's height (HUD + toolbar: one row on a wide screen,
+ * more where they wrap), so the floor and room tabs, the 2D room and the side panel start right below it at any
+ * width, with no fixed offsets (ny-office.css). Only CSS positions follow it: the 3D canvas keeps its size.
+ */
+function trackBar(bar: HTMLDivElement | null): (() => void) | undefined {
+  const stage = bar?.parentElement
+  if (!bar || !stage || typeof ResizeObserver === 'undefined') return undefined
+  const observer = new ResizeObserver(() => stage.style.setProperty('--ny-office-bar-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`))
+  observer.observe(bar)
+  return () => observer.disconnect()
+}
 
 export function Office({ dashboard, dashboardPending = false, onNavigate }: { dashboard?: DashboardSnapshot | null; dashboardPending?: boolean; onNavigate?: (page: Page) => void } = {}) {
   const snapshot = usePolling<OfficeSnapshot>('/api/office', 10_000)
@@ -72,15 +92,17 @@ export function Office({ dashboard, dashboardPending = false, onNavigate }: { da
     if (target?.isConnected) target.focus({ preventScroll: true })
   }, [selectedId])
   if (snapshot.status === 'pending') return <LoadingState message="Membaca kondisi kantor…"/>
-  const hud = hudItems(office, dashboard, team)
+  const hud = displayHud(hudItems(office, dashboard, team), dashboard)
   // Hot desking: one unlabeled desk per agent and per person in today.
   const deskCount = crew.length
   return <section className={`office-stage view-${show3d ? '3d' : '2d'}`} aria-label="Kantor visual">
-    <div className="office-hud" role="list" aria-label="Statistik utama">{hud.map((item) => { const body = <><span>{item.label}</span><b>{item.value}</b></>; return <div role="listitem" key={item.label}>{item.page && onNavigate && canOpen(item.page, me?.can.see) ? <button type="button" className={`hud-chip${item.tone ? ` ${item.tone}` : ''}`} title={item.title ?? `Buka ${pageLabel(item.page)}`} onClick={() => onNavigate(item.page!)}>{body}</button> : <span className={`hud-chip${item.tone ? ` ${item.tone}` : ''}`} title={item.title}>{body}</span>}</div> })}</div>
-    <div className="office-stage-tools">
-      <div className="view-toggle" role="group" aria-label="Tampilan kantor">{(['2d', '3d'] as const).map((item) => <button type="button" key={item} className={view === item ? 'active' : ''} aria-pressed={view === item} onClick={() => chooseView(item)} disabled={item === '3d' && !webgl} title={item === '3d' && !webgl ? 'WebGL tidak tersedia di browser ini' : undefined}>{item.toUpperCase()}</button>)}</div>
-      {overlays.map((item) => <button type="button" key={item} className={`panel-toggle${overlay === item ? ' active' : ''}`} data-office-overlay={item} aria-pressed={overlay === item} onClick={() => setOverlay(overlay === item ? undefined : item)}>{item === 'chat' ? '✦ Tanya Naya' : item === 'tasks' ? '▦ Tugas' : item === 'calendar' ? '◷ Kalender' : '◔ Token'}</button>)}
-      <button type="button" className={`panel-toggle${panel ? ' active' : ''}`} aria-expanded={Boolean(panel)} aria-controls="office-panel" onClick={() => choosePanel(panel ? undefined : 'Crew')}>◧ Panel</button>
+    <div className="ny-office-bar" ref={trackBar}>
+      <div className="ny-office-hud" role="list" aria-label="Statistik utama">{hud.map((item) => { const body = <><span className="ny-office-chip-label">{item.label}</span><b>{item.value}</b></>; const className = `ny-office-chip${item.tone ? ` ny-office-chip--${item.tone}` : ''}`; return <div role="listitem" key={item.label}>{item.page && onNavigate && canOpen(item.page, me?.can.see) ? <button type="button" className={className} title={item.title ?? `Buka ${pageLabel(item.page)}`} onClick={() => onNavigate(item.page!)}>{body}</button> : <span className={className} title={item.title}>{body}</span>}</div> })}</div>
+      <div className="ny-office-tools">
+        <div className="ny-office-segment" role="group" aria-label="Tampilan kantor">{(['2d', '3d'] as const).map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => chooseView(item)} disabled={item === '3d' && !webgl} title={item === '3d' && !webgl ? 'WebGL tidak tersedia di browser ini' : undefined}>{item.toUpperCase()}</button>)}</div>
+        {overlays.map((item) => { const { label, icon: Icon } = OVERLAY_TOOL[item]; return <Button key={item} className="ny-office-tool" data-office-overlay={item} pressed={overlay === item} icon={<Icon {...CONTROL_ICON}/>} onClick={() => setOverlay(overlay === item ? undefined : item)}><span className="ny-office-tool-label">{label}</span></Button> })}
+        <Button className="ny-office-tool" data-active={panel ? '' : undefined} aria-expanded={Boolean(panel)} aria-controls="office-panel" icon={<PanelRight {...CONTROL_ICON}/>} onClick={() => choosePanel(panel ? undefined : 'Crew')}><span className="ny-office-tool-label">Panel</span></Button>
+      </div>
     </div>
     <div className="office-canvas">
       {show3d ? <SceneBoundary fallback={<section className="empty-state"><h2>Tampilan 3D tidak tersedia</h2><p>Kantor 3D tidak bisa dijalankan di perangkat ini. Beralih ke 2D.</p></section>}><Suspense fallback={<LoadingState message="Memuat kantor 3D…"/>}><Office3D stations={crew} onSelect={select}/></Suspense></SceneBoundary> : <>{view === '3d' && !webgl && <p className="muted office-note">3D butuh WebGL, yang tidak didukung browser ini. Menampilkan 2D.</p>}

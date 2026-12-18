@@ -1,9 +1,11 @@
 import { Canvas } from '@react-three/fiber'
+import { Moon, Move, RotateCcw } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import type * as THREE from 'three'
 import { createLayout, FLOOR_HEIGHT, floorOf, idlePlan, placementFor, type Floor } from '../office3d-layout.ts'
 import { Environment } from '../scene3d/environment.tsx'
 import { WorkDesk } from '../scene3d/props.tsx'
+import { CONTROL_ICON } from '../components/ny-ui/index.ts'
 import { isResting, stationBadge } from '../team.ts'
 import type { OfficeStation } from '../types.ts'
 import { Character } from './office3d/Character.tsx'
@@ -75,15 +77,16 @@ export default function Office3D({ stations, onSelect }: { stations: OfficeStati
         </button>
       })}
     </div>
-    <div className="office-3d-floors" role="group" aria-label="Lantai">
-      {FLOORS.map((item) => <button key={item.floor} type="button" className={floor === item.floor ? 'active' : ''} aria-pressed={floor === item.floor} onClick={() => setFloor(item.floor)} title={`${item.title} (Page ${item.floor === 2 ? 'Up' : 'Down'})`}>
-        <b>{item.floor}</b><span>{item.label}</span><small>{floorCount(item.floor)}</small>
+    {/* Chrome over the scene (ny-office.css): floor tabs under the top bar, camera tools bottom right. */}
+    <div className="ny-office-floors ny-office-segment" role="group" aria-label="Lantai">
+      {FLOORS.map((item) => <button key={item.floor} type="button" aria-pressed={floor === item.floor} onClick={() => setFloor(item.floor)} title={`${item.title} (Page ${item.floor === 2 ? 'Up' : 'Down'})`}>
+        <b className="ny-office-floor-no">{item.floor}</b> <span>{item.label}</span> <small className="ny-office-count">{floorCount(item.floor)}</small>
       </button>)}
     </div>
-    <div className="office-3d-tools">
-      <button type="button" className={sleepMode ? 'active sleep' : ''} aria-pressed={sleepMode} onClick={() => { setSleepMode(!sleepMode); if (!sleepMode && idleSeats.length > 0) setFloor(2) }} title="Suruh semua agent yang santai tidur di lantai 2">💤 Tidur</button>
-      <button type="button" className={panMode ? 'active' : ''} aria-pressed={panMode} onClick={() => setPanMode((value) => !value)} title="Seret untuk menggeser tampilan, bukan memutarnya">✥ Geser</button>
-      <button type="button" onClick={() => view.current?.reset()} title="Kembali ke tampilan awal">↺ Atur ulang</button>
+    <div className="ny-office-cam">
+      <button type="button" aria-pressed={sleepMode} onClick={() => { setSleepMode(!sleepMode); if (!sleepMode && idleSeats.length > 0) setFloor(2) }} title="Suruh semua agent yang santai tidur di lantai 2"><Moon {...CONTROL_ICON}/>Tidur</button>
+      <button type="button" aria-pressed={panMode} onClick={() => setPanMode((value) => !value)} title="Seret untuk menggeser tampilan, bukan memutarnya"><Move {...CONTROL_ICON}/>Geser</button>
+      <button type="button" onClick={() => view.current?.reset()} title="Kembali ke tampilan awal"><RotateCcw {...CONTROL_ICON}/>Atur ulang</button>
     </div>
   </div>
 }
