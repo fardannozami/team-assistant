@@ -1,4 +1,4 @@
-import type { BadgeTone } from '../../components/ny-ui/index.ts'
+import { type BadgeTone, CARD_ICON } from '../../components/ny-ui/index.ts'
 import type { OfficeBadgeTone } from '../../office-state.ts'
 import type { RequestState } from '../../request-state.ts'
 import { stationBadge } from '../../team.ts'
@@ -52,6 +52,9 @@ export function stationHue(station: OfficeStation): StationHue {
   // A state the API adds later falls back to the badge's own tone.
   return STATE_HUE[station.state] ?? TONE_HUE[stationBadge(station).tone]
 }
+
+/** Icons in the scene's name tags and bubbles (locked, colleague, asleep): CARD_ICON at 12px, to sit with 12px text. */
+export const TAG_ICON = { ...CARD_ICON, size: 12 }
 
 const STATE_NOTE: Record<OfficeState, string> = {
   Working: 'Sedang bekerja', Collaborating: 'Sedang berdiskusi', Reviewing: 'Sedang mereview', Idle: 'Sedang santai', Offline: 'Tidak aktif', Unknown: 'Status belum jelas',

@@ -1,7 +1,7 @@
 /* Kantor chrome (NAYA_REDESIGN_RULES.md, Kantor K-1…K-10): the controls, sheets and panels around the office
    scene, in the redesign's look. Imported last in src/styles.css. Colours from ny-tokens.css only; spacing on the
-   4px grid. The scene itself (pixel room, 3D canvas, in-world labels) and the 11 legacy stylesheets stay
-   untouched: every rule here is scoped to the redesigned chrome. The stage only changes height on phones
+   4px grid. The scene's drawings (pixel room, 3D canvas) and the 11 legacy stylesheets stay untouched: every rule
+   here is scoped to the redesigned chrome and to the words over the scene ("Labels in the scene"). The stage only changes height on phones
    (a 52px bar, see "Top bar") and lends the chrome its inset and the top bar's height. */
 
 /* ---------- The four overlays are right sheets (OfficeOverlay → ny-ui Dialog variant="sheet") ----------
@@ -401,6 +401,56 @@ button.ny-office-chip:hover { background: var(--ny-surface); border-color: var(-
   :is(.ny-office-segment, .ny-office-cam) > button { height: var(--ny-tap); min-width: var(--ny-tap); }
   .office-stage .office-3d-hint { display: none; }
   .office-stage:has(.ny-office-panel) .ny-office-cam { display: none; }
+}
+
+/* ---------- Labels in the scene: 3D name tags, 2D station labels, speech bubbles ----------
+   The words over the crew in the chrome's type and colours; the scene's drawings (3D models, pixel characters,
+   desks, the pixel room) are left as they are. A name tag is a small card: an optional 12px icon (locked,
+   colleague), the name in 12px semibold and, in 3D, the state badge of the side panel (StationBadge) at 18px;
+   in 2D the badge sits under the tag, as the stations are narrow. The activity bubble is a card with a small
+   tail; an idle or sleeping line is quieter. No backdrop blur: the 3D tags move every frame over the canvas. */
+
+/* The tags take a z-index per depth (LabelProjector); in a layer of their own they all stay under the floor tabs
+   and the camera tools (z-index 2), which LabelProjector also keeps them clear of at the top. */
+.office-stage .office-3d-labels { z-index: 1; }
+.office-stage .agent-tag-3d { color: var(--ny-text); font-family: var(--ny-font-sans); gap: var(--ny-space-2); }
+.office-stage .agent-tag-3d.state-offline { opacity: 1; }
+.office-stage :is(.agent-tag-3d, .pixel-station):focus-visible { border-radius: var(--ny-radius-md); outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.office-stage :is(.agent-tag-3d, .pixel-station):focus:not(:focus-visible) { outline: none; }
+
+.ny-office-tag { align-items: center; background: color-mix(in srgb, var(--ny-surface) 94%, transparent); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-control); box-shadow: var(--ny-shadow-card); box-sizing: border-box; color: var(--ny-text); display: inline-flex; gap: 6px; height: 24px; letter-spacing: normal; max-width: 220px; padding: 0 8px; position: relative; text-transform: none; transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); white-space: nowrap; z-index: 3; }
+.ny-office-tag:has(.ny-badge) { padding-right: 3px; }
+.ny-office-tag > svg { color: var(--ny-text-muted); flex: none; }
+.ny-office-tag-name { font: 600 var(--ny-text-xs)/16px var(--ny-font-sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ny-office-tag .ny-badge { font-size: 11px; height: 18px; padding: 0 5px; }
+.state-offline .ny-office-tag-name { color: var(--ny-text-muted); }
+:is(.agent-tag-3d, .pixel-station):hover .ny-office-tag { background: var(--ny-surface); border-color: var(--ny-border-strong); }
+.pixel-station > .ny-badge { position: relative; z-index: 3; }
+.ny-office-tag-note { color: var(--ny-warning-line); font: 500 11px/1.3 var(--ny-font-sans); letter-spacing: normal; position: relative; z-index: 3; }
+
+.ny-office-bubble { animation: mc-bob 2.4s ease-in-out infinite; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card-hover); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; max-width: 200px; padding: 6px 10px; position: relative; text-align: center; text-transform: none; white-space: normal; width: max-content; z-index: 3; }
+.ny-office-bubble::after { background: inherit; border-bottom: 1px solid var(--ny-border); border-right: 1px solid var(--ny-border); bottom: -5px; content: ''; height: 8px; left: calc(50% - 4px); position: absolute; transform: rotate(45deg); width: 8px; }
+.ny-office-bubble > svg { color: var(--ny-text-muted); margin-right: var(--ny-space-1); vertical-align: -2px; }
+.ny-office-bubble:is([data-kind="idle"], [data-kind="sleep"]) { animation: none; background: var(--ny-surface-2); color: var(--ny-text-muted); }
+/* 2D desks are 128px apart at the least (agents-access-lock.css .flow-desks): bubbles stay within that. */
+.pixel-station .ny-office-bubble { margin-bottom: var(--ny-space-1); max-width: 128px; }
+
+/* 2D room: the room's name bar and the empty-room line in the chrome's type (the bar and room keep their colours). */
+.pixel-room .room-label { align-items: baseline; }
+.pixel-room .room-label span { font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+.pixel-room .room-label small { font: 400 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+.pixel-room .room-empty { font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+
+/* Phones: the 3D tags are narrower, so fewer stack: the state badge becomes a dot in its colour (the state stays in
+   the tag's accessible name and in the detail), the name ends in an ellipsis past 140px. */
+@media (max-width: 767px) {
+  .ny-office-tag { gap: 5px; height: 22px; padding: 0 7px; }
+  .ny-office-tag:has(.ny-badge) { padding-right: 7px; }
+  .ny-office-tag-name { max-width: 140px; }
+  .ny-office-tag .ny-badge.ny-office-state { background: currentColor; border-radius: var(--ny-radius-pill); font-size: 0; gap: 0; height: 8px; min-width: 0; padding: 0; width: 8px; }
+  .ny-office-tag .ny-badge.ny-office-state[data-hue="unknown"] { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; outline: 0; }
+  .ny-office-bubble, .agent-tag-3d .ny-office-bubble { font-size: 11.5px; padding: 4px 8px; }
+  .agent-tag-3d .ny-office-bubble { max-width: 160px; }
 }
 
 /* ---------- Thin scrollbars on the Kantor chrome (Light and Dark) ----------

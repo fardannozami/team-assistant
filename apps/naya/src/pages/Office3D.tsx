@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber'
-import { Moon, Move, RotateCcw } from 'lucide-react'
+import { IdCard, Lock, Moon, Move, RotateCcw } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import type * as THREE from 'three'
 import { createLayout, FLOOR_HEIGHT, floorOf, idlePlan, placementFor, type Floor } from '../office3d-layout.ts'
@@ -8,6 +8,8 @@ import { WorkDesk } from '../scene3d/props.tsx'
 import { CONTROL_ICON } from '../components/ny-ui/index.ts'
 import { isResting, stationBadge } from '../team.ts'
 import type { OfficeStation } from '../types.ts'
+import { TAG_ICON } from './office/office-chrome.ts'
+import { StationBadge } from './office/StationBadge.tsx'
 import { Character } from './office3d/Character.tsx'
 import { Controls, type ViewHandle } from './office3d/Controls.tsx'
 import { useClock, useFloor, useStoredFlag, useThemeName } from './office3d/hooks.ts'
@@ -32,6 +34,7 @@ export default function Office3D({ stations, onSelect }: { stations: OfficeStati
   const anchors = useRef(new Map<string, THREE.Object3D>())
   const labels = useRef(new Map<string, HTMLElement>())
   const view = useRef<ViewHandle>(null)
+  const floorTabs = useRef<HTMLDivElement>(null)
   const [panMode, setPanMode] = useState(false)
   const [keyTarget, setKeyTarget] = useState<HTMLElement | null>(null)
   const theme = useThemeName()
@@ -61,7 +64,7 @@ export default function Office3D({ stations, onSelect }: { stations: OfficeStati
       <Environment night={theme === 'dark'} layout={layout} floor={floor}/>
       {floor === 1 && layout.desks.map((position, index) => <WorkDesk key={index} position={position} active={occupiedSeats.has(index + 1)} withChair/>)}
       {stations.map((station) => <Character key={station.id} station={station} placement={placement(station)} layout={layout} floor={floor} onSelect={onSelect} anchor={register(anchors, `agent-${station.id}`)}/>)}
-      <LabelProjector anchors={anchors} labels={labels}/>
+      <LabelProjector anchors={anchors} labels={labels} below={floorTabs}/>
       <Controls key={layout.deskCount} ref={view} panMode={panMode} keyTarget={keyTarget} layout={layout} elevation={floor === 2 ? FLOOR_HEIGHT : 0}/>
     </Canvas>
     <div className="office-3d-labels">
@@ -70,15 +73,18 @@ export default function Office3D({ stations, onSelect }: { stations: OfficeStati
         const busy = ['Working', 'Reviewing', 'Collaborating'].includes(station.state)
         const idle = wandering(station)
         const idleLabel = idle && (isResting(station) ? (station.employee?.offShift ? 'Tidur · shift malam belum mulai' : 'Istirahat · sudah checkout') : idle.placement.label ?? idle.stop.label)
+        // In the redesign's look (ny-office.css "Labels in the scene"): one name tag with the crew state badge of
+        // the side panel, and the activity as a card bubble above it (.speech-3d keeps the crowded hover rule).
+        const asleep = idle?.placement.pose === 'lie'
         return <button key={station.id} ref={register(labels, `agent-${station.id}`)} type="button" className={`agent-tag-3d state-${station.state.toLowerCase()}${station.employee ? ' employee' : ''}`} onClick={(event) => onSelect(station, event.currentTarget)} aria-label={`${station.name}. ${badge.label}.${station.activity ? ` ${station.activity}.` : ''}${idleLabel ? ` ${idleLabel}.` : ''} Buka detail.`}>
-          {busy && station.activity && <span className="speech speech-3d">{station.activity}</span>}
-          {idle && <span className={`speech speech-3d speech-idle${idle.placement.pose === 'lie' ? ' speech-sleep' : ''}`}>{idle.placement.pose === 'lie' ? '💤 ' : ''}{idleLabel}</span>}
-          <span className="agent-tag-row"><span className="pixel-station-name">{station.privacy === 'locked' ? '🔒 ' : ''}{station.name}</span><span className={`badge ${badge.tone}`}>{badge.label}</span></span>
+          {busy && station.activity && <span className="speech-3d ny-office-bubble">{station.activity}</span>}
+          {idle && <span className="speech-3d ny-office-bubble" data-kind={asleep ? 'sleep' : 'idle'}>{asleep && <Moon {...TAG_ICON}/>}{idleLabel}</span>}
+          <span className="ny-office-tag">{station.privacy === 'locked' && <Lock {...TAG_ICON}/>}{station.employee && <IdCard {...TAG_ICON}/>}<span className="ny-office-tag-name">{station.name}</span><StationBadge station={station}/></span>
         </button>
       })}
     </div>
     {/* Chrome over the scene (ny-office.css): floor tabs under the top bar, camera tools bottom right. */}
-    <div className="ny-office-floors ny-office-segment" role="group" aria-label="Lantai">
+    <div ref={floorTabs} className="ny-office-floors ny-office-segment" role="group" aria-label="Lantai">
       {FLOORS.map((item) => <button key={item.floor} type="button" aria-pressed={floor === item.floor} onClick={() => setFloor(item.floor)} title={`${item.title} (Page ${item.floor === 2 ? 'Up' : 'Down'})`}>
         <b className="ny-office-floor-no">{item.floor}</b> <span>{item.label}</span> <small className="ny-office-count">{floorCount(item.floor)}</small>
       </button>)}
