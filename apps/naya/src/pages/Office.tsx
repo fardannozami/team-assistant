@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { usePolling } from '../polling.ts'
 import { canOpen, pageLabel, type Page } from '../routes.ts'
 import type { ActivitySnapshot, ChannelSnapshot, DashboardSnapshot, OfficeRoom, OfficeSnapshot, OfficeStation, TeamSnapshot } from '../types.ts'
@@ -58,10 +58,19 @@ export function Office({ dashboard, dashboardPending = false, onNavigate }: { da
   const room: OfficeRoom = chosenRoom ?? (counts.Workspace === 0 && counts.Lounge > 0 ? 'Lounge' : 'Workspace')
   const stations = crew.filter((station) => station.room === room)
   const selected = crew.find((station) => station.id === selectedId)
+  // Focus goes back to what opened the detail once the sheet is gone: while it is open, its focus trap
+  // (Radix) would pull focus straight back in. No scrolling, so the 3D labels and camera stay put.
+  const focusAfterDetail = useRef<HTMLElement | null>(null)
   const closeDetail = () => {
+    focusAfterDetail.current = selectedTrigger.current
     setSelectedId(undefined)
-    selectedTrigger.current?.focus()
   }
+  useEffect(() => {
+    if (selectedId !== undefined) return
+    const target = focusAfterDetail.current
+    focusAfterDetail.current = null
+    if (target?.isConnected) target.focus({ preventScroll: true })
+  }, [selectedId])
   if (snapshot.status === 'pending') return <LoadingState message="Membaca kondisi kantor…"/>
   const hud = hudItems(office, dashboard, team)
   // Hot desking: one unlabeled desk per agent and per person in today.
@@ -81,6 +90,6 @@ export function Office({ dashboard, dashboardPending = false, onNavigate }: { da
     {show3d && <small className="office-3d-hint">Seret untuk memutar · seret klik kanan, dua jari, atau Geser untuk menggeser · scroll untuk zoom · klik agent untuk detail</small>}
     {panel && <OfficePanel panel={panel} onChoose={choosePanel} detailOpen={Boolean(selected)} office={office} request={snapshot} crew={crew} onSelect={select} dashboard={dashboard} dashboardPending={dashboardPending} onNavigate={onNavigate} activity={activity} channels={channels}/>}
     {overlay && <OfficeOverlay kind={overlay} onClose={() => setOverlay(undefined)} onNavigate={onNavigate}/>}
-    {selected && <OfficeDetail station={selected} onClose={closeDetail}/>}
+    {selected && <OfficeDetail station={selected} onClose={closeDetail} returnFocus={() => selectedTrigger.current}/>}
   </section>
 }

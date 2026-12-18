@@ -1,9 +1,12 @@
+import { X } from 'lucide-react'
+import { Badge, CONTROL_ICON, IconButton } from '../../components/ny-ui/index.ts'
 import type { Polled } from '../../polling.ts'
 import type { Page } from '../../routes.ts'
 import { stationBadge } from '../../team.ts'
 import type { ActivitySnapshot, ChannelSnapshot, DashboardSnapshot, OfficeSnapshot, OfficeStation } from '../../types.ts'
 import { SourceStatus } from '../../ui.tsx'
 import { Stats } from '../Stats.tsx'
+import { STATION_TONE } from './office-chrome.ts'
 import { officeStateLabel, PANEL_LABEL, PANEL_TABS, type PanelTab } from './office-prefs.ts'
 import { PixelCharacter } from './PixelCharacter.tsx'
 
@@ -22,14 +25,19 @@ interface OfficePanelProps {
   channels?: ChannelSnapshot
 }
 
-/** The side panel over the office: the crew list, the dashboard stats, or live sessions and channels. */
+/**
+ * The side panel over the office: the crew list, the dashboard stats, or live sessions and channels. Not modal
+ * (the office stays usable beside it); Escape closes it unless a detail is open. Kantor K-2 look (ny-office.css,
+ * `.ny-office-panel`): system font, --ny-* colours, ny-ui close button and badges; Stats and the legacy parts
+ * inside read through `.ny-office-legacy` like the overlay sheets.
+ */
 export function OfficePanel({ panel, onChoose, detailOpen, office, request, crew, onSelect, dashboard, dashboardPending, onNavigate, activity, channels }: OfficePanelProps) {
   const sessions = activity?.sessions
   const channelSource = channels?.channels
-  const stationButton = (station: OfficeStation) => { const badge = stationBadge(station); return <button type="button" className="crew-row" key={station.id} onClick={(event) => onSelect(station, event.currentTarget)} aria-label={`Detail ${station.name}: ${officeStateLabel(station)}`}><PixelCharacter agent={station.id}/><span><strong>{station.name}</strong><small>{station.activity || station.role}</small></span><span className={`badge ${badge.tone}`}>{badge.label}</span></button> }
-  return <aside id="office-panel" className="office-panel" aria-label="Panel kantor" onKeyDown={(event) => { if (event.key === 'Escape' && !detailOpen) { event.stopPropagation(); onChoose(undefined) } }}>
-    <div className="office-panel-head"><div className="panel-tabs" role="tablist" aria-label="Panel">{PANEL_TABS.map((tab) => <button type="button" role="tab" key={tab} aria-selected={panel === tab} className={panel === tab ? 'active' : ''} onClick={() => onChoose(tab)}>{PANEL_LABEL[tab]}</button>)}</div><button type="button" className="icon-button" onClick={() => onChoose(undefined)} aria-label="Tutup panel">✕</button></div>
-    <div className="office-panel-body" role="tabpanel" aria-label={PANEL_LABEL[panel]}>
+  const stationButton = (station: OfficeStation) => { const badge = stationBadge(station); return <button type="button" className="crew-row" key={station.id} onClick={(event) => onSelect(station, event.currentTarget)} aria-label={`Detail ${station.name}: ${officeStateLabel(station)}`}><PixelCharacter agent={station.id}/><span><strong>{station.name}</strong><small>{station.activity || station.role}</small></span><Badge tone={STATION_TONE[badge.tone]}>{badge.label}</Badge></button> }
+  return <aside id="office-panel" className="office-panel ny-office-panel" aria-label="Panel kantor" onKeyDown={(event) => { if (event.key === 'Escape' && !detailOpen) { event.stopPropagation(); onChoose(undefined) } }}>
+    <div className="office-panel-head"><div className="panel-tabs" role="tablist" aria-label="Panel">{PANEL_TABS.map((tab) => <button type="button" role="tab" key={tab} aria-selected={panel === tab} className={panel === tab ? 'active' : ''} onClick={() => onChoose(tab)}>{PANEL_LABEL[tab]}</button>)}</div><IconButton label="Tutup panel" className="ny-office-panel-close" onClick={() => onChoose(undefined)}><X {...CONTROL_ICON}/></IconButton></div>
+    <div className="office-panel-body ny-office-legacy" role="tabpanel" aria-label={PANEL_LABEL[panel]}>
       {panel === 'Crew' && <>
         <SourceStatus source={office ? { availability: 'available', data: null } : undefined} fetchedAt={office?.fetchedAt} request={request}/>
         <section className="office-summary"><p className="eyebrow">RINGKASAN KRU</p><strong>{office?.summary.active ?? 0} sedang bekerja</strong><span>{office?.summary.idle ?? 0} santai</span><span>{office?.summary.unknown ?? 0} tidak diketahui / {office?.summary.offline ?? 0} offline</span><hr/><span>Gateway berjalan: {office ? `${office.summary.gatewaysReachable} dari ${office.summary.gatewaysDeclared}` : 'Tidak tersedia'}</span></section>

@@ -132,3 +132,116 @@
   .ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button, .period-toggle button, select) { height: var(--ny-tap); }
   .ny-office-legacy .icon-button { height: var(--ny-tap); width: var(--ny-tap); }
 }
+
+/* ---------- K-2: OfficeDetail is a right sheet (ny-ui Dialog variant="sheet", rendered in place) ----------
+   From 768px: an agent min(560px, 94vw), a colleague (three-column plan) min(720px, 94vw); phones: full screen
+   (ny-primitives). The markup keeps the classes its tests pin (.office-close, .detail-tabs, .detail-body,
+   .office-detail-grid, .team-kanban); here they take the ny look. No .office-detail / .office-backdrop any more. */
+
+@media (min-width: 768px) {
+  .ny-modal[data-variant="sheet"].ny-office-detail--agent { width: min(560px, 94vw); }
+  .ny-modal[data-variant="sheet"].ny-office-detail--member { width: min(720px, 94vw); }
+}
+/* The close button carries .office-close for the tests; that legacy rule (tokens.css) placed it absolutely. */
+.ny-modal .ny-modal-close.office-close { font: inherit; inset: auto; position: static; }
+
+.ny-office-detail-head { align-items: center; display: flex; gap: var(--ny-space-3); }
+.ny-office-detail-avatar { align-items: flex-end; background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; display: flex; flex: none; height: 64px; justify-content: center; overflow: hidden; width: 64px; }
+.ny-office-detail-note { color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* Ringkasan | Chat: the ny-ui tab look (TabsTrigger), kept as plain buttons so no tab panel takes focus after them. */
+.ny-office-detail .detail-tabs { border-bottom: 1px solid var(--ny-border); display: flex; gap: var(--ny-space-1); margin: var(--ny-space-4) 0 0; }
+.ny-office-detail .detail-tabs button { background: transparent; border: 0; border-radius: var(--ny-radius-control) var(--ny-radius-control) 0 0; box-shadow: inset 0 -2px 0 transparent; color: var(--ny-text-muted); cursor: pointer; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); height: var(--ny-control-h); letter-spacing: normal; padding: 0 var(--ny-space-3); text-transform: none; }
+.ny-office-detail .detail-tabs button:hover { color: var(--ny-text); }
+.ny-office-detail .detail-tabs button.active { box-shadow: inset 0 -2px 0 var(--ny-primary); color: var(--ny-text); }
+.ny-office-detail .detail-body { margin-top: var(--ny-space-4); min-width: 0; }
+
+/* Facts: label over value, two columns (one up to 700px, office-detail-grid); the evidence rows span both. */
+.ny-office-detail .office-detail-grid { gap: var(--ny-space-3) var(--ny-space-4); margin: 0; }
+.ny-office-detail .office-detail-grid > div { min-width: 0; }
+.ny-office-detail .office-detail-grid dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 2px; text-transform: none; }
+.ny-office-detail .office-detail-grid dd { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); margin: 0; overflow-wrap: anywhere; }
+
+/* A colleague's day (TeamKanban): three quiet columns with a coloured cap, cards like the board's. */
+.ny-office-detail .team-kanban { gap: var(--ny-space-2); margin: 0 0 var(--ny-space-4); }
+.ny-office-detail .team-kanban-column { background: var(--ny-column-bg); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); border-top-width: 3px; gap: var(--ny-space-2); padding: var(--ny-space-3); }
+.ny-office-detail .team-kanban-column.doing { border-top-color: var(--ny-info); }
+.ny-office-detail .team-kanban-column.done { border-top-color: var(--ny-success); }
+.ny-office-detail .team-kanban-column.blocked { border-top-color: var(--ny-danger); }
+.ny-office-detail .team-kanban-column h3 { align-items: center; color: var(--ny-text-muted); display: flex; font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); gap: var(--ny-space-2); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-office-detail .team-kanban-column .room-count { background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); font: 600 11.5px/20px var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; margin: 0; padding: 0 6px; }
+.ny-office-detail .team-kanban-column .muted { color: var(--ny-text-dim); margin: 0; }
+.ny-office-detail .team-kanban-card { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); color: var(--ny-text); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); padding: var(--ny-space-2) var(--ny-space-3); }
+
+@media (max-width: 767px) {
+  .ny-office-detail .detail-tabs button { height: var(--ny-tap); }
+}
+
+/* ---------- K-2: OfficePanel, the side panel (not modal: the office stays usable beside it) ----------
+   Same place and size as before (shell-office-panel.css: right 12px, top 56px / 92px, 400px; the 3D tools move
+   aside by that width), in the redesign's look. The body is .ny-office-legacy, so Stats and Pemakaian Token read
+   like the overlay sheets; the panel's own parts are set here. */
+
+aside.office-panel.ny-office-panel { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); box-shadow: var(--ny-shadow-raised); color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); letter-spacing: normal; overflow: hidden; }
+.ny-office-panel .office-panel-head { align-items: flex-end; border-bottom: 1px solid var(--ny-border); flex: none; gap: var(--ny-space-2); padding: var(--ny-space-2) var(--ny-space-2) 0; }
+.ny-office-panel .panel-tabs { gap: var(--ny-space-1); min-width: 0; }
+.ny-office-panel .panel-tabs button { background: transparent; border: 0; border-radius: var(--ny-radius-control) var(--ny-radius-control) 0 0; box-shadow: inset 0 -2px 0 transparent; color: var(--ny-text-muted); cursor: pointer; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); height: var(--ny-control-h); letter-spacing: normal; padding: 0 var(--ny-space-3); text-transform: none; }
+.ny-office-panel .panel-tabs button:hover { color: var(--ny-text); }
+.ny-office-panel .panel-tabs button.active { background: transparent; box-shadow: inset 0 -2px 0 var(--ny-primary); color: var(--ny-text); }
+.ny-office-panel .panel-tabs button:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: -2px; }
+.ny-office-panel .office-panel-body { gap: var(--ny-space-3); padding: var(--ny-space-3); }
+
+/* Crew */
+.ny-office-panel .source-status { border-bottom: 0; color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); gap: var(--ny-space-1) var(--ny-space-3); letter-spacing: normal; padding: 0; }
+.ny-office-panel .source-status .dot { background: var(--ny-success); margin-right: 0; }
+.ny-office-panel .source-status .dot.muted-dot { background: var(--ny-text-dim); }
+.ny-office-panel .office-summary { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); gap: var(--ny-space-1); padding: var(--ny-space-3); }
+.ny-office-panel .office-summary strong { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.25 var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.ny-office-panel .office-summary span { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.ny-office-panel .office-summary hr { border: 0; border-top: 1px solid var(--ny-border); margin: var(--ny-space-1) 0; }
+.ny-office-panel .crew-list { gap: var(--ny-space-1); }
+.ny-office-panel .crew-row { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); font: inherit; gap: var(--ny-space-3); min-height: 48px; padding: var(--ny-space-1) var(--ny-space-3) var(--ny-space-1) var(--ny-space-2); transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-office-panel .crew-row:hover { background: var(--ny-surface-3); border-color: var(--ny-border-strong); }
+.ny-office-panel .crew-row strong { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); letter-spacing: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-office-panel .crew-row small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+
+/* Statistik (Stats.tsx, Freeze: restyled only here) */
+.ny-office-panel .stats-view { display: grid; gap: var(--ny-space-3); }
+.ny-office-panel .stat-grid { background: none; border: 0; gap: var(--ny-space-2); }
+.ny-office-panel .stat-tile { align-content: start; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); font: inherit; gap: var(--ny-space-1); min-height: 0; padding: var(--ny-space-3); transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-office-panel .stat-tile:hover:not(:disabled) { background: var(--ny-surface-3); border-color: var(--ny-border-strong); }
+.ny-office-panel .stat-tile > span { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+.ny-office-panel .stat-tile strong { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.2 var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.ny-office-panel .stat-tile strong.na { color: var(--ny-text-muted); font-size: var(--ny-text-md); }
+.ny-office-panel .stat-tile small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+.ny-office-panel .dash-grid { gap: var(--ny-space-2); margin: 0; }
+.ny-office-panel .ny-office-legacy .card { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-3); }
+.ny-office-panel .stack-bar { border-radius: var(--ny-radius-pill); height: 8px; margin-top: var(--ny-space-2); }
+.ny-office-panel .legend { gap: var(--ny-space-1) var(--ny-space-3); margin: var(--ny-space-2) 0 var(--ny-space-2); }
+.ny-office-panel .legend li { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+.ny-office-panel .legend b { color: var(--ny-text); font-weight: 600; }
+.ny-office-panel .tone-good { background: var(--ny-success); }
+.ny-office-panel .tone-info { background: var(--ny-info); }
+.ny-office-panel .tone-bad { background: var(--ny-danger); }
+.ny-office-panel .tone-unknown { background: var(--ny-warning); }
+.ny-office-panel .tone-muted { background: var(--ny-text-dim); }
+.ny-office-panel .runtime-list { gap: 0; margin: var(--ny-space-1) 0 0; }
+.ny-office-panel .runtime-list > div { border-bottom: 1px solid var(--ny-border); padding: var(--ny-space-2) 0; }
+.ny-office-panel .runtime-list > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ny-office-panel .runtime-list dt { font-size: var(--ny-text-sm); margin: 0; }
+.ny-office-panel .runtime-list dd { font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); text-align: right; }
+.ny-office-panel .notice { background: var(--ny-warning-surface); border: 1px solid var(--ny-warning-line); border-left-width: 3px; border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-office-panel .notice strong { color: var(--ny-text); font-weight: 700; }
+
+/* Aktivitas */
+.ny-office-panel .office-feed { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); display: grid; gap: var(--ny-space-1); padding: var(--ny-space-3); }
+.ny-office-panel .office-feed h2 { color: var(--ny-text); font: 700 var(--ny-text-md)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 var(--ny-space-1); }
+.ny-office-panel .office-feed p:not(.eyebrow) { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-panel .office-feed article { border-top: 1px solid var(--ny-border); gap: 2px; padding: var(--ny-space-2) 0; }
+.ny-office-panel .office-feed article strong { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.35 var(--ny-font-sans); letter-spacing: normal; overflow-wrap: anywhere; }
+.ny-office-panel .office-feed article span { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+.ny-office-panel .office-feed small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+
+@media (max-width: 767px) {
+  .ny-office-panel .panel-tabs button { height: var(--ny-tap); }
+}

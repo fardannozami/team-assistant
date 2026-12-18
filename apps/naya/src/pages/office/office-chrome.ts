@@ -1,3 +1,5 @@
+import type { BadgeTone } from '../../components/ny-ui/index.ts'
+import type { OfficeBadgeTone } from '../../office-state.ts'
 import type { OfficeStation } from '../../types.ts'
 import { stationActivity } from '../agents/agent-model.ts'
 import type { OverlayKind } from './office-prefs.ts'
@@ -24,3 +26,9 @@ export function withDisplayActivity(station: OfficeStation): OfficeStation {
   const activity = stationActivity(station) ?? ''
   return activity === station.activity ? station : { ...station, activity }
 }
+
+/**
+ * ny-ui Badge tone for a station badge (team.ts stationBadge) in the detail and the panel: the same hues the
+ * scene shows (at work green, idle / standby / unclear amber, offline / asleep / not in yet grey).
+ */
+export const STATION_TONE: Record<OfficeBadgeTone, BadgeTone> = { good: 'success', unknown: 'warning', muted: 'neutral' }

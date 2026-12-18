@@ -24,7 +24,7 @@ import { CONTROL_ICON } from './icon.ts'
  * `position: fixed`), but the markup is also produced by a static render (`renderToStaticMarkup`), which a
  * portal never is. Kantor needs that (its OfficeDetail is checked by static-render tests). Default: portal.
  */
-export function Dialog({ open = true, onOpenChange, title, eyebrow, meta, actions, description, closeLabel = 'Tutup', variant = 'center', size = 'md', dismissible = true, portal = true, returnFocus, className, children }: {
+export function Dialog({ open = true, onOpenChange, title, eyebrow, meta, actions, description, closeLabel = 'Tutup', closeClassName, variant = 'center', size = 'md', dismissible = true, portal = true, returnFocus, className, children }: {
   open?: boolean
   onOpenChange: (open: boolean) => void
   title: ReactNode
@@ -33,6 +33,8 @@ export function Dialog({ open = true, onOpenChange, title, eyebrow, meta, action
   actions?: ReactNode
   description?: ReactNode
   closeLabel?: string
+  /** Extra class on the close button, next to `.ny-modal-close` (Kantor keeps its `.office-close` hook). */
+  closeClassName?: string
   variant?: 'center' | 'sheet'
   size?: 'md' | 'lg'
   dismissible?: boolean
@@ -70,7 +72,7 @@ export function Dialog({ open = true, onOpenChange, title, eyebrow, meta, action
         <div className="ny-modal-actions">
           {actions}
           <DialogPrimitive.Close asChild>
-            <IconButton label={closeLabel} className="ny-modal-close"><X {...CONTROL_ICON}/></IconButton>
+            <IconButton label={closeLabel} className={closeClassName ? `ny-modal-close ${closeClassName}` : 'ny-modal-close'}><X {...CONTROL_ICON}/></IconButton>
           </DialogPrimitive.Close>
         </div>
       </div>

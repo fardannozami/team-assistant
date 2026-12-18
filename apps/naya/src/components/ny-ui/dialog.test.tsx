@@ -35,6 +35,12 @@ describe('Dialog portal={false}', () => {
     expect(markup).not.toContain('aria-describedby')
   })
 
+  it('adds closeClassName to the close button, next to its own class (Kantor keeps .office-close)', () => {
+    const markup = renderToStaticMarkup(<Dialog portal={false} onOpenChange={() => {}} title="coder" closeLabel="Tutup detail coder" closeClassName="office-close"><p>x</p></Dialog>)
+    expect(markup).toMatch(/<button type="button" class="ny-icon-btn ny-modal-close office-close" aria-label="Tutup detail coder"/)
+    expect(renderToStaticMarkup(sheet(false))).toMatch(/class="ny-icon-btn ny-modal-close" aria-label/)
+  })
+
   it('leaves the default (portal) unchanged: nothing in a static render', () => {
     expect(renderToStaticMarkup(sheet(true))).not.toContain('role="dialog"')
   })

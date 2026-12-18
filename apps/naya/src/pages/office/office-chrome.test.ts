@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OfficeStation } from '../../types.ts'
-import { OVERLAY_TITLE, withDisplayActivity } from './office-chrome.ts'
+import { OVERLAY_TITLE, STATION_TONE, withDisplayActivity } from './office-chrome.ts'
 
 const station = (state: OfficeStation['state'], activity: string): OfficeStation => ({
   id: 'naya', name: 'Naya', role: 'Hermes profile', room: 'Workspace', roomPosition: 'assigned-desk', state, seat: 1,
@@ -30,5 +30,9 @@ describe('Kantor chrome display text', () => {
 
   it('titles the overlays like the menu (Papan Tugas, not Papan tugas)', () => {
     expect(OVERLAY_TITLE).toEqual({ tasks: 'Papan Tugas', calendar: 'Kalender', usage: 'Pemakaian Token', chat: 'Tanya Naya' })
+  })
+
+  it('gives every station badge tone a ny-ui Badge tone in the scene\'s hue', () => {
+    expect(STATION_TONE).toEqual({ good: 'success', unknown: 'warning', muted: 'neutral' })
   })
 })
