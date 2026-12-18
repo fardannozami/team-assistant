@@ -1,6 +1,8 @@
+import { Wrench } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiFetch } from '../api.ts'
 import { recentTurns, type Message } from '../chat-history.ts'
+import { CARD_ICON } from '../components/ny-ui/index.ts'
 
 // Chat with a Hermes agent through Naya's server (POST /api/agents/:id/chat, an SSE stream of
 // delta, tool, done and error events). The conversation lives in this tab only (sessionStorage).
@@ -98,7 +100,7 @@ export function AgentChat({ agent, intro }: { agent: string; intro?: string }) {
     <div className="chat-log" ref={log} aria-live="polite">
       {messages.length === 0 && <p className="muted">{intro ?? `Tulis pesan untuk ${agent}. Agent bisa memakai tool-nya (riset web, data daily lewat MCP, dan lainnya), jadi jawaban bisa butuh waktu.`}</p>}
       {messages.map((message, index) => message.content || message.role === 'user' ? <div key={index} className={`chat-message ${message.role}`}>{message.content}</div> : null)}
-      {busy && <p className="chat-tool">{tool ? `⚙ ${tool}` : `${agent} sedang berpikir…`}</p>}
+      {busy && <p className="chat-tool">{tool ? <><Wrench {...CARD_ICON}/>{tool}</> : `${agent} sedang berpikir…`}</p>}
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
     <form className="chat-input" onSubmit={send}>
