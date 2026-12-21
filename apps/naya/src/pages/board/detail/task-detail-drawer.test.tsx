@@ -134,11 +134,11 @@ describe('TaskDetailDrawer: the shell', () => {
     expect(sheet.getAttribute('aria-modal')).toBe('true')
     expect(sheet.getAttribute('aria-labelledby')).toBeTruthy()
     expect(document.querySelector('[data-variant="center"]')).toBeNull()
-    // Header: breadcrumb {board} / #{id}, "Privat", Tolak Kartu, close, and the full title.
+    // Header: breadcrumb {board} / #{id}, "Privat", close, and the full title; no card-level "Tolak Kartu" action.
     const head = sheet.querySelector('.ny-modal-head')!
     expect(head.querySelector('.ny-crumb')?.textContent).toBe('default / #t_rev')
     expect(head.textContent).toContain('Privat')
-    expect(buttonIn(head, 'Tolak Kartu')).toBeDefined()
+    expect(buttonIn(head, 'Tolak Kartu')).toBeUndefined()
     expect(head.querySelector('[aria-label="Tutup detail Proposal Toko Maju Jaya"]')).not.toBeNull()
     expect(head.querySelector('.ny-modal-title')?.textContent).toBe('Proposal Toko Maju Jaya')
     // The two columns of a desktop: the work, then the property rail.
@@ -294,21 +294,10 @@ describe('TaskDetailDrawer: blocked cards (G-03, G-04)', () => {
       expect(banner.textContent, title).toContain('Menunggu arahan PM/Admin')
       expect(banner.querySelector('form, textarea, button'), title).toBeNull()
       expect(buttonIn(drawer()!, /Lanjutkan tanpa jawaban|Jawab & Lanjutkan/), title).toBeUndefined()
-      expect(buttonIn(drawer()!, 'Tolak Kartu'), title).toBeUndefined()
       await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
       await settle()
     }
     expect(posts).toEqual([])
-  })
-
-  it('has no Tolak Kartu on a blocked or done card, and none for an Employee', async () => {
-    await mount(OWNER)
-    await openCard('Perbaiki crawler')
-    expect(buttonIn(drawer()!, 'Tolak Kartu')).toBeUndefined()
-    await act(async () => { drawer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    await settle()
-    await openCard('Laporan mingguan')
-    expect(buttonIn(drawer()!, 'Tolak Kartu')).toBeUndefined()
   })
 })
 
@@ -378,46 +367,12 @@ describe('TaskDetailDrawer: the checklist decides per item (G-18)', () => {
     expect(rows[0]!.querySelector('.ny-item-actions')).not.toBeNull() // PIC Ayu: hers
     expect(rows[1]!.querySelector('.ny-item-actions')).toBeNull() // PIC Raka: not hers
     expect(rows[1]!.textContent).toContain('PIC: Raka Pratama')
-    expect(buttonIn(drawer()!, 'Tolak Kartu')).toBeUndefined()
   })
 
   it('shows "0/8 selesai"-style progress while nothing is done, and the all-done line when it is', async () => {
     await mount(OWNER)
     await openCard('Laporan mingguan')
     expect(drawer()!.querySelector('.ny-checklist')!.textContent).toContain('1/1 · Semua item selesai')
-  })
-})
-
-describe('TaskDetailDrawer: Tolak Kartu asks for a reason', () => {
-  it('opens a confirmation, refuses an empty reason, and rejects with the note', async () => {
-    await mount(OWNER)
-    await openCard('Proposal Toko Maju Jaya')
-    await click(buttonIn(drawer()!, 'Tolak Kartu'))
-    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('Tolak seluruh kartu?'))!
-    expect(dialog).toBeDefined()
-    expect(dialog.getAttribute('data-variant')).toBe('center')
-    expect(dialog.querySelector('label')?.textContent).toContain('Alasan penolakan')
-    await click(buttonIn(dialog, 'Tolak'))
-    expect(dialog.textContent).toContain('Alasan penolakan wajib diisi.')
-    expect(posts).toEqual([]) // nothing sent without a reason
-    await type(dialog.querySelector('textarea')!, 'Harga tidak sesuai brief')
-    await click(buttonIn(dialog, 'Tolak'))
-    expect(posts).toEqual([{ path: 'tasks/t_rev/reject', body: { note: 'Harga tidak sesuai brief', board: 'default' } }])
-    expect([...document.querySelectorAll('[role="dialog"]')].some((node) => node.textContent?.includes('Tolak seluruh kartu?'))).toBe(false)
-    expect(drawer()!.textContent).toContain('Ditolak. Alasan Anda tercatat untuk agent.')
-  })
-
-  it('closes with Batal without sending anything', async () => {
-    await mount(OWNER)
-    await openCard('Proposal Toko Maju Jaya')
-    const reject = buttonIn(drawer()!, 'Tolak Kartu')!
-    await click(reject)
-    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('Tolak seluruh kartu?'))!
-    await click(buttonIn(dialog, 'Batal'))
-    expect([...document.querySelectorAll('[role="dialog"]')].some((node) => node.textContent?.includes('Tolak seluruh kartu?'))).toBe(false)
-    expect(drawer()).not.toBeNull() // the drawer stays
-    expect(document.activeElement).toBe(reject) // focus back on the button that opened the confirmation
-    expect(posts).toEqual([])
   })
 })
 

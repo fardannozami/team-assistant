@@ -1,19 +1,18 @@
-import { ArrowLeft, Ban, Lock } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { ArrowLeft, Lock } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import type { AgentName } from '../../../agent-name.ts'
 import { apiPost, useMe } from '../../../access.ts'
-import { Accordion, Badge, Button, CARD_ICON, CONTROL_ICON, Dialog } from '../../../components/ny-ui/index.ts'
+import { Accordion, Badge, CARD_ICON, Dialog } from '../../../components/ny-ui/index.ts'
 import { COMPACT, useMediaQuery } from '../../../design/use-media-query.ts'
 import { usePeople } from '../../../people.ts'
 import type { CardSummary, Task } from '../../../types.ts'
 import { BlockedResolutionBanner } from './BlockedResolutionBanner.tsx'
 import { ChecklistReviewPanel } from './ChecklistReviewPanel.tsx'
-import { breadcrumbOf, canRejectCard, canRetryCard, mayAssign, resolveResult, reviewFirst } from './detail-model.ts'
-import type { Mutate, Notice } from './detail-types.ts'
+import { breadcrumbOf, canRetryCard, mayAssign, resolveResult, reviewFirst } from './detail-model.ts'
+import type { Mutate } from './detail-types.ts'
 import { DraftGuard } from './draft-guard.tsx'
 import { InstructionSection } from './InstructionSection.tsx'
 import { PropertyRail, PropertySummaryBar } from './PropertyRail.tsx'
-import { RejectCardDialog } from './RejectCardDialog.tsx'
 import { ResultAttachments, ResultDownloads, ResultMarkdownViewer } from './ResultSection.tsx'
 import { TaskActivityTabs } from './TaskActivityTabs.tsx'
 import { useTaskDetail } from './use-task-detail.ts'
@@ -21,7 +20,7 @@ import { useTaskDetail } from './use-task-detail.ts'
 /**
  * The card detail, Jira style (NAYA_REDESIGN_RULES.md §4.6): a wide panel that slides in from the right
  * (a Radix Dialog, `variant="sheet"`: `min(1080px, 80vw)` from 1024px, `min(720px, 94vw)` on a tablet, full
- * screen on a phone). A sticky header holds the breadcrumb `{board} / #{id}`, "Privat", "Tolak Kartu", close and
+ * screen on a phone). A sticky header holds the breadcrumb `{board} / #{id}`, "Privat", close and
  * the full title. From 1024px, two columns: the work (blocked banner, instruction, checklist, result, activity
  * tabs) on the left and the property rail on the right. Below 1024px one column: the rail becomes a summary
  * bar (with "Ganti PIC") and a closed "Properti, Kartu Terkait & Info Agent" accordion above the work.
@@ -49,9 +48,6 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   const compact = useMediaQuery(COMPACT)
   const [version, setVersion] = useState(0)
   const [dirty, setDirty] = useState(false)
-  const [rejecting, setRejecting] = useState(false)
-  const [notice, setNotice] = useState<{ key: string; value: Notice }>()
-  const rejectButton = useRef<HTMLButtonElement>(null)
   // The cards opened before this one in the same panel, the latest last.
   const [trail, setTrail] = useState<{ id: string; title: string }[]>([])
   const { detail, loading, unavailable, teamComments, checklist, checklistFailed } = useTaskDetail(task, version)
@@ -76,8 +72,6 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
     setTrail((cards) => cards.slice(0, cards.lastIndexOf(back)))
     onOpenTask(back.id)
   }
-  const announce = (value: string) => setNotice({ key, value: { ok: true, text: value } })
-  const current = notice?.key === key ? notice.value : undefined
   if (!me) return null
 
   const assign = mayAssign(me.can)
@@ -96,7 +90,6 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   </>
   const instruction = <InstructionSection body={detail?.body} folded={folded} loading={loading}/>
   const main = <div className="ny-drawer-main">
-    {current && <p className={current.ok ? 'ny-form-success' : 'ny-form-error'} role={current.ok ? 'status' : 'alert'}>{current.text}</p>}
     {status === 'blocked' && <BlockedResolutionBanner detail={detail} canRetry={canRetryCard(me.can.review, status)} mutate={mutate}/>}
     {loading && task.id && <p className="ny-hint" role="status">Memuat detail tugas…</p>}
     {unavailable && <p className="ny-banner" data-tone="warning" role="status">{task.id ? 'Detail lengkap belum bisa dimuat. Menampilkan ringkasan dari papan.' : 'Hanya ringkasan dari papan yang tersedia untuk tugas ini.'}</p>}
@@ -106,13 +99,12 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   </div>
 
   return <Dialog variant="sheet" className="ny-task-sheet" onOpenChange={(open) => { if (!open) onClose() }} title={title} closeLabel={`Tutup detail ${task.title}`}
-    dismissible={!dirty && !rejecting} returnFocus={returnFocus}
+    dismissible={!dirty} returnFocus={returnFocus}
     eyebrow={<>
       {back && <button type="button" className="ny-link-button ny-back" onClick={goBack}><ArrowLeft {...CARD_ICON}/>Kembali ke {back.title}</button>}
       <span className="ny-crumb" title={breadcrumbOf(task)}>{breadcrumbOf(task)}</span>
     </>}
-    meta={task.private ? <Badge icon={<Lock {...CARD_ICON}/>} className="ny-private">Privat</Badge> : undefined}
-    actions={canRejectCard(me.can.review, status) && task.id ? <Button ref={rejectButton} variant="danger" className="ny-reject-card" aria-label="Tolak Kartu" icon={<Ban {...CONTROL_ICON}/>} onClick={() => setRejecting(true)}><span>Tolak<span className="ny-reject-more"> Kartu</span></span></Button> : undefined}>
+    meta={task.private ? <Badge icon={<Lock {...CARD_ICON}/>} className="ny-private">Privat</Badge> : undefined}>
     <DraftGuard key={key} onChange={setDirty}>
       <div className="ny-drawer-body">
         {compact
@@ -123,8 +115,6 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
           </div>
           : <>{main}<aside className="ny-drawer-rail" aria-label="Properti kartu"><PropertyRail {...rail}/></aside></>}
       </div>
-      {rejecting && <RejectCardDialog mutate={mutate} onClose={() => setRejecting(false)} onRejected={announce}
-        returnFocus={() => rejectButton.current ?? document.querySelector<HTMLElement>('.ny-task-sheet .ny-modal-close')}/>}
     </DraftGuard>
   </Dialog>
 }

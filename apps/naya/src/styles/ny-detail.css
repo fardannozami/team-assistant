@@ -194,7 +194,7 @@
 /* Tablet (768–1023px): the one-column sheet keeps the desktop header. */
 
 /* Phone (< 768px), full-screen sheet. Sticky header on a 2x2 grid:
-     [board / #id … (truncates)] [Privat]   [Tolak] [X]
+     [board / #id … (truncates)] [Privat]   [X]
      [the full title, 16px, wraps anywhere ...........]  */
 @media (max-width: 767px) {
   .ny-task-sheet .ny-modal-head { align-items: center; display: grid; gap: 6px var(--ny-space-2); grid-template-columns: minmax(0, 1fr) auto; padding: var(--ny-space-2) var(--ny-space-3) 10px var(--ny-space-4); }
@@ -204,8 +204,6 @@
   .ny-task-sheet .ny-crumb { overflow-wrap: normal; }
   .ny-task-sheet .ny-modal-top > .ny-badge { flex: none; }
   .ny-task-sheet .ny-modal-actions { gap: var(--ny-space-1); grid-column: 2; grid-row: 1; margin: 0; }
-  .ny-task-sheet .ny-reject-card { height: 36px; padding: 0 10px; }
-  .ny-task-sheet .ny-reject-more { display: none; }
   .ny-task-sheet .ny-modal-close { height: 40px; min-height: 36px; min-width: 36px; width: 40px; }
   .ny-task-sheet .ny-modal-title { font-size: 16px; grid-column: 1 / -1; grid-row: 2; line-height: 1.35; overflow-wrap: anywhere; }
   .ny-drawer-compact { padding: var(--ny-space-3) var(--ny-space-4) var(--ny-space-7); }

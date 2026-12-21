@@ -17,7 +17,6 @@ export const WAITING_FOR_REVIEWER = 'Menunggu arahan PM/Admin'
 
 export const COMMENTS_BANNER = 'Khusus manusia · Agent AI tidak membaca komentar ini'
 
-export const REJECT_DONE = 'Ditolak. Alasan Anda tercatat untuk agent.'
 export const RETRY_DONE = 'Tugas dikembalikan ke antrean. Agent akan mengerjakannya lagi.'
 export const COMMENT_DONE = 'Komentar terkirim ke tim.'
 
@@ -180,9 +179,6 @@ export function resolveResult(detail: Pick<TaskDetail, 'result' | 'comments'> | 
 }
 
 /* ---------- Who may do what (UI guards; the API checks again) ---------- */
-
-/** Tolak Kartu: a reviewer, on a card that is neither finished nor already blocked (ReviewPanel.tsx:53). */
-export const canRejectCard = (canReview: boolean, status: string) => canReview && !['done', 'archived', 'blocked'].includes(status)
 
 /** Jawab & Lanjutkan: a reviewer, on a blocked card (ReviewPanel.tsx:54). Anyone else sees WAITING_FOR_REVIEWER. */
 export const canRetryCard = (canReview: boolean, status: string) => canReview && status === 'blocked'
