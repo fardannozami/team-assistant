@@ -1,8 +1,11 @@
 import { timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
 import { listAttachments, readAttachment } from './attachments.js'
-import { createInstruction, review, taskId, boardSlug, WriteError, type Actor, type ReviewAction } from './kanban-write.js'
+import { hermesHome, type KanbanGraph } from './hermes-files.js'
+import { archive, createInstruction, removeArchived, review, taskId, boardSlug, unarchive, WriteError, type Actor, type ReviewAction } from './kanban-write.js'
 import {
+  attachmentCount,
+  collectArchivedTasks,
   declareState,
   getActivity,
   getCalendar,
@@ -15,6 +18,8 @@ import {
   collectDeliverable,
   getUsage,
   invalidateTasks,
+  isArchivedCard,
+  kanbanGraph,
   PROFILE_NAME,
   systemRun,
   type Run,
@@ -30,13 +35,14 @@ export interface BridgeOptions {
   run?: Run
   /** The board writes check against (tests pass a fixed one). */
   board?: typeof getTaskBoard
-  /** Where attachments may be read from (tests pass a temporary folder). */
+  /** Hermes' home: Kanban files and attachments are read from here (tests pass a temporary folder). */
   hermesHome?: string
 }
 
 /** `?fresh=1` (a manual refresh) skips the 10 s cache for anything older than 2 s. */
 const FRESH_WINDOW_MS = 8_000
 const MAX_PRESENCE_MS = 10 * 60_000
+const ARCHIVED = 'Kartu ini sudah diarsipkan. Pulihkan dulu untuk mengubahnya.'
 
 function bearerMatches(header: string | undefined, token: string): boolean {
   const given = Buffer.from((header ?? '').replace(/^Bearer\s+/i, ''))
@@ -54,6 +60,7 @@ export function createBridge(options: BridgeOptions): Hono {
   if (options.token.length < 16) throw new Error('BRIDGE_TOKEN must be at least 16 characters')
   const run = options.run ?? systemRun
   const board = options.board ?? getTaskBoard
+  const home = options.hermesHome ?? hermesHome()
   const app = new Hono()
 
   app.get('/health', (c) => c.json({ ok: true }))
@@ -77,14 +84,31 @@ export function createBridge(options: BridgeOptions): Hono {
   // ---- Reads
   app.get('/runtime', async (c) => c.json(await getSnapshot(now(c.req.query('fresh')))))
   app.get('/tasks', async (c) => c.json(await board(now(c.req.query('fresh')))))
+  // Naya's Arsip column, loaded when someone opens it (the board above never lists archived cards).
+  app.get('/tasks/archived', async (c) => {
+    const slug = boardSlug(c.req.query('board'))
+    return c.json(await collectArchivedTasks({ board: slug, limit: Number(c.req.query('limit')) || undefined }, home, run))
+  })
   app.get('/tasks/:id', async (c) => {
-    const detail = await getTaskDetail(c.req.param('id'), Date.now(), c.req.query('board') || undefined)
+    const detail = await getTaskDetail(c.req.param('id'), Date.now(), c.req.query('board') || undefined, home, run)
     return detail ? c.json(detail) : c.json({ error: 'Task tidak dikenal.' }, 404)
   })
-  // Files an agent attached to a task, such as a research result kept from its workspace.
+  // Files an agent attached to a task, such as a research result kept from its workspace. An
+  // archived card keeps them readable until it is deleted.
   const knownTask = async (id: string, slug: string | undefined) => {
     const snapshot = await board(Date.now())
-    if (snapshot.tasks.availability === 'available' && !snapshot.tasks.data.some((item) => item.id === id && item.board === slug)) throw new WriteError('Task tidak dikenal.', 404)
+    if (snapshot.tasks.availability === 'available' && !snapshot.tasks.data.some((item) => item.id === id && item.board === slug) && !(await isArchivedCard(id, slug, home, run))) throw new WriteError('Task tidak dikenal.', 404)
+  }
+  /** The card's board as archiving checks it: Hermes unreadable is a 502, a board that is not there a 404. */
+  const graphOf = async (id: string, slug: string | undefined): Promise<KanbanGraph> => {
+    let graph: KanbanGraph | null
+    try {
+      graph = await kanbanGraph(id, slug, home, run)
+    } catch {
+      throw new WriteError('Kanban Hermes tidak bisa dibaca.', 502)
+    }
+    if (!graph) throw new WriteError('Board tidak dikenal.', 404)
+    return graph
   }
   // The agent's latest result in full, for Naya's downloads (.docx, .xlsx, ...).
   app.get('/tasks/:id/deliverable', async (c) => {
@@ -138,7 +162,8 @@ export function createBridge(options: BridgeOptions): Hono {
       const actor = actorOf(input.actor)
       // Only tasks on the board snapshot can be changed, in a state that allows it.
       const task = (await board(Date.now() + FRESH_WINDOW_MS)).tasks.data.find((item) => item.id === id && item.board === slug)
-      if (!task) throw new WriteError('Task tidak dikenal.', 404)
+      // An archived card is read only: it comes back with Pulihkan first.
+      if (!task) throw (await isArchivedCard(id, slug, home, run)) ? new WriteError(ARCHIVED, 409) : new WriteError('Task tidak dikenal.', 404)
       try {
         await review(action, id, task.status, input.note, slug, actor, run)
       } finally {
@@ -147,6 +172,46 @@ export function createBridge(options: BridgeOptions): Hono {
       return c.json({ ok: true, assignee: task.assignee ?? null, status: task.status })
     })
   }
+
+  // ---- Arsip (daily's API keeps who archived each card, its status then, and the audit log)
+  app.post('/tasks/:id/archive', async (c) => {
+    const input = await body(c)
+    const id = taskId(c.req.param('id'))
+    const slug = boardSlug(input.board)
+    const actor = actorOf(input.actor)
+    const graph = await graphOf(id, slug)
+    try {
+      const { archived } = await archive(id, slug, { note: input.note, cascade: input.cascade }, actor, graph, run)
+      const card = graph.cards.get(id)!
+      return c.json({ ok: true, archivedIds: archived.map((item) => item.id), archived, title: card.title, assignee: card.assignee ?? null, status: card.status })
+    } finally {
+      invalidateTasks()
+    }
+  })
+  app.post('/tasks/:id/unarchive', async (c) => {
+    const input = await body(c)
+    const id = taskId(c.req.param('id'))
+    const slug = boardSlug(input.board)
+    const actor = actorOf(input.actor)
+    try {
+      const { restored } = await unarchive(id, slug, { note: input.note, from: input.from }, actor, run)
+      return c.json({ ok: true, restoredIds: restored.map((item) => item.id), restored })
+    } finally {
+      invalidateTasks()
+    }
+  })
+  // For good, and only an archived card.
+  app.delete('/tasks/:id', async (c) => {
+    const id = taskId(c.req.param('id'))
+    const slug = boardSlug(c.req.query('board'))
+    const graph = await graphOf(id, slug)
+    const attachments = graph.cards.get(id)?.status === 'archived' ? await attachmentCount(id, slug, home, run).catch(() => null) : 0
+    try {
+      return c.json({ ok: true, ...(await removeArchived(id, slug, graph, attachments, run)) })
+    } finally {
+      invalidateTasks()
+    }
+  })
 
   /** An agent is talking to someone in Naya right now: it walks to the meeting room. */
   app.post('/presence', async (c) => {

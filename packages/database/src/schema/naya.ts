@@ -95,6 +95,13 @@ export const nayaCards = pgTable(
     creatorNotice: text("creator_notice"),
     /** A development card's GitHub repo ("owner/name"): its developers are invited when it reaches them. */
     githubRepo: text("github_repo"),
+    /**
+     * Archived in Naya (Hermes keeps the card as `archived`): when, by whom, and the Hermes status it
+     * had then, which Pulihkan restores. All null for a card on the board.
+     */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: uuid("archived_by").references(() => users.id, { onDelete: "set null" }),
+    archivedFrom: text("archived_from"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

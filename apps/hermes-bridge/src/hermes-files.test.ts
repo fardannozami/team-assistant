@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { lastSessionActivity, readCronJobs, readKanban, readProfiles, readSessions, recentLogLines, relativeTime } from './hermes-files.js'
-import { collectAgentActivityFromFiles, collectTaskBoardFast } from './mission-control.js'
+import { lastSessionActivity, readArchivedTasks, readAttachmentCount, readCronJobs, readKanban, readKanbanGraph, readProfiles, readSessions, readTaskStatus, recentLogLines, relativeTime } from './hermes-files.js'
+import { attachmentCount, collectAgentActivityFromFiles, collectArchivedTasks, collectTaskBoardFast, isArchivedCard, kanbanGraph, type Run } from './mission-control.js'
 
 // Hermes' own files, read without starting the CLI.
 const NOW = new Date(2026, 10, 25, 10, 10, 0).getTime()
@@ -35,9 +35,9 @@ describe('hermes files', () => {
   })
   afterEach(async () => { await rm(home, { recursive: true, force: true }) })
 
-  it('reads the open tasks of kanban.db, without archived ones', async () => {
+  it('reads the open tasks of kanban.db, without archived ones (only counted)', async () => {
     expect(readKanban(home, {})).toEqual({
-      boards: [{ slug: 'default', name: 'Default', current: true, total: 2 }],
+      boards: [{ slug: 'default', name: 'Default', current: true, total: 2, archived: 1 }],
       tasks: [
         { id: 't_1', title: 'Riset prospek', status: 'running', assignee: 'pm', priority: 2, board: 'default' },
         { id: 't_2', title: 'Draft email', status: 'todo', priority: 0, board: 'default' },
@@ -60,10 +60,83 @@ describe('hermes files', () => {
     await board('old', { name: 'Old', archived: true }, 'Tidak terbaca')
     await writeFile(join(home, 'kanban', 'current'), 'sales\n')
     const kanban = readKanban(home, {})!
-    expect(kanban.boards).toEqual([{ slug: 'default', name: 'Default', current: false, total: 2 }, { slug: 'sales', name: 'Sales', current: true, total: 1 }])
+    expect(kanban.boards).toEqual([{ slug: 'default', name: 'Default', current: false, total: 2, archived: 1 }, { slug: 'sales', name: 'Sales', current: true, total: 1, archived: 0 }])
     expect(kanban.tasks.at(-1)).toEqual({ id: 't_9', title: 'Proposal klien', status: 'review', assignee: 'sales', board: 'sales' })
     expect(readKanban(home, { HERMES_KANBAN_BOARD: 'missing' })!.boards.find((item) => item.current)?.slug).toBe('default')
     expect(readKanban(join(home, 'missing'), {})).toBeUndefined()
+  })
+
+  /** Without kanban.db the CLI is the fallback; with it, never. */
+  const noCli: Run = async () => { throw new Error('the CLI is not needed') }
+
+  it('lists archived cards for the Arsip column, most recently archived first', async () => {
+    const db = new Database(join(home, 'kanban.db'))
+    db.run('create table task_events (id integer primary key autoincrement, task_id text not null, run_id integer, kind text not null, payload text, created_at integer not null)')
+    db.run("insert into tasks (id, title, assignee, status, priority, created_at) values ('t_4', 'Brosur lama', 'design', 'archived', 1, 4)")
+    db.run("insert into task_events (task_id, kind, created_at) values ('t_3', 'archived', 1790000000), ('t_4', 'archived', 1790000100), ('t_4', 'commented', 1790000200)")
+    db.close()
+    expect(readArchivedTasks(home, {}, {})).toEqual([
+      { id: 't_4', title: 'Brosur lama', status: 'archived', assignee: 'design', priority: 1, board: 'default', archivedAt: new Date(1790000100 * 1000).toISOString() },
+      { id: 't_3', title: 'Lama', status: 'archived', assignee: 'ceo', priority: 0, board: 'default', archivedAt: new Date(1790000000 * 1000).toISOString() },
+    ])
+    expect(readArchivedTasks(home, { limit: 1 }, {})!.map((task) => task.id)).toEqual(['t_4'])
+    expect(readArchivedTasks(home, { board: 'missing' }, {})).toEqual([])
+    expect(readArchivedTasks(join(home, 'missing'), {}, {})).toBeUndefined()
+    const snapshot = await collectArchivedTasks({ limit: 5 }, home, noCli)
+    expect(snapshot.tasks).toMatchObject({ availability: 'available', data: [{ id: 't_4' }, { id: 't_3' }] })
+  })
+
+  it('reads archived cards through the CLI when there is no kanban.db', async () => {
+    const calls: string[][] = []
+    const listed = [{ id: 't_1', title: 'Aktif', status: 'ready' }, { id: 't_8', title: 'Lama', status: 'archived' }, { id: 't_9', title: 'Lebih lama', status: 'archived' }]
+    const snapshot = await collectArchivedTasks({ board: 'sales', limit: 1 }, join(home, 'missing'), async (_file, args) => { calls.push(args); return JSON.stringify(listed) })
+    expect(calls).toEqual([['kanban', '--board', 'sales', 'list', '--archived', '--json']])
+    expect(snapshot.tasks.data).toEqual([{ id: 't_8', title: 'Lama', status: 'archived', board: 'sales' }])
+    await expect(collectArchivedTasks({ board: '--all' }, home, noCli)).rejects.toThrow('Invalid board.')
+  })
+
+  it('reads how cards wait on each other, a card\'s status and its attachments', async () => {
+    const db = new Database(join(home, 'kanban.db'))
+    db.run('create table task_links (parent_id text not null, child_id text not null, primary key (parent_id, child_id))')
+    db.run("insert into task_links values ('t_2', 't_1'), ('t_3', 't_1')")
+    db.run('create table task_attachments (id integer primary key autoincrement, task_id text not null, filename text not null, stored_path text not null, created_at integer not null)')
+    db.run("insert into task_attachments (task_id, filename, stored_path, created_at) values ('t_3', 'a.pdf', '/x', 1), ('t_3', 'b.pdf', '/y', 2)")
+    db.close()
+    const graph = readKanbanGraph(home, undefined, {})!
+    expect(graph.board).toBe('default')
+    expect(graph.cards.get('t_3')).toEqual({ id: 't_3', title: 'Lama', status: 'archived', assignee: 'ceo' })
+    expect(graph.parents.get('t_1')).toEqual(['t_2', 't_3'])
+    expect(graph.children.get('t_3')).toEqual(['t_1'])
+    expect(readKanbanGraph(home, 'missing', {})).toBeNull()
+    expect(readKanbanGraph(join(home, 'missing'), undefined, {})).toBeUndefined()
+    expect([readTaskStatus(home, 'default', 't_2', {}), readTaskStatus(home, 'default', 't_x', {}), readTaskStatus(join(home, 'missing'), undefined, 't_2', {})]).toEqual(['todo', null, undefined])
+    expect([readAttachmentCount(home, 'default', 't_3', {}), readAttachmentCount(home, undefined, 't_1', {}), readAttachmentCount(join(home, 'missing'), undefined, 't_1', {})]).toEqual([2, 0, undefined])
+    expect([await isArchivedCard('t_3', 'default', home, noCli), await isArchivedCard('t_1', 'default', home, noCli), await isArchivedCard('--x', 'default', home, noCli)]).toEqual([true, false, false])
+    expect(await attachmentCount('t_3', 'default', home, noCli)).toBe(2)
+    expect((await kanbanGraph('t_1', undefined, home, noCli))?.parents.get('t_1')).toEqual(['t_2', 't_3'])
+  })
+
+  it('reads a card\'s links through the CLI when there is no kanban.db', async () => {
+    const show = (id: string, status: string, parents: string[], children: string[]) => JSON.stringify({ task: { id, title: id, status }, parents, children })
+    const outputs: Record<string, string> = {
+      list: JSON.stringify([{ id: 't_root', title: 'Root', status: 'todo' }, { id: 't_a', title: 'A', status: 'ready' }, { id: 't_b', title: 'B', status: 'done' }, { id: 't_c', title: 'C', status: 'archived' }]),
+      t_root: show('t_root', 'todo', ['t_a', 't_b', 't_c'], []),
+      t_a: show('t_a', 'ready', [], ['t_root']),
+    }
+    const calls: string[][] = []
+    const run: Run = async (_file, args) => { calls.push(args); return args.includes('list') ? outputs.list! : outputs[args[args.indexOf('show') + 1]!]! }
+    const graph = (await kanbanGraph('t_root', 'sales', join(home, 'missing'), run))!
+    expect(calls).toEqual([
+      ['kanban', '--board', 'sales', 'list', '--archived', '--json'],
+      ['kanban', '--board', 'sales', 'show', 't_root', '--json'],
+      ['kanban', '--board', 'sales', 'show', 't_a', '--json'],
+    ])
+    expect(graph.parents.get('t_root')).toEqual(['t_a', 't_b', 't_c'])
+    expect(graph.children.get('t_a')).toEqual(['t_root'])
+    expect(graph.cards.get('t_c')?.status).toBe('archived')
+    expect((await kanbanGraph('t_gone', 'sales', join(home, 'missing'), async () => outputs.list!))?.cards.has('t_gone')).toBe(false)
+    const attachments = await attachmentCount('t_a', undefined, join(home, 'missing'), async () => JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]))
+    expect(attachments).toBe(3)
   })
 
   it('keeps only the log lines of the last minutes', () => {

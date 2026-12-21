@@ -455,6 +455,10 @@ export const NAYA_POLICY = {
   instruct: ["Owner", "Admin", "PM"],
   review: ["Owner", "Admin", "PM"],
   comment: ["Owner", "Admin", "PM", "Employee"],
+  /** Take a card off the board into Arsip, and bring it back (Pulihkan). */
+  archive: ["Owner", "Admin", "PM"],
+  /** Delete an archived card for good. */
+  delete: ["Owner", "Admin"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;
 export type NayaAction = keyof typeof NAYA_POLICY;
 
