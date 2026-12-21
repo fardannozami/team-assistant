@@ -134,13 +134,20 @@ const itemColumns = {
   updatedAt: nayaChecklistItems.updatedAt,
 };
 
+/** An archived card is off the board, but its checklist still reads as it was left (no plan, nothing to do). */
+async function archivedTask(workspaceId: string, board: string, taskId: string, missing: unknown): Promise<BoardTask> {
+  const [card] = await db.select({ archivedAt: nayaCards.archivedAt }).from(nayaCards).where(cardWhere(workspaceId, board, taskId)).limit(1);
+  if (!card?.archivedAt) throw missing;
+  return { id: taskId, title: "", status: "archived", board };
+}
+
 /**
  * The card's PIC and checklist. A card waiting for review gets its items the first time anyone
  * looks (Hermes does not tell Naya when it hands a card over), all with the card's PIC.
  */
 export async function getChecklist(workspaceId: string, board: string | undefined, taskId: string) {
   const key = boardOf(board);
-  const task = await findTask(key, taskId);
+  const task = await findTask(key, taskId).catch((missing: unknown) => archivedTask(workspaceId, key, taskId, missing));
   await ensureCard(workspaceId, key, taskId);
   if (task.status === "review") await seedChecklist(workspaceId, key, task);
   const [card] = await db.select().from(nayaCards).where(cardWhere(workspaceId, key, taskId)).limit(1);
@@ -391,7 +398,8 @@ export async function cardSummaries(workspaceId: string) {
         continuedTo: nayaCards.continuedTo,
       })
       .from(nayaCards)
-      .where(eq(nayaCards.workspaceId, workspaceId)),
+      // An archived card is off the board, and so are its items (they only count on a summary).
+      .where(and(eq(nayaCards.workspaceId, workspaceId), isNull(nayaCards.archivedAt))),
     db.select({ board: nayaChecklistItems.board, taskId: nayaChecklistItems.taskId, status: nayaChecklistItems.status }).from(nayaChecklistItems).where(eq(nayaChecklistItems.workspaceId, workspaceId)),
     boardSnapshot().catch(() => undefined),
   ]);

@@ -41,6 +41,7 @@ import { discussionsApi } from "./discussions.js";
 import { mediaApi } from "./media.js";
 import { CONTENT_TYPES, deliverableMarkdown, EXPORT_FORMATS, fileName, markdownTables, spreadsheet, wordDocument, wordHtml, type ExportFormat } from "./export.js";
 import { deckOf, presentation, themeOf, withoutDeck } from "./deck.js";
+import { archiveCard, archivedCards, archivedCounts, deleteCard, unarchiveCard } from "./archive.js";
 
 // Naya (naya.digdaya.co): the AI team's office. Reads and Kanban writes go to hermes-bridge,
 // chat to Hermes' API server; roles come from daily and every write is in audit_logs.
@@ -124,10 +125,24 @@ nayaApi.get("/me", anyone, async (c) => {
 nayaApi.get("/runtime", ...team, sees("agents"), async (c) => c.json(await bridge.runtime(fresh(c))));
 nayaApi.get("/office", ...team, async (c) => c.json(await bridge.office(fresh(c))));
 nayaApi.get("/tasks", ...team, async (c) => {
-  const board = (await bridge.tasks(fresh(c))) as { tasks?: { availability: string; data: { id?: string; board?: string }[] } };
+  const board = (await bridge.tasks(fresh(c))) as {
+    tasks?: { availability: string; data: { id?: string; board?: string }[] };
+    boards?: { slug?: string; archived?: number }[];
+  };
   const own = await ownCards(c);
   if (!own || !board.tasks || board.tasks.availability !== "available") return c.json(board);
-  return c.json({ ...board, tasks: { ...board.tasks, data: board.tasks.data.filter((task) => task.id && own.has(`${boardOf(task.board)}:${task.id}`)) } });
+  // Arsip's counter counts only the archived cards this person may open.
+  const archived = board.boards?.length ? await archivedCounts(getWorkspaceId(c), own) : null;
+  return c.json({
+    ...board,
+    ...(archived && { boards: board.boards!.map((item) => ({ ...item, archived: archived.get(boardOf(item.slug)) ?? 0 })) }),
+    tasks: { ...board.tasks, data: board.tasks.data.filter((task) => task.id && own.has(`${boardOf(task.board)}:${task.id}`)) },
+  });
+});
+// The Arsip column, loaded when it is opened; before /tasks/:id, which would take "archived" as an id.
+nayaApi.get("/tasks/archived", ...team, async (c) => {
+  const limit = Number(c.req.query("limit")) || undefined;
+  return c.json(await archivedCards(getWorkspaceId(c), await ownCards(c), c.req.query("board") || undefined, limit));
 });
 nayaApi.get("/tasks/:id", ...ownCard, async (c) => c.json(await bridge.task(c.req.param("id"), c.req.query("board") || undefined)));
 nayaApi.get("/tasks/:id/attachments", ...ownCard, async (c) => c.json(await bridge.attachments(c.req.param("id"), c.req.query("board") || undefined)));
@@ -261,6 +276,47 @@ nayaApi.post("/tasks/:id/team-comments", ...team, async (c) => {
   const board = boardOf(input.board);
   await db.insert(nayaTeamComments).values({ workspaceId: getWorkspaceId(c), board, taskId: id, authorId: actor.id, body });
   await audit(getWorkspaceId(c), actor.id, "naya.team_comment", "kanban_task", id, { board });
+  return c.json({ ok: true });
+});
+
+// Arsip: off the board (Selesai included) without being lost; Pulihkan puts it back where it was,
+// Hapus (an archived card only) removes it for good. Who did it, and the deleted card's title, stay
+// in audit_logs.
+nayaApi.post("/tasks/:id/archive", ...team, async (c) => {
+  allow(c, "archive");
+  const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
+  const actor = await actorOf(c);
+  const id = c.req.param("id");
+  await assertSeesCard(c, id, input.board);
+  const result = await archiveCard(getWorkspaceId(c), id, input, actor);
+  await audit(getWorkspaceId(c), actor.id, "naya.archive", "kanban_task", id, {
+    board: input.board,
+    title: result.title,
+    assignee: result.assignee,
+    from: result.status,
+    with: result.archivedIds.filter((other) => other !== id),
+  });
+  return c.json({ ok: true, archivedIds: result.archivedIds });
+});
+
+nayaApi.post("/tasks/:id/unarchive", ...team, async (c) => {
+  allow(c, "archive");
+  const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
+  const actor = await actorOf(c);
+  const id = c.req.param("id");
+  await assertSeesCard(c, id, input.board);
+  const result = await unarchiveCard(getWorkspaceId(c), id, input, actor);
+  await audit(getWorkspaceId(c), actor.id, "naya.unarchive", "kanban_task", id, { board: input.board, restored: result.restored });
+  return c.json({ ok: true, restoredIds: result.restoredIds, restored: result.restored });
+});
+
+nayaApi.delete("/tasks/:id", ...team, async (c) => {
+  allow(c, "delete");
+  const id = c.req.param("id");
+  const board = c.req.query("board") || undefined;
+  await assertSeesCard(c, id, board);
+  const result = await deleteCard(getWorkspaceId(c), id, board);
+  await audit(getWorkspaceId(c), getActorId(c), "naya.delete", "kanban_task", id, { board, title: result.title, attachments: result.attachments });
   return c.json({ ok: true });
 });
 

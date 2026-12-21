@@ -13,7 +13,9 @@ export const hermesConfigured = () => Boolean(bridgeUrl() && process.env.BRIDGE_
 
 export type Actor = { id: string; name: string; role: string | null };
 
-async function send(method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+type Method = "GET" | "POST" | "DELETE";
+
+async function send(method: Method, path: string, body?: unknown): Promise<Response> {
   if (!hermesConfigured()) throw new HttpError(503, "Hermes belum terhubung (HERMES_BRIDGE_URL dan BRIDGE_TOKEN).");
   let response: Response;
   try {
@@ -35,7 +37,7 @@ async function send(method: "GET" | "POST", path: string, body?: unknown): Promi
   return response;
 }
 
-async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
   return (await (await send(method, path, body)).json().catch(() => undefined)) as T;
 }
 
@@ -63,4 +65,18 @@ export const bridge = {
   review: (id: string, action: string, input: { note?: string; board?: string }, actor: Actor) =>
     call<{ ok: true; assignee: string | null; status: string }>("POST", `/tasks/${encodeURIComponent(id)}/${action}`, { ...input, actor }),
   presence: (agent: string, forMs: number) => call<{ ok: true }>("POST", "/presence", { agent, forMs }).catch(() => undefined),
+  /** The Arsip column: archived cards of one board (or of all), most recently archived first. */
+  archived: (board?: string, limit?: number) =>
+    call<ArchivedSnapshot>("GET", `/tasks/archived${query({ board, limit: limit ? String(limit) : undefined })}`),
+  /** Archives a card (and, unless `cascade` is false, the unfinished parts of a split card). */
+  archive: (id: string, input: { board?: string; note?: string; cascade: boolean }, actor: Actor) =>
+    call<{ ok: true; archivedIds: string[]; archived: { id: string; from: string }[]; title: string; assignee: string | null; status: string }>("POST", `/tasks/${encodeURIComponent(id)}/archive`, { ...input, actor }),
+  /** Restores an archived card; `from` is the status each card had when archived, as daily kept it. */
+  unarchive: (id: string, input: { board?: string; note?: string; from: Record<string, string> }, actor: Actor) =>
+    call<{ ok: true; restoredIds: string[]; restored: { id: string; status: string }[] }>("POST", `/tasks/${encodeURIComponent(id)}/unarchive`, { ...input, actor }),
+  /** Deletes an archived card for good. */
+  remove: (id: string, board?: string) => call<{ ok: true; title: string; attachments: number | null }>("DELETE", `/tasks/${encodeURIComponent(id)}${query({ board })}`),
 };
+
+export interface ArchivedTask { id?: string; title: string; status: string; assignee?: string; priority?: number; board?: string; archivedAt?: string }
+export interface ArchivedSnapshot { tasks?: { availability: string; data: ArchivedTask[]; error?: unknown }; fetchedAt?: string }

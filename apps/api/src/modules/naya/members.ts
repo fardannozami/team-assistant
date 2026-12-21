@@ -1,5 +1,5 @@
-import { createDbClient, employees, nayaChecklistItems, teams } from "@repo/database";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { createDbClient, employees, nayaCards, nayaChecklistItems, teams } from "@repo/database";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { nayaLeadOf, nayaPoolOf, type NayaGroup, type NayaPool } from "@repo/shared";
 import { HttpError } from "../../lib/http-error.js";
 import { teamToday, type TeamPresence } from "./team.js";
@@ -8,7 +8,7 @@ import { teamToday, type TeamPresence } from "./team.js";
 // (sales/PM, design, development) and how they are doing today by their standup. "Auto" picks the
 // most available member of a pool: santai (standby) first, then those working, then those who
 // have not sent a standup yet; nobody who has checked out. Ties go to whoever has fewer items
-// waiting on them.
+// waiting on them (items of an archived card wait on nobody).
 
 const db = createDbClient(
   process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant",
@@ -49,7 +49,11 @@ export async function listMembers(workspaceId: string): Promise<Member[]> {
     db
       .select({ pic: nayaChecklistItems.picEmployeeId, count: sql<number>`count(*)::int` })
       .from(nayaChecklistItems)
-      .where(and(eq(nayaChecklistItems.workspaceId, workspaceId), eq(nayaChecklistItems.status, "in_progress")))
+      .leftJoin(
+        nayaCards,
+        and(eq(nayaCards.workspaceId, nayaChecklistItems.workspaceId), eq(nayaCards.board, nayaChecklistItems.board), eq(nayaCards.taskId, nayaChecklistItems.taskId)),
+      )
+      .where(and(eq(nayaChecklistItems.workspaceId, workspaceId), eq(nayaChecklistItems.status, "in_progress"), isNull(nayaCards.archivedAt)))
       .groupBy(nayaChecklistItems.picEmployeeId),
   ]);
   const presence = new Map(today.members.map((member) => [member.id, member.presence]));

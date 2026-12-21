@@ -533,6 +533,16 @@ describe("naya permissions", () => {
     expect(nayaPermissions("Owner", agents)).toMatchObject({ manageAgents: true, chat: ["naya", "sales"] });
     expect(nayaPermissions(null, agents)).toMatchObject({ instruct: false, review: false, comment: false, chat: [] });
   });
+
+  test("Owner, Admin and PM archive and restore; only Owner and Admin delete", () => {
+    expect(["Owner", "Admin", "PM", "Employee", null].map((role) => [role, nayaPermissions(role, agents).archive, nayaPermissions(role, agents).delete])).toEqual([
+      ["Owner", true, true],
+      ["Admin", true, true],
+      ["PM", true, false],
+      ["Employee", false, false],
+      [null, false, false],
+    ]);
+  });
 });
 
 describe("naya chat", () => {
