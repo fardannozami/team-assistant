@@ -142,7 +142,7 @@ naya.digdaya.co {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		# The sha256 is index.html's inline theme script; apps/api/src/caddy.test.ts fails when they
 		# drift. connect-src also names daily in case VITE_API_URL points the API there.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-qqIA8D/1XKqV0BPDyTsv9fACmuNSPF/DHnf1Byz2OvE='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://daily.digdaya.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-sVdRXYa9NvwBNQSRMsKbNn0otfei/M4qqL7/JBASz7A='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://daily.digdaya.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		# Internal app: no search engine may index anything (pages, API, files).
 		X-Robots-Tag "noindex, nofollow, noarchive"
 	}
