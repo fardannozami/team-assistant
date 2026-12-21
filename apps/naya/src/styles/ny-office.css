@@ -1,0 +1,474 @@
+/* Kantor chrome (NAYA_REDESIGN_RULES.md, Kantor K-1…K-10): the controls, sheets and panels around the office
+   scene, in the redesign's look. Imported last in src/styles.css. Colours from ny-tokens.css only; spacing on the
+   4px grid. The scene's drawings (pixel room, 3D canvas) and the 11 legacy stylesheets stay untouched: every rule
+   here is scoped to the redesigned chrome and to the words over the scene ("Labels in the scene"). The stage only changes height on phones
+   (a 52px bar, see "Top bar") and lends the chrome its inset and the top bar's height. */
+
+/* ---------- The four overlays are right sheets (OfficeOverlay → ny-ui Dialog variant="sheet") ----------
+   From 768px: Tanya Naya min(480px, 94vw), Pemakaian Token min(720px, 94vw); Papan Tugas and Kalender keep the
+   default sheet (min(720px, 94vw) on a tablet, min(1080px, 80vw) from 1024px). Phones: full screen (ny-primitives). */
+
+@media (min-width: 768px) {
+  .ny-modal[data-variant="sheet"].ny-office-sheet--chat { width: min(480px, 94vw); }
+  .ny-modal[data-variant="sheet"].ny-office-sheet--usage { width: min(720px, 94vw); }
+}
+/* "Buka halaman penuh": icon only on phones (the words stay as its accessible name). */
+@media (max-width: 767px) {
+  .ny-office-sheet .ny-office-sheet-full.ny-btn { padding: 0; width: var(--ny-tap); }
+  .ny-office-sheet-full-label { border: 0; clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+}
+
+/* ---------- Papan Tugas (BoardPage, unchanged) inside its sheet ----------
+   The page is sized against the top bar (ny-board.css: height / min-height calc(100dvh - --ny-header-h), sticky
+   phone tabs at top: --ny-header-h). In the sheet it fills the body instead: from 768px the columns scroll on
+   their own; on phones the body scrolls with the tabs sticky at its top and "Baru" floating as on the page. */
+
+.ny-office-sheet--tasks .ny-modal-body { background: var(--ny-bg); display: flex; flex: 1 1 auto; flex-direction: column; padding: 0; }
+.ny-office-sheet--tasks .ny-board-page { flex: 1 1 auto; height: auto; min-height: 0; }
+/* Page shortcuts are off while a dialog is open (use-hotkeys.ts), so no "/" keycap in the search field. */
+.ny-office-sheet--tasks .ny-search-kbd { display: none; }
+@media (min-width: 768px) {
+  .ny-office-sheet--tasks .ny-modal-body { overflow: hidden; }
+}
+@media (max-width: 767px) {
+  .ny-office-sheet--tasks .ny-board-tabs { top: 0; }
+}
+
+/* ---------- Tanya Naya: the chat fills the sheet, the log scrolls, the form stays at the bottom ---------- */
+
+.ny-office-sheet--chat .ny-modal-body { display: flex; flex: 1 1 auto; flex-direction: column; }
+.ny-office-sheet--chat .ny-office-legacy { flex: 1 1 auto; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.ny-office-sheet--chat .chat { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.ny-office-sheet--chat .chat-log { align-content: start; max-height: none; }
+
+/* ---------- Legacy content in a sheet: Kalender, Pemakaian Token, Tanya Naya ----------
+   Calendar.tsx, TokenUsage.tsx and Chat.tsx keep their markup and classes (the Statistik panel and the agent
+   detail use them too). Under .ny-office-legacy they read like the rest of the redesign: system font, --ny-*
+   colours, 32px / 6px controls (44px on phones). Element rules use :where() so they beat the legacy global
+   element rules (tokens.css, office-room.css: monospace header/strong/small/dt/dd, a header with a bottom
+   border; loaded earlier) but never a class; class rules carry .ny-office-legacy to beat the legacy class. */
+
+.ny-office-legacy { color: var(--ny-text); display: grid; font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); gap: var(--ny-space-4); letter-spacing: normal; min-width: 0; }
+:where(.ny-office-legacy) :is(h2, h3, p) { margin: 0; }
+:where(.ny-office-legacy) header { border: 0; color: inherit; font: inherit; gap: 0; justify-content: normal; letter-spacing: normal; padding: 0; }
+:where(.ny-office-legacy) :is(strong, b) { font: inherit; font-weight: 700; }
+:where(.ny-office-legacy) small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+:where(.ny-office-legacy) dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 2px; text-transform: none; }
+:where(.ny-office-legacy) dd { color: var(--ny-text); font: 600 var(--ny-text-lg)/1.3 var(--ny-font-sans); font-variant-numeric: tabular-nums; margin: 0; }
+:where(.ny-office-legacy) code { background: var(--ny-surface-3); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-sm); color: var(--ny-text); font: 12px/1.4 var(--ny-font-mono); padding: 0 4px; }
+.ny-office-legacy :is(a, button, select, textarea, input):focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+
+/* Text */
+.ny-office-legacy .eyebrow { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-office-legacy .muted { color: var(--ny-text-muted); }
+.ny-office-legacy .card-note { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); margin: 0; }
+.ny-office-legacy .card-note b { color: var(--ny-text); font-weight: 600; }
+.ny-office-legacy .field-label { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0; text-transform: none; }
+
+/* Controls (the legacy buttons, on the ny-ui control scale). The period buttons are listed apart: inside :is() their
+   element part would raise the whole list to 0,2,1, above the per-class overrides below (primary fill, icon size). */
+.ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button, .icon-button), .ny-office-legacy .period-toggle button { align-items: center; background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); gap: 6px; height: var(--ny-control-h); justify-content: center; letter-spacing: normal; padding: 0 var(--ny-space-3); text-transform: none; }
+.ny-office-legacy :is(.secondary-button, .refresh-button, .icon-button, .period-toggle button):hover:not(:disabled) { background: var(--ny-surface-3); border-color: var(--ny-border-strong); color: var(--ny-text); }
+.ny-office-legacy .primary-button { background: var(--ny-primary); border-color: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-office-legacy .primary-button:hover:not(:disabled) { background: var(--ny-primary-hover); border-color: var(--ny-primary-hover); }
+.ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button):disabled { cursor: not-allowed; opacity: .55; }
+.ny-office-legacy .icon-button { font-size: var(--ny-text-lg); padding: 0; width: var(--ny-control-h); }
+.ny-office-legacy .review-actions { gap: var(--ny-space-2); }
+/* Period (24J / 7H / 30H): a segmented toggle like Pengaturan's Terang / Gelap. */
+.ny-office-legacy .period-toggle { gap: var(--ny-space-1); }
+.ny-office-legacy .period-toggle button { font-variant-numeric: tabular-nums; min-width: 48px; }
+.ny-office-legacy .period-toggle button[aria-pressed="true"] { background: var(--ny-primary-soft); border-color: var(--ny-primary); color: var(--ny-text); }
+.ny-office-legacy :is(select, textarea) { background: var(--ny-surface); border: 1px solid var(--ny-border-strong); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-legacy select { height: var(--ny-control-h); padding: 0 var(--ny-space-2); }
+.ny-office-legacy textarea { font-size: var(--ny-text-md); line-height: 1.5; min-height: 96px; padding: var(--ny-space-2) 10px; resize: vertical; width: 100%; }
+
+/* States and notices */
+.ny-office-legacy .empty-state { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); margin: 0; padding: var(--ny-space-6); }
+.ny-office-legacy .empty-state h2 { color: var(--ny-text); font: 700 var(--ny-text-lg)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 var(--ny-space-1); }
+.ny-office-legacy .empty-state p { color: var(--ny-text-muted); }
+.ny-office-legacy :is(.file-notice, .form-error) { border: 1px solid; border-left-width: 3px; border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-office-legacy .file-notice { background: var(--ny-warning-surface); border-color: var(--ny-warning-line); }
+.ny-office-legacy .form-error { background: var(--ny-danger-surface); border-color: var(--ny-danger-line); }
+.ny-office-legacy :is(.chip, .badge) { border-radius: var(--ny-radius-sm); font: 600 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; padding: 1px 6px; }
+.ny-office-legacy .chip { background: var(--ny-surface-3); color: var(--ny-text); }
+
+/* Pemakaian Token (TokenUsage): the sheet is the card, so no card inside it */
+.ny-office-legacy .card { background: none; border: 0; margin: 0; padding: 0; }
+.ny-office-legacy .usage-card { gap: var(--ny-space-4); }
+.ny-office-legacy .metric-grid { gap: var(--ny-space-2); }
+.ny-office-legacy .metric-grid > div { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-3); }
+.ny-office-legacy .usage-sections h3 { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0 0 var(--ny-space-2); text-transform: uppercase; }
+.ny-office-legacy .usage-bars > div { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); font-variant-numeric: tabular-nums; }
+.ny-office-legacy .usage-bars > div.muted-row { color: var(--ny-text-muted); }
+.ny-office-legacy .usage-track:has(> i) { background: var(--ny-surface-3); border-radius: var(--ny-radius-pill); overflow: hidden; }
+.ny-office-legacy .usage-track i { background: var(--ny-primary); border-radius: var(--ny-radius-pill); }
+.ny-office-legacy .usage-track em { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+
+/* Kalender (MonthView) */
+.ny-office-legacy .month-view { gap: var(--ny-space-3); margin: 0; }
+.ny-office-legacy .month-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2) var(--ny-space-3); }
+/* ‹ Desember 2026 › as one compact group; the month name keeps one width so the arrows do not jump. */
+.ny-office-legacy .month-nav { align-items: center; display: inline-flex; flex: none; gap: var(--ny-space-1); }
+.ny-office-legacy .month-nav h2 { color: var(--ny-text); font: 700 var(--ny-text-lg)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0; min-width: 136px; text-align: center; }
+.ny-office-legacy :is(.month-filter, .month-legend) { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-legacy .month-filter { align-items: center; display: inline-flex; gap: var(--ny-space-2); }
+.ny-office-legacy .month-filter-select { min-width: 176px; }
+.ny-office-legacy .month-legend { align-items: center; display: inline-flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-3); margin-left: auto; }
+.ny-office-legacy .month-legend > span { align-items: center; display: inline-flex; gap: 6px; white-space: nowrap; }
+/* One hue per kind, from the tokens (AA pairs): Jadwal blue, Berulang violet, Terakhir OK green, Gagal / Terlambat red. */
+.ny-office-legacy .kind-run { --ny-cal-kind: var(--ny-info); --ny-cal-kind-bg: var(--ny-info-soft); }
+.ny-office-legacy .kind-interval { --ny-cal-kind: var(--ny-avatar-4-fg); --ny-cal-kind-bg: var(--ny-avatar-4-bg); }
+.ny-office-legacy .kind-last-ok { --ny-cal-kind: var(--ny-success); --ny-cal-kind-bg: var(--ny-success-soft); }
+.ny-office-legacy :is(.kind-last-failed, .kind-overdue) { --ny-cal-kind: var(--ny-danger); --ny-cal-kind-bg: var(--ny-danger-soft); }
+.ny-office-legacy :is(.month-legend, .month-dots) i { background: var(--ny-cal-kind); }
+.ny-office-legacy .month-weekday { color: var(--ny-text-muted); font: 600 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: .04em; }
+.ny-office-legacy .month-cell { background: var(--ny-surface); border-color: var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-office-legacy .month-cell:hover { border-color: var(--ny-border-strong); }
+.ny-office-legacy .month-cell.empty { background: transparent; border-color: transparent; }
+/* Past days read quieter by their surface and date, not by fading the whole cell: their entries stay legible. */
+.ny-office-legacy .month-cell.past { background: var(--ny-surface-2); opacity: 1; }
+.ny-office-legacy .month-cell.past .month-day { color: var(--ny-text-muted); }
+/* Today: the date in a primary pill. Selected: a primary border on a soft primary surface (no double ring). */
+.ny-office-legacy .month-cell.today { border-color: var(--ny-border); }
+.ny-office-legacy .month-cell.selected { background: var(--ny-primary-soft); border-color: var(--ny-primary); box-shadow: none; }
+.ny-office-legacy .month-day { align-items: center; display: inline-flex; font: 600 var(--ny-text-xs)/1.3 var(--ny-font-sans); font-variant-numeric: tabular-nums; height: 20px; justify-self: start; }
+.ny-office-legacy .month-cell.today .month-day { background: var(--ny-primary); border-radius: var(--ny-radius-pill); color: var(--ny-on-primary); justify-content: center; min-width: 20px; padding: 0 6px; }
+.ny-office-legacy :is(.month-entry, .month-more) { font-family: var(--ny-font-sans); }
+/* Phones (≤ 700px, where shell-office-panel.css swaps the entries for dots): the date and up to four 6px dots
+   centred in the cell, the dots kept inside it (they wrap on a very narrow screen instead of spilling over). */
+.ny-office-legacy .month-dots { flex-wrap: wrap; gap: 2px; justify-content: center; max-width: 100%; }
+.ny-office-legacy .month-dots i { flex: none; height: 6px; width: 6px; }
+@media (max-width: 700px) {
+  .ny-office-legacy .month-cell { justify-items: center; overflow: hidden; }
+  .ny-office-legacy .month-day { justify-self: center; }
+}
+/* Below 360px a cell holds about 27px: 5px dots keep the four on one row. */
+@media (max-width: 359px) {
+  .ny-office-legacy .month-dots i { height: 5px; width: 5px; }
+}
+/* Entries: dark text on the kind's soft surface, the time and the edge in the kind's colour. */
+.ny-office-legacy .month-entry { background: var(--ny-cal-kind-bg); border-left-color: var(--ny-cal-kind); border-radius: var(--ny-radius-sm); color: var(--ny-text); font-size: 11.5px; }
+.ny-office-legacy .month-entry b { color: var(--ny-cal-kind); font-weight: 700; }
+.ny-office-legacy .month-more { color: var(--ny-text-muted); }
+.ny-office-legacy .month-day-detail { border-top-color: var(--ny-border); }
+/* The chosen day's agenda: a fixed grid per item, so nothing wraps on its own. Phones: the job and its time on
+   the first line (time on the right), the kind and the agent below; from 768px one aligned row per item, the
+   columns shared through subgrid (kind | job | time | agent). A line between items. */
+.ny-office-legacy .month-day-detail ul { display: grid; gap: 0; margin: var(--ny-space-1) 0 var(--ny-space-3); }
+.ny-office-legacy .month-day-detail li { align-items: center; display: grid; padding: var(--ny-space-2) 0; }
+.ny-office-legacy .month-day-detail li + li { border-top: 1px solid var(--ny-border); }
+.ny-office-legacy .month-day-detail li > * { justify-self: start; }
+.ny-office-legacy .month-day-detail .month-job { color: var(--ny-text); font: 600 var(--ny-text-md)/1.35 var(--ny-font-sans); min-width: 0; overflow-wrap: anywhere; }
+.ny-office-legacy .month-day-detail .month-time { font: 400 var(--ny-text-sm)/1.35 var(--ny-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ny-office-legacy .month-day-detail .ny-badge.month-kind { background: var(--ny-cal-kind-bg); color: var(--ny-cal-kind); }
+.ny-office-legacy .month-day-detail .ny-badge.month-agent { margin-left: 0; }
+@media (max-width: 767px) {
+  .ny-office-legacy .month-day-detail li { gap: 6px var(--ny-space-2); grid-template-areas: "job job time" "kind agent agent"; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ny-office-legacy .month-day-detail .month-job { grid-area: job; }
+  .ny-office-legacy .month-day-detail .month-time { grid-area: time; justify-self: end; }
+  .ny-office-legacy .month-day-detail .month-kind { grid-area: kind; }
+  .ny-office-legacy .month-day-detail .month-agent { grid-area: agent; }
+}
+@media (min-width: 768px) {
+  .ny-office-legacy .month-day-detail ul { column-gap: var(--ny-space-4); grid-template-columns: max-content minmax(0, 1fr) max-content max-content; }
+  .ny-office-legacy .month-day-detail li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+
+/* Tanya Naya (AgentChat) */
+.ny-office-legacy .chat { gap: var(--ny-space-3); }
+.ny-office-legacy .chat-log { background: var(--ny-bg); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-3); }
+.ny-office-legacy .chat-message { border-radius: var(--ny-radius-lg); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); }
+.ny-office-legacy .chat-message.user { background: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-office-legacy .chat-message.assistant { background: var(--ny-surface); border: 1px solid var(--ny-border); color: var(--ny-text); }
+.ny-office-legacy .chat-tool { align-items: center; color: var(--ny-text-muted); display: inline-flex; font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); gap: var(--ny-space-1); }
+
+@media (max-width: 767px) {
+  .ny-office-legacy :is(.primary-button, .secondary-button, .refresh-button, .period-toggle button, select) { height: var(--ny-tap); }
+  .ny-office-legacy .icon-button { height: var(--ny-tap); width: var(--ny-tap); }
+  .ny-office-legacy .month-filter { flex: 1 1 auto; }
+  .ny-office-legacy .month-filter-select { flex: 1 1 auto; min-width: 0; }
+  .ny-office-legacy .month-legend { flex: 1 1 100%; margin-left: 0; }
+}
+
+/* ---------- OfficeDetail is a right sheet (ny-ui Dialog variant="sheet", rendered in place) ----------
+   From 768px: an agent min(560px, 94vw), a colleague (three-column plan) min(720px, 94vw); phones: full screen
+   (ny-primitives). The markup keeps the classes its tests pin (.office-close, .detail-tabs, .detail-body,
+   .office-detail-grid, .team-kanban); here they take the ny look. No .office-detail / .office-backdrop any more. */
+
+@media (min-width: 768px) {
+  .ny-modal[data-variant="sheet"].ny-office-detail--agent { width: min(560px, 94vw); }
+  .ny-modal[data-variant="sheet"].ny-office-detail--member { width: min(720px, 94vw); }
+}
+/* The close button carries .office-close for the tests; that legacy rule (tokens.css) placed it absolutely. */
+.ny-modal .ny-modal-close.office-close { font: inherit; inset: auto; position: static; }
+
+.ny-office-detail-head { align-items: center; display: flex; gap: var(--ny-space-3); }
+.ny-office-detail-avatar { align-items: flex-end; background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-sizing: border-box; display: flex; flex: none; height: 64px; justify-content: center; overflow: hidden; width: 64px; }
+.ny-office-detail-note { color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* Ringkasan | Chat: the ny-ui tab look (TabsTrigger), kept as plain buttons so no tab panel takes focus after them. */
+.ny-office-detail .detail-tabs { border-bottom: 1px solid var(--ny-border); display: flex; gap: var(--ny-space-1); margin: var(--ny-space-4) 0 0; }
+.ny-office-detail .detail-tabs button { background: transparent; border: 0; border-radius: var(--ny-radius-control) var(--ny-radius-control) 0 0; box-shadow: inset 0 -2px 0 transparent; color: var(--ny-text-muted); cursor: pointer; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); height: var(--ny-control-h); letter-spacing: normal; padding: 0 var(--ny-space-3); text-transform: none; }
+.ny-office-detail .detail-tabs button:hover { color: var(--ny-text); }
+.ny-office-detail .detail-tabs button.active { box-shadow: inset 0 -2px 0 var(--ny-primary); color: var(--ny-text); }
+.ny-office-detail .detail-body { margin-top: var(--ny-space-4); min-width: 0; }
+
+/* Facts: label over value, two columns (one up to 700px, office-detail-grid); the evidence rows span both. */
+.ny-office-detail .office-detail-grid { gap: var(--ny-space-3) var(--ny-space-4); margin: 0; }
+.ny-office-detail .office-detail-grid > div { min-width: 0; }
+.ny-office-detail .office-detail-grid dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 2px; text-transform: none; }
+.ny-office-detail .office-detail-grid dd { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); margin: 0; overflow-wrap: anywhere; }
+
+/* A colleague's day (TeamKanban): three quiet columns with a coloured cap, cards like the board's. */
+.ny-office-detail .team-kanban { gap: var(--ny-space-2); margin: 0 0 var(--ny-space-4); }
+.ny-office-detail .team-kanban-column { background: var(--ny-column-bg); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); border-top-width: 3px; gap: var(--ny-space-2); padding: var(--ny-space-3); }
+.ny-office-detail .team-kanban-column.doing { border-top-color: var(--ny-info); }
+.ny-office-detail .team-kanban-column.done { border-top-color: var(--ny-success); }
+.ny-office-detail .team-kanban-column.blocked { border-top-color: var(--ny-danger); }
+.ny-office-detail .team-kanban-column h3 { align-items: center; color: var(--ny-text-muted); display: flex; font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); gap: var(--ny-space-2); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-office-detail .team-kanban-column .room-count { background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); font: 600 11.5px/20px var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; margin: 0; padding: 0 6px; }
+.ny-office-detail .team-kanban-column .muted { color: var(--ny-text-dim); margin: 0; }
+.ny-office-detail .team-kanban-card { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); color: var(--ny-text); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); padding: var(--ny-space-2) var(--ny-space-3); }
+
+@media (max-width: 767px) {
+  .ny-office-detail .detail-tabs button { height: var(--ny-tap); }
+}
+
+/* ---------- OfficePanel, the side panel (not modal: the office stays usable beside it) ----------
+   400px wide on the right, from just below the top bar (--ny-office-below-bar, see "Top bar") to the stage's
+   inset; the 3D camera tools move aside by that width. The body is .ny-office-legacy, so Stats and Pemakaian
+   Token read like the overlay sheets; the panel's own parts are set here. */
+
+aside.office-panel.ny-office-panel { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); bottom: var(--ny-office-inset); box-shadow: var(--ny-shadow-raised); color: var(--ny-text); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); letter-spacing: normal; overflow: hidden; right: var(--ny-office-inset); top: var(--ny-office-below-bar); width: min(400px, calc(100% - 2 * var(--ny-office-inset))); }
+.ny-office-panel .office-panel-head { align-items: flex-end; border-bottom: 1px solid var(--ny-border); flex: none; gap: var(--ny-space-2); padding: var(--ny-space-2) var(--ny-space-2) 0; }
+.ny-office-panel .panel-tabs { gap: var(--ny-space-1); min-width: 0; }
+.ny-office-panel .panel-tabs button { background: transparent; border: 0; border-radius: var(--ny-radius-control) var(--ny-radius-control) 0 0; box-shadow: inset 0 -2px 0 transparent; color: var(--ny-text-muted); cursor: pointer; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); height: var(--ny-control-h); letter-spacing: normal; padding: 0 var(--ny-space-3); text-transform: none; }
+.ny-office-panel .panel-tabs button:hover { color: var(--ny-text); }
+.ny-office-panel .panel-tabs button.active { background: transparent; box-shadow: inset 0 -2px 0 var(--ny-primary); color: var(--ny-text); }
+.ny-office-panel .panel-tabs button:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: -2px; }
+.ny-office-panel .office-panel-body { gap: var(--ny-space-3); padding: var(--ny-space-3); }
+
+/* Crew */
+.ny-office-panel .source-status { border-bottom: 0; color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); gap: var(--ny-space-1) var(--ny-space-3); letter-spacing: normal; padding: 0; }
+.ny-office-panel .source-status .dot { background: var(--ny-success); margin-right: 0; }
+.ny-office-panel .source-status .dot.muted-dot { background: var(--ny-text-dim); }
+.ny-office-panel .office-summary { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); gap: var(--ny-space-1); padding: var(--ny-space-3); }
+.ny-office-panel .office-summary strong { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.25 var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.ny-office-panel .office-summary span { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.ny-office-panel .office-summary hr { border: 0; border-top: 1px solid var(--ny-border); margin: var(--ny-space-1) 0; }
+.ny-office-panel .crew-list { gap: var(--ny-space-1); }
+.ny-office-panel .crew-row { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); font: inherit; gap: var(--ny-space-3); min-height: 48px; padding: var(--ny-space-1) var(--ny-space-3) var(--ny-space-1) var(--ny-space-2); transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-office-panel .crew-row:hover { background: var(--ny-surface-3); border-color: var(--ny-border-strong); }
+.ny-office-panel .crew-row strong { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); letter-spacing: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ny-office-panel .crew-row small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+
+/* A crew state badge (StationBadge): ny-ui tones for Bekerja (green), Berdiskusi (blue), Santai / Standby (amber),
+   Offline and off duty (grey); Mereview takes the violet pair of the avatar palette, an unclear state a dashed edge. */
+.ny-badge.ny-office-state[data-hue="reviewing"] { background: var(--ny-avatar-4-bg); color: var(--ny-avatar-4-fg); }
+.ny-badge.ny-office-state[data-hue="unknown"] { background: transparent; color: var(--ny-text-muted); outline: 1px dashed var(--ny-border-strong); outline-offset: -1px; }
+
+/* Statistik (Stats.tsx, Freeze: restyled only here) */
+.ny-office-panel .stats-view { display: grid; gap: var(--ny-space-3); }
+.ny-office-panel .stat-grid { background: none; border: 0; gap: var(--ny-space-2); }
+.ny-office-panel .stat-tile { align-content: start; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); color: var(--ny-text); font: inherit; gap: var(--ny-space-1); min-height: 0; padding: var(--ny-space-3); transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); }
+.ny-office-panel .stat-tile:hover:not(:disabled) { background: var(--ny-surface-3); border-color: var(--ny-border-strong); }
+.ny-office-panel .stat-tile > span { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+.ny-office-panel .stat-tile strong { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.2 var(--ny-font-sans); font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.ny-office-panel .stat-tile strong.na { color: var(--ny-text-muted); font-size: var(--ny-text-md); }
+.ny-office-panel .stat-tile small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+.ny-office-panel .dash-grid { gap: var(--ny-space-2); margin: 0; }
+.ny-office-panel .ny-office-legacy .card { background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-3); }
+.ny-office-panel .stack-bar { border-radius: var(--ny-radius-pill); height: 8px; margin-top: var(--ny-space-2); }
+.ny-office-panel .legend { gap: var(--ny-space-1) var(--ny-space-3); margin: var(--ny-space-2) 0 var(--ny-space-2); }
+.ny-office-panel .legend li { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
+.ny-office-panel .legend b { color: var(--ny-text); font-weight: 600; }
+.ny-office-panel .tone-good { background: var(--ny-success); }
+.ny-office-panel .tone-info { background: var(--ny-info); }
+.ny-office-panel .tone-bad { background: var(--ny-danger); }
+.ny-office-panel .tone-unknown { background: var(--ny-warning); }
+.ny-office-panel .tone-muted { background: var(--ny-text-dim); }
+.ny-office-panel .runtime-list { gap: 0; margin: var(--ny-space-1) 0 0; }
+.ny-office-panel .runtime-list > div { border-bottom: 1px solid var(--ny-border); padding: var(--ny-space-2) 0; }
+.ny-office-panel .runtime-list > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ny-office-panel .runtime-list dt { font-size: var(--ny-text-sm); margin: 0; }
+.ny-office-panel .runtime-list dd { font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); text-align: right; }
+.ny-office-panel .notice { background: var(--ny-warning-surface); border: 1px solid var(--ny-warning-line); border-left-width: 3px; border-radius: var(--ny-radius-md); color: var(--ny-text); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); margin: 0; padding: var(--ny-space-2) var(--ny-space-3); }
+.ny-office-panel .notice strong { color: var(--ny-text); font-weight: 700; }
+
+/* Aktivitas */
+.ny-office-panel .office-feed { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); display: grid; gap: var(--ny-space-1); padding: var(--ny-space-3); }
+.ny-office-panel .office-feed h2 { color: var(--ny-text); font: 700 var(--ny-text-md)/1.3 var(--ny-font-sans); letter-spacing: normal; margin: 0 0 var(--ny-space-1); }
+.ny-office-panel .office-feed p:not(.eyebrow) { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); letter-spacing: normal; }
+.ny-office-panel .office-feed article { border-top: 1px solid var(--ny-border); gap: 2px; padding: var(--ny-space-2) 0; }
+.ny-office-panel .office-feed article strong { color: var(--ny-text); font: 600 var(--ny-text-sm)/1.35 var(--ny-font-sans); letter-spacing: normal; overflow-wrap: anywhere; }
+.ny-office-panel .office-feed article span:not(.ny-badge) { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+.ny-office-panel .office-feed article.ny-office-channel { align-items: center; display: flex; gap: var(--ny-space-2); justify-content: space-between; }
+.ny-office-panel .office-feed .ny-badge { font: 600 11.5px/1 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+/* The legacy feed colour (office-room.css .office-feed article span) would tint a neutral badge: back to ny-ui's. */
+.ny-office-panel .office-feed .ny-badge[data-tone="neutral"] { color: var(--ny-text-muted); }
+.ny-office-panel .office-feed small { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+
+@media (max-width: 767px) {
+  .ny-office-panel .panel-tabs button { height: var(--ny-tap); }
+}
+
+/* ---------- Top bar over the stage: HUD chips (left) and toolbar (right) ----------
+   One flex row on a wide screen; where both no longer fit, the toolbar wraps to its own row (right-aligned) and
+   the chips wrap under each other; on phones the chips are a thin horizontal strip and the toolbar shows icons
+   only (the words stay as accessible names). Office.tsx measures the bar into --ny-office-bar-h on the stage,
+   so the floor and room tabs, the 2D room, the side panel and the "Tidak tersedia" card start right below it
+   (--ny-office-below-bar) at any width, with no fixed top offsets. Only positions follow it: the 3D canvas keeps
+   the whole stage. The legacy .office-hud / .office-stage-tools / .office-3d-floors / .office-3d-tools /
+   .room-tabs rules stay in their files; the chrome no longer carries those classes. */
+
+/* --ny-office-glass: the card surface, slightly see-through (blurred where used), for chrome over the scene. */
+.office-stage { --ny-office-glass: color-mix(in srgb, var(--ny-surface) 90%, transparent); --ny-office-inset: var(--ny-space-3); --ny-office-below-bar: calc(var(--ny-office-inset) + var(--ny-office-bar-h, var(--ny-control-h)) + var(--ny-space-2)); }
+/* The bar spans the stage but lets clicks through to the scene between its chips and buttons. */
+.ny-office-bar { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); left: var(--ny-office-inset); pointer-events: none; position: absolute; right: var(--ny-office-inset); top: var(--ny-office-inset); z-index: 4; }
+.ny-office-hud { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ny-office-hud > [role="listitem"] { display: flex; flex: none; pointer-events: auto; }
+.ny-office-tools { align-items: center; display: flex; flex: none; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-left: auto; pointer-events: auto; }
+
+/* HUD chips: label muted, value with tabular numbers; the linked ones (Gerbang, Tugas) behave as buttons. */
+.ny-office-chip { align-items: center; backdrop-filter: blur(8px); background: var(--ny-office-glass); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-control); box-shadow: var(--ny-shadow-card); box-sizing: border-box; color: var(--ny-text); display: inline-flex; font: 400 var(--ny-text-sm)/1 var(--ny-font-sans); gap: 6px; height: var(--ny-control-h); letter-spacing: normal; margin: 0; padding: 0 10px; text-transform: none; white-space: nowrap; }
+.ny-office-chip-label { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-office-chip b { color: var(--ny-text); font: inherit; font-variant-numeric: tabular-nums; font-weight: 600; }
+button.ny-office-chip { cursor: pointer; transition: border-color var(--ny-duration-fast) var(--ny-ease), background-color var(--ny-duration-fast) var(--ny-ease); }
+button.ny-office-chip:hover { background: var(--ny-surface); border-color: var(--ny-border-strong); }
+.ny-office-chip:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.ny-office-chip--warn { border-color: var(--ny-warning-line); }
+.ny-office-chip--warn b { color: var(--ny-warning); }
+.ny-office-chip--bad { border-color: var(--ny-danger-line); }
+.ny-office-chip--bad b { color: var(--ny-danger); }
+
+/* Toolbar buttons (ny-ui Button): the control scale, translucent over the scene; open = primary, as ny-ui. */
+.ny-office-tools .ny-office-tool.ny-btn { backdrop-filter: blur(8px); background: var(--ny-office-glass); border-color: var(--ny-border-strong); box-shadow: var(--ny-shadow-card); }
+.ny-office-tools .ny-office-tool.ny-btn:hover:not(:disabled) { background: var(--ny-surface-3); }
+.ny-office-tools .ny-office-tool.ny-btn:is([aria-pressed="true"], [data-active]) { background: var(--ny-primary-soft); border-color: var(--ny-primary); }
+.ny-office-tools .ny-office-tool.ny-btn:is([aria-pressed="true"], [data-active]) > svg { color: var(--ny-primary); }
+
+/* Segmented groups (2D | 3D, the 3D floors, the 2D rooms) and the 3D camera tools: one control look, and the
+   chosen one marked like Papan Tugas' tabs (soft primary, primary border and underline). */
+.ny-office-segment { display: inline-flex; flex: none; gap: var(--ny-space-1); }
+:is(.ny-office-segment, .ny-office-cam) > button { align-items: center; backdrop-filter: blur(8px); background: var(--ny-office-glass); border: 1px solid var(--ny-border-strong); box-shadow: var(--ny-shadow-card); border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text); cursor: pointer; display: inline-flex; font: 600 var(--ny-text-sm)/1 var(--ny-font-sans); gap: 6px; height: var(--ny-control-h); justify-content: center; letter-spacing: normal; margin: 0; min-width: var(--ny-control-h); padding: 0 10px; text-transform: none; transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); white-space: nowrap; }
+:is(.ny-office-segment, .ny-office-cam) > button > svg { color: var(--ny-text-muted); flex: none; }
+:is(.ny-office-segment, .ny-office-cam) > button:hover:not(:disabled) { background: var(--ny-surface-3); }
+:is(.ny-office-segment, .ny-office-cam) > button:disabled { cursor: not-allowed; opacity: .55; }
+:is(.ny-office-segment, .ny-office-cam) > button:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+:is(.ny-office-segment, .ny-office-cam) > button:focus:not(:focus-visible) { outline: none; }
+.ny-office-segment > button:is([aria-pressed="true"], [aria-selected="true"]) { background: var(--ny-primary-soft); border-color: var(--ny-primary); box-shadow: inset 0 -2px 0 var(--ny-primary); }
+.ny-office-cam > button[aria-pressed="true"] { background: var(--ny-primary-soft); border-color: var(--ny-primary); }
+.ny-office-cam > button[aria-pressed="true"] > svg { color: var(--ny-primary); }
+/* The floor number and the crew counts as small chips; on the chosen tab the number turns primary. */
+.ny-office-floor-no, .ny-office-count { align-items: center; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); box-sizing: border-box; color: var(--ny-text-muted); display: inline-flex; flex: none; font: 600 11.5px/1 var(--ny-font-sans); font-variant-numeric: tabular-nums; height: 20px; justify-content: center; letter-spacing: normal; margin: 0; min-width: 20px; padding: 0 6px; }
+.ny-office-floor-no { padding: 0; width: 20px; }
+.ny-office-segment > button[aria-pressed="true"] .ny-office-floor-no { background: var(--ny-primary); color: var(--ny-on-primary); }
+.ny-office-segment > button:is([aria-pressed="true"], [aria-selected="true"]) .ny-office-count { background: var(--ny-surface); color: var(--ny-text); }
+
+/* 3D: the floor tabs under the top bar, the camera tools at the bottom right (aside of an open panel). */
+.ny-office-floors { left: var(--ny-office-inset); position: absolute; top: var(--ny-office-below-bar); z-index: 2; }
+.ny-office-cam { bottom: var(--ny-office-inset); display: flex; gap: 6px; position: absolute; right: var(--ny-office-inset); z-index: 2; }
+.office-stage:has(.ny-office-panel) .ny-office-cam { right: min(calc(400px + 2 * var(--ny-office-inset)), calc(100% - var(--ny-office-inset))); }
+/* The mouse hint at the bottom left, kept clear of the camera tools (about 300px with their gaps). */
+.office-stage .office-3d-hint { backdrop-filter: blur(8px); background: var(--ny-office-glass); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-control); bottom: var(--ny-office-inset); box-sizing: border-box; color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); left: var(--ny-office-inset); letter-spacing: normal; max-width: calc(100% - 2 * var(--ny-office-inset) - 300px); padding: 6px 10px; }
+.office-stage:has(.ny-office-panel) .office-3d-hint { max-width: calc(100% - 2 * var(--ny-office-inset) - 300px - 412px); }
+@media (max-width: 1199px) {
+  .office-stage:has(.ny-office-panel) .office-3d-hint { display: none; }
+}
+
+/* The scene is one layer under the chrome: without a stacking context of its own, the 2D stations (z-index 6
+   in office-room.css) and their speech bubbles would paint over the bar (4), the hint (3) and the panel (5). */
+.office-stage .office-canvas { z-index: 0; }
+/* 2D: the room scrolls in its own viewport starting below the bar, so nothing passes under the chips; the room
+   tabs open it. The "not available" card sits below the bar in both views. */
+.office-stage.view-2d .office-canvas { padding-top: 0; top: var(--ny-office-below-bar); }
+.ny-office-rooms { margin: 0 0 var(--ny-space-3); }
+.office-stage .office-failed { top: var(--ny-office-below-bar); }
+.office-stage.view-2d .office-failed { top: 0; }
+
+/* Phones: a 52px top bar like the other pages (the stage follows it), an 8px inset, the HUD as a thin scrolling
+   strip on its own row (fading out at the end), the toolbar as one row of 44px icon buttons below it, 44px tabs
+   and camera tools. No hint (touch), and no camera tools while the panel covers the scene. */
+@media (max-width: 767px) {
+  .ny-app.app-office { --ny-header-h: 52px; }
+  .app-office .office-stage { height: calc(100dvh - var(--ny-header-h)); }
+  .office-stage { --ny-office-inset: var(--ny-space-2); }
+  .ny-office-hud { flex: 1 1 100%; flex-wrap: nowrap; mask-image: linear-gradient(to right, black calc(100% - var(--ny-space-5)), transparent); overflow-x: auto; overscroll-behavior-x: contain; padding-right: var(--ny-space-5); pointer-events: auto; }
+  .ny-office-chip { height: 36px; }
+  .ny-office-tools { flex: 1 1 100%; }
+  .ny-office-tools .ny-office-tool.ny-btn { gap: 0; justify-content: center; padding: 0; width: var(--ny-tap); }
+  .ny-office-tool-label { border: 0; clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+  :is(.ny-office-segment, .ny-office-cam) > button { height: var(--ny-tap); min-width: var(--ny-tap); }
+  .office-stage .office-3d-hint { display: none; }
+  .office-stage:has(.ny-office-panel) .ny-office-cam { display: none; }
+}
+
+/* ---------- Labels in the scene: 3D name tags, 2D station labels, speech bubbles ----------
+   The words over the crew in the chrome's type and colours; the scene's drawings (3D models, pixel characters,
+   desks, the pixel room) are left as they are. A name tag is a small card: an optional 12px icon (locked,
+   colleague), the name in 12px semibold and, in 3D, the state badge of the side panel (StationBadge) at 18px;
+   in 2D the badge sits under the tag, as the stations are narrow. The activity bubble is a card with a small
+   tail; an idle or sleeping line is quieter. No backdrop blur: the 3D tags move every frame over the canvas. */
+
+/* The tags take a z-index per depth (LabelProjector); in a layer of their own they all stay under the floor tabs
+   and the camera tools (z-index 2), which LabelProjector also keeps them clear of at the top. */
+.office-stage .office-3d-labels { z-index: 1; }
+.office-stage .agent-tag-3d { color: var(--ny-text); font-family: var(--ny-font-sans); gap: var(--ny-space-2); }
+.office-stage .agent-tag-3d.state-offline { opacity: 1; }
+.office-stage :is(.agent-tag-3d, .pixel-station):focus-visible { border-radius: var(--ny-radius-md); outline: 2px solid var(--ny-focus); outline-offset: 2px; }
+.office-stage :is(.agent-tag-3d, .pixel-station):focus:not(:focus-visible) { outline: none; }
+
+.ny-office-tag { align-items: center; background: color-mix(in srgb, var(--ny-surface) 94%, transparent); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-control); box-shadow: var(--ny-shadow-card); box-sizing: border-box; color: var(--ny-text); display: inline-flex; gap: 6px; height: 24px; letter-spacing: normal; max-width: 220px; padding: 0 8px; position: relative; text-transform: none; transition: background-color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); white-space: nowrap; z-index: 3; }
+.ny-office-tag:has(.ny-badge) { padding-right: 3px; }
+.ny-office-tag > svg { color: var(--ny-text-muted); flex: none; }
+.ny-office-tag-name { font: 600 var(--ny-text-xs)/16px var(--ny-font-sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ny-office-tag .ny-badge { font-size: 11px; height: 18px; padding: 0 5px; }
+.state-offline .ny-office-tag-name { color: var(--ny-text-muted); }
+:is(.agent-tag-3d, .pixel-station):hover .ny-office-tag { background: var(--ny-surface); border-color: var(--ny-border-strong); }
+.pixel-station > .ny-badge { position: relative; z-index: 3; }
+.ny-office-tag-note { color: var(--ny-warning-line); font: 500 11px/1.3 var(--ny-font-sans); letter-spacing: normal; position: relative; z-index: 3; }
+
+.ny-office-bubble { animation: mc-bob 2.4s ease-in-out infinite; background: var(--ny-surface); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card-hover); box-sizing: border-box; color: var(--ny-text); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; max-width: 200px; padding: 6px 10px; position: relative; text-align: center; text-transform: none; white-space: normal; width: max-content; z-index: 3; }
+.ny-office-bubble::after { background: inherit; border-bottom: 1px solid var(--ny-border); border-right: 1px solid var(--ny-border); bottom: -5px; content: ''; height: 8px; left: calc(50% - 4px); position: absolute; transform: rotate(45deg); width: 8px; }
+.ny-office-bubble > svg { color: var(--ny-text-muted); margin-right: var(--ny-space-1); vertical-align: -2px; }
+.ny-office-bubble:is([data-kind="idle"], [data-kind="sleep"]) { animation: none; background: var(--ny-surface-2); color: var(--ny-text-muted); }
+/* 2D desks are 128px apart at the least (agents-access-lock.css .flow-desks): bubbles stay within that. */
+.pixel-station .ny-office-bubble { margin-bottom: var(--ny-space-1); max-width: 128px; }
+
+/* 2D room: the room's name bar and the empty-room line in the chrome's type (the bar and room keep their colours). */
+.pixel-room .room-label { align-items: baseline; }
+.pixel-room .room-label span { font: 600 var(--ny-text-sm)/1.3 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+.pixel-room .room-label small { font: 400 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: normal; text-transform: none; }
+.pixel-room .room-empty { font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); letter-spacing: normal; }
+
+/* Phones: the 3D tags are narrower, so fewer stack: the state badge becomes a dot in its colour (the state stays in
+   the tag's accessible name and in the detail), the name ends in an ellipsis past 140px. */
+@media (max-width: 767px) {
+  .ny-office-tag { gap: 5px; height: 22px; padding: 0 7px; }
+  .ny-office-tag:has(.ny-badge) { padding-right: 7px; }
+  .ny-office-tag-name { max-width: 140px; }
+  .ny-office-tag .ny-badge.ny-office-state { background: currentColor; border-radius: var(--ny-radius-pill); font-size: 0; gap: 0; height: 8px; min-width: 0; padding: 0; width: 8px; }
+  .ny-office-tag .ny-badge.ny-office-state[data-hue="unknown"] { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; outline: 0; }
+  .ny-office-bubble, .agent-tag-3d .ny-office-bubble { font-size: 11.5px; padding: 4px 8px; }
+  .agent-tag-3d .ny-office-bubble { max-width: 160px; }
+}
+
+/* ---------- Thin scrollbars on the Kantor chrome (Light and Dark) ----------
+   The side panel, the four overlay sheets (Papan Tugas, Kalender, Pemakaian Token, Tanya Naya), the detail sheet
+   and the HUD strip: 6px, a rounded thumb from the tokens on a transparent track, no arrow buttons. Chromium and
+   Safari draw it with ::-webkit-scrollbar (the standard properties are reset there: when set they win over the
+   pseudo-elements and Windows keeps its arrows; ny-primitives.css sets them again on :hover, hence the :hover
+   reset); Firefox reads scrollbar-width / scrollbar-color. :where() keeps every rule at zero specificity (plus
+   :hover), so a scroller that hides its bar (scrollbar-width: none) still does. */
+
+:where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud), :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*) { scrollbar-color: color-mix(in srgb, var(--ny-border-strong) 55%, transparent) transparent; scrollbar-width: thin; }
+@supports selector(::-webkit-scrollbar) {
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud), :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*) { scrollbar-color: auto; scrollbar-width: auto; }
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud):hover, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*):hover { scrollbar-color: auto; }
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud)::-webkit-scrollbar, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*)::-webkit-scrollbar { height: 6px; width: 6px; }
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud)::-webkit-scrollbar-button, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*)::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud)::-webkit-scrollbar-track, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*)::-webkit-scrollbar-track,
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud)::-webkit-scrollbar-corner, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*)::-webkit-scrollbar-corner { background: transparent; }
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud)::-webkit-scrollbar-thumb, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*)::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ny-border-strong) 55%, transparent); border-radius: var(--ny-radius-pill); }
+  :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail, .ny-office-hud):hover::-webkit-scrollbar-thumb, :where(.ny-office-panel, .ny-office-sheet, .ny-office-detail) :where(*):hover::-webkit-scrollbar-thumb { background: var(--ny-text-muted); }
+}

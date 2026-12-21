@@ -1,4 +1,6 @@
+import { Bot, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { Badge, Button, CARD_ICON, CONTROL_ICON, IconButton, Select } from '../components/ny-ui/index.ts'
 import { dayKey, monthEntries, type CalendarEntry } from '../cron-calendar.ts'
 import { agentLabel } from '../format.ts'
 import { usePolling } from '../polling.ts'
@@ -7,7 +9,9 @@ import type { CalendarSnapshot, ScheduledJob } from '../types.ts'
 import { LoadingState, Unavailable } from '../ui.tsx'
 
 const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
-const KIND_LABEL: Record<CalendarEntry['kind'], string> = { run: 'Jadwal jalan', interval: 'Berulang sepanjang hari', overdue: 'Terlambat', 'last-ok': 'Terakhir jalan · ok', 'last-failed': 'Terakhir jalan · gagal' }
+const KIND_LABEL: Record<CalendarEntry['kind'], string> = { run: 'Jadwal jalan', interval: 'Berulang sepanjang hari', overdue: 'Terlambat', 'last-ok': 'Terakhir jalan · OK', 'last-failed': 'Terakhir jalan · gagal' }
+/** The agent filter's "every agent" value (a Radix Select value may not be ''). */
+const ALL_AGENTS = '__all__'
 
 function todayKey(): string {
   const now = new Date()
@@ -31,12 +35,15 @@ export function MonthView({ jobs: allJobs, agentName = agentLabel }: { jobs: Sch
   const selectedEntries = entries.get(selected) ?? []
   return <section className="month-view" aria-label="Kalender cron">
     <header className="month-head">
-      <button type="button" className="icon-button" onClick={() => move(-1)} aria-label="Bulan sebelumnya">‹</button>
-      <h2>{first.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</h2>
-      <button type="button" className="icon-button" onClick={() => move(1)} aria-label="Bulan berikutnya">›</button>
-      <button type="button" className="refresh-button" onClick={() => { const now = new Date(); setCursor({ year: now.getFullYear(), month: now.getMonth() }); setSelected(today) }}>Hari ini</button>
-      {agents.length > 1 && <label className="month-filter"><span>Agent</span><select value={agent} onChange={(event) => setAgent(event.target.value)}><option value="">Semua agent ({allJobs.length})</option>{agents.map((item) => <option key={item} value={item}>{agentName(item)} ({allJobs.filter((job) => job.agent === item).length})</option>)}</select></label>}
-      <span className="month-legend"><i className="kind-run"/>jadwal <i className="kind-interval"/>berulang <i className="kind-last-ok"/>terakhir ok <i className="kind-last-failed"/>gagal / terlambat</span>
+      <div className="month-nav" role="group" aria-label="Bulan">
+        <IconButton variant="outline" label="Bulan sebelumnya" onClick={() => move(-1)}><ChevronLeft {...CONTROL_ICON}/></IconButton>
+        <h2>{first.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</h2>
+        <IconButton variant="outline" label="Bulan berikutnya" onClick={() => move(1)}><ChevronRight {...CONTROL_ICON}/></IconButton>
+      </div>
+      <Button onClick={() => { const now = new Date(); setCursor({ year: now.getFullYear(), month: now.getMonth() }); setSelected(today) }}>Hari ini</Button>
+      {agents.length > 1 && <div className="month-filter"><span aria-hidden="true">Agent</span><Select label="Filter agent" className="month-filter-select" value={agent || ALL_AGENTS} onValueChange={(value) => setAgent(value === ALL_AGENTS ? '' : value)}
+        options={[{ value: ALL_AGENTS, label: `Semua agent (${allJobs.length})` }, ...agents.map((item) => ({ value: item, label: `${agentName(item)} (${allJobs.filter((job) => job.agent === item).length})` }))]}/></div>}
+      <span className="month-legend"><span><i className="kind-run"/>Jadwal</span><span><i className="kind-interval"/>Berulang</span><span><i className="kind-last-ok"/>Terakhir OK</span><span><i className="kind-last-failed"/>Gagal / Terlambat</span></span>
     </header>
     <div className="month-grid" role="grid">
       {WEEKDAYS.map((day) => <div key={day} className="month-weekday" role="columnheader">{day}</div>)}
@@ -54,7 +61,7 @@ export function MonthView({ jobs: allJobs, agentName = agentLabel }: { jobs: Sch
     </div>
     <div className="month-day-detail">
       <p className="eyebrow">{new Date(`${selected}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-      {selectedEntries.length === 0 ? <p className="muted">Tidak ada jadwal di hari ini.</p> : <ul>{selectedEntries.map((entry, index) => <li key={index}><span className={`badge kind-${entry.kind}`}>{KIND_LABEL[entry.kind]}</span> <strong>{entry.job}</strong> <span className="muted">{entry.label}</span>{entry.agent && <span className="chip">{agentName(entry.agent)}</span>}</li>)}</ul>}
+      {selectedEntries.length === 0 ? <p className="muted">Tidak ada jadwal di hari ini.</p> : <ul>{selectedEntries.map((entry, index) => <li key={index}><Badge className={`month-kind kind-${entry.kind}`}>{KIND_LABEL[entry.kind]}</Badge> <strong className="month-job">{entry.job}</strong> <span className="month-time muted">{entry.label}</span>{entry.agent && <> <Badge className="month-agent" icon={<Bot {...CARD_ICON}/>}>{agentName(entry.agent)}</Badge></>}</li>)}</ul>}
       <small className="muted">Waktu mengikuti zona waktu server Hermes. Job yang dijeda hanya menampilkan jalan terakhirnya.</small>
     </div>
   </section>
