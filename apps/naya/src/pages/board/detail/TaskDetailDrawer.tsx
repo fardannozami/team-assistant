@@ -6,7 +6,9 @@ import { Accordion, Badge, Button, CARD_ICON, CONTROL_ICON, Dialog } from '../..
 import { COMPACT, useMediaQuery } from '../../../design/use-media-query.ts'
 import { usePeople } from '../../../people.ts'
 import type { CardSummary, Task } from '../../../types.ts'
+import { ARCHIVED_NOTE, archiveCan } from '../archive-model.ts'
 import { BlockedResolutionBanner } from './BlockedResolutionBanner.tsx'
+import { CardArchiveActions } from './CardArchiveActions.tsx'
 import { ChecklistReviewPanel } from './ChecklistReviewPanel.tsx'
 import { breadcrumbOf, canRejectCard, canRetryCard, mayAssign, resolveResult, reviewFirst } from './detail-model.ts'
 import type { Mutate, Notice } from './detail-types.ts'
@@ -30,8 +32,12 @@ import { useTaskDetail } from './use-task-detail.ts'
  * click on the backdrop; a click outside is ignored while a form holds unsent text). Opening a related card
  * swaps the content under the same panel (a checklist item opens its own sub-card the same way); the header
  * then offers "Kembali ke …" to the card it came from, so a person never loses the parent card.
+ *
+ * Arsip: the header also holds "Arsipkan" (CardArchiveActions). An archived card reads as it was left, with no
+ * PIC, plan, decision or comment changes, and offers "Pulihkan" and "Hapus" instead; once deleted, the drawer
+ * closes (`onDeleted`).
  */
-export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, onClose, onChanged, returnFocus }: {
+export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, onClose, onChanged, onDeleted, returnFocus }: {
   task: Task
   /** The card's human side from the board list, shown until the checklist has loaded. */
   card: CardSummary | undefined
@@ -41,6 +47,8 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   onClose: () => void
   /** The board should read its list again (an action changed the card). */
   onChanged: () => void
+  /** The card was deleted for good: the board closes the drawer and says so (without it, the drawer just closes). */
+  onDeleted?: (task: Task) => void
   /** Where focus goes on close: the card that opened the drawer. */
   returnFocus: () => HTMLElement | null | undefined
 }) {
@@ -80,10 +88,12 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   const current = notice?.key === key ? notice.value : undefined
   if (!me) return null
 
-  const assign = mayAssign(me.can)
+  // An archived card is read only until it is restored (the API refuses its review actions too).
+  const archived = status === 'archived'
+  const assign = mayAssign(me.can) && !archived
   const rail = {
-    task, detail, checklist, card, people, agentName, titleOf, onOpenTask: openTask, mutate, canAssign: assign, canPlan: me.can.instruct,
-    isLead: Boolean(me.user.lead) && me.user.lead === checklist?.next?.step,
+    task, detail, checklist, card, people, agentName, titleOf, onOpenTask: openTask, mutate, canAssign: assign, canPlan: me.can.instruct && !archived,
+    isLead: !archived && Boolean(me.user.lead) && me.user.lead === checklist?.next?.step,
   }
   const folded = reviewFirst(status)
   const checklistSection = checklist && (folded || checklist.items.length > 0 || checklist.continuesFrom) && <ChecklistReviewPanel checklist={checklist} mutate={mutate} onOpenTask={openTask}/>
@@ -97,12 +107,13 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   const instruction = <InstructionSection body={detail?.body} folded={folded} loading={loading}/>
   const main = <div className="ny-drawer-main">
     {current && <p className={current.ok ? 'ny-form-success' : 'ny-form-error'} role={current.ok ? 'status' : 'alert'}>{current.text}</p>}
+    {archived && <p className="ny-banner ny-archived-note" role="note">{ARCHIVED_NOTE}</p>}
     {status === 'blocked' && <BlockedResolutionBanner detail={detail} canRetry={canRetryCard(me.can.review, status)} mutate={mutate}/>}
     {loading && task.id && <p className="ny-hint" role="status">Memuat detail tugas…</p>}
     {unavailable && <p className="ny-banner" data-tone="warning" role="status">{task.id ? 'Detail lengkap belum bisa dimuat. Menampilkan ringkasan dari papan.' : 'Hanya ringkasan dari papan yang tersedia untuk tugas ini.'}</p>}
     {checklistFailed && <p className="ny-form-error" role="alert">Checklist belum bisa dimuat. {checklistFailed}</p>}
     {folded ? <>{checklistSection}{result}{instruction}</> : <>{instruction}{result}{checklistSection}</>}
-    {task.id && <TaskActivityTabs detail={detail} teamComments={teamComments} agentName={agentName} canComment={me.can.comment} mutate={mutate}/>}
+    {task.id && <TaskActivityTabs detail={detail} teamComments={teamComments} agentName={agentName} canComment={me.can.comment && !archived} mutate={mutate}/>}
   </div>
 
   return <Dialog variant="sheet" className="ny-task-sheet" onOpenChange={(open) => { if (!open) onClose() }} title={title} closeLabel={`Tutup detail ${task.title}`}
@@ -112,7 +123,10 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
       <span className="ny-crumb" title={breadcrumbOf(task)}>{breadcrumbOf(task)}</span>
     </>}
     meta={task.private ? <Badge icon={<Lock {...CARD_ICON}/>} className="ny-private">Privat</Badge> : undefined}
-    actions={canRejectCard(me.can.review, status) && task.id ? <Button ref={rejectButton} variant="danger" className="ny-reject-card" aria-label="Tolak Kartu" icon={<Ban {...CONTROL_ICON}/>} onClick={() => setRejecting(true)}><span>Tolak<span className="ny-reject-more"> Kartu</span></span></Button> : undefined}>
+    actions={<>
+      <CardArchiveActions task={task} status={status} title={title} can={archiveCan(me)} mutate={mutate} onNotice={(value) => setNotice({ key, value })} onDeleted={() => (onDeleted ? onDeleted({ ...task, title }) : onClose())}/>
+      {canRejectCard(me.can.review, status) && task.id && <Button ref={rejectButton} variant="danger" className="ny-reject-card" aria-label="Tolak Kartu" icon={<Ban {...CONTROL_ICON}/>} onClick={() => setRejecting(true)}><span>Tolak<span className="ny-reject-more"> Kartu</span></span></Button>}
+    </>}>
     <DraftGuard key={key} onChange={setDirty}>
       <div className="ny-drawer-body">
         {compact

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MeContext, type Me } from '../../access.ts'
 import { FOCUS_RESTORE_MS } from '../../components/ny-ui/focus-restore.ts'
 import type { CardSummary, Task, TaskBoardSnapshot } from '../../types.ts'
+import { ARCHIVE_OPEN_KEY, type ArchiveBoard, type ArchivedTask } from './archive-model.ts'
 import { BoardPage } from './BoardPage.tsx'
 
 const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -28,13 +29,16 @@ const CARDS: CardSummary[] = [
 ]
 
 let root: Root | undefined
-afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); document.body.replaceChildren() })
+afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); document.body.replaceChildren(); localStorage.clear() })
 
 const ONE_BOARD: TaskBoardSnapshot['boards'] = [{ slug: 'default', name: 'Default', current: true, total: 0 }]
 
-async function renderBoard(me: Me, tasks: Task[] = TASKS, boards: TaskBoardSnapshot['boards'] = ONE_BOARD, brands: unknown[] = []) {
+async function renderBoard(me: Me, tasks: Task[] = TASKS, boards: ArchiveBoard[] = ONE_BOARD!, brands: unknown[] = [], archived: ArchivedTask[] = []) {
   const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: tasks }, boards, fetchedAt: '2026-12-15T03:00:00.000Z' }
-  const answers: Record<string, unknown> = { tasks: snapshot, cards: CARDS, people: [], office: { stations: [] }, brands: { brands, canEdit: false } }
+  const answers: Record<string, unknown> = {
+    tasks: snapshot, cards: CARDS, people: [], office: { stations: [] }, brands: { brands, canEdit: false },
+    'tasks/archived': { tasks: { availability: 'available', data: archived }, fetchedAt: '2026-12-15T03:00:00.000Z' },
+  }
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
     return new Response(JSON.stringify(answers[path] ?? {}))
@@ -300,5 +304,92 @@ describe('Papan Tugas', () => {
     expect(text()).toContain('1 dari 2 kartu ditampilkan')
     expect(text()).toContain('Tidak ada kartu yang cocok dengan filter.')
     expect([...document.querySelectorAll('.ny-chip-remove')].map((chip) => chip.getAttribute('aria-label'))).toEqual(['Hapus filter Kata kunci "crawler"'])
+  })
+})
+
+describe('Papan Tugas: Arsip, the fifth column', () => {
+  const ARCHIVED: ArchivedTask[] = [
+    { id: 't_a1', title: 'Riset harga lama', status: 'archived', board: 'default', priority: 1, archivedAt: '2026-12-14T03:00:00.000Z', archivedBy: 'Raka Pratama', archivedFrom: 'done' },
+    { id: 't_a2', title: 'Proposal batal', status: 'archived', board: 'default', archivedAt: '2026-12-13T03:00:00.000Z', archivedFrom: 'review' },
+  ]
+  const WITH_ARCHIVE: ArchiveBoard[] = [{ slug: 'default', name: 'Default', current: true, total: 5, archived: 2 }]
+  const archiveReads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/tasks/archived')).length
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  const column = () => document.querySelector<HTMLElement>('.ny-board > .ny-col-archive')!
+
+  it('starts folded: a strip "Arsip (N)" right of Selesai, with nothing read until it is opened', async () => {
+    await renderBoard(OWNER, TASKS, WITH_ARCHIVE, [], ARCHIVED)
+    const columns = [...document.querySelectorAll('.ny-board > .ny-col')]
+    expect(columns).toHaveLength(5)
+    expect(columns.at(-1)?.getAttribute('data-stage')).toBe('archived')
+    expect(document.querySelector('.ny-board')?.getAttribute('data-archive')).toBe('folded')
+    const toggle = column().querySelector<HTMLButtonElement>('.ny-archive-toggle')!
+    expect(column().hasAttribute('data-folded')).toBe(true)
+    expect(toggle.textContent).toBe('Arsip (2)')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.querySelector('svg')).not.toBeNull()
+    expect([...document.querySelectorAll('.ny-jump')].at(-1)?.textContent).toBe('Arsip 2')
+    expect(archiveReads()).toBe(0)
+    expect(text()).not.toContain('Riset harga lama')
+  })
+
+  it('opens on a click, reads the archived cards then, remembers it, and folds back with focus on the toggle', async () => {
+    await renderBoard(OWNER, TASKS, WITH_ARCHIVE, [], ARCHIVED)
+    await act(async () => { column().querySelector<HTMLButtonElement>('.ny-archive-toggle')!.click() })
+    await settle()
+    expect(archiveReads()).toBe(1)
+    expect(localStorage.getItem(ARCHIVE_OPEN_KEY)).toBe('1')
+    expect(document.querySelector('.ny-board')?.getAttribute('data-archive')).toBe('open')
+    expect(column().hasAttribute('data-folded')).toBe(false)
+    expect(column().querySelector('.ny-col-title')?.textContent).toBe('Arsip')
+    expect([...column().querySelectorAll('.ny-card-title')].map((node) => node.textContent)).toEqual(['Riset harga lama', 'Proposal batal'])
+    expect(column().querySelector('.ny-card-from')?.textContent).toBe('Dari Selesai')
+    expect(column().querySelector('.ny-card-archived')?.getAttribute('aria-label')).toMatch(/^Riset harga lama\. Diarsipkan .+ oleh Raka Pratama\. Dari Selesai\. Prioritas Rendah \(P1\)\. Buka detail tugas\.$/)
+    const fold = column().querySelector<HTMLButtonElement>('[aria-label="Lipat kolom Arsip"]')!
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(fold) // focus follows the control that took the toggle's place
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)) })
+    expect(document.querySelector('.ny-tooltip')).toBeNull() // quietly: no tooltip over the first archived card (G-59)
+    await act(async () => { fold.click() })
+    expect(localStorage.getItem(ARCHIVE_OPEN_KEY)).toBe('0')
+    expect(column().hasAttribute('data-folded')).toBe(true)
+    expect(document.activeElement).toBe(column().querySelector('.ny-archive-toggle'))
+  })
+
+  it('opens as the person left it, and says when nothing is archived', async () => {
+    localStorage.setItem(ARCHIVE_OPEN_KEY, '1')
+    await renderBoard(OWNER, TASKS, [{ ...WITH_ARCHIVE[0]!, archived: 0 }], [], [])
+    expect(document.querySelector('.ny-board')?.getAttribute('data-archive')).toBe('open')
+    expect(archiveReads()).toBe(1)
+    expect(column().textContent).toContain('Belum ada kartu yang diarsipkan.')
+  })
+
+  it('narrows with the board\'s search, not with its PIC or status filters', async () => {
+    localStorage.setItem(ARCHIVE_OPEN_KEY, '1')
+    await renderBoard(OWNER, TASKS, WITH_ARCHIVE, [], ARCHIVED)
+    const search = document.getElementById('ny-board-search') as HTMLInputElement
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setValue.call(search, 'proposal')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect([...column().querySelectorAll('.ny-card-title')].map((node) => node.textContent)).toEqual(['Proposal batal'])
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setValue.call(search, 'tidak ada')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(column().textContent).toContain('Tidak ada kartu arsip yang cocok dengan pencarian.')
+  })
+
+  it('keeps the board, not "Belum ada tugas", when every card is archived', async () => {
+    await renderBoard(OWNER, [], WITH_ARCHIVE, [], ARCHIVED)
+    expect(text()).not.toContain('Kanban Hermes masih kosong')
+    expect(column().querySelector('.ny-archive-toggle')?.textContent).toBe('Arsip (2)')
+  })
+
+  it('shows an Employee the column too (the API sends only the cards they may open)', async () => {
+    await renderBoard(EMPLOYEE, TASKS, [{ ...WITH_ARCHIVE[0]!, archived: 1 }], [], ARCHIVED.slice(0, 1))
+    expect(column().querySelector('.ny-archive-toggle')?.textContent).toBe('Arsip (1)')
   })
 })

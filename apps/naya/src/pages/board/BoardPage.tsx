@@ -8,17 +8,21 @@ import { STAGES } from '../../pipeline.ts'
 import { usePolling } from '../../polling.ts'
 import type { CardSummary, Task, TaskBoardSnapshot } from '../../types.ts'
 import { Button, CONTROL_ICON, ICON_STROKE } from '../../components/ny-ui/index.ts'
+import { focusBack, markFocusRestore } from '../../components/ny-ui/focus-restore.ts'
 import { SkeletonCard, StatePanel } from '../../design/ny-ui.tsx'
 import { useHotkeys } from '../../design/use-hotkeys.ts'
 import { PHONE, REDUCED_MOTION, useMediaQuery } from '../../design/use-media-query.ts'
 import { useRovingGrid } from '../../design/use-roving-grid.ts'
 import { ActiveFilterChips } from './ActiveFilterChips.tsx'
+import { ArchiveColumn, ArchivedCard } from './ArchiveColumn.tsx'
+import { ARCHIVE_COLUMN, archiveCount, archiveView, deleteDoneText, readArchiveOpen, writeArchiveOpen, type ArchiveBoard } from './archive-model.ts'
 import { BoardColumn } from './BoardColumn.tsx'
 import { BoardToolbar } from './BoardToolbar.tsx'
 import { FilterPopover } from './FilterPopover.tsx'
 import { TaskDetailDrawer } from './detail/TaskDetailDrawer.tsx'
 import { InstructionModal } from './InstructionModal.tsx'
 import { TaskCard } from './TaskCard.tsx'
+import { useArchived } from './use-archived.ts'
 import {
   boardOptions, boardView, columnCounter, columnDomId, DEFAULT_FILTERS, defaultTab, filterChips, NO_PIC, picOptions, resetFilters,
   statusOptions, summaryIndex, summaryOf, TAB_LABEL, tabDomId, taskKey, toggle, viewerOf, type BoardFilters,
@@ -27,7 +31,8 @@ import {
 const NO_CARDS: CardSummary[] = []
 
 /**
- * Papan Tugas (NAYA_REDESIGN_RULES.md §4): four flow columns of Hermes cards with their human side.
+ * Papan Tugas (NAYA_REDESIGN_RULES.md §4): four flow columns of Hermes cards with their human side, then Arsip
+ * (folded by default, its cards loaded only once it is opened; ArchiveColumn).
  * Cards move on their own (AI progress and review decisions): no drag and drop, no manual status.
  * The detail is the TaskDetailDrawer (a right slide-over, §4.6); the legacy dialog stays only for the Kantor overlay (G-01).
  * Keyboard shortcuts ("/", "F", "N") stay active; they are named in tooltips, not in a legend.
@@ -46,6 +51,14 @@ export function BoardPage() {
   const [tab, setTab] = useState<number>()
   const [announcement, setAnnouncement] = useState('')
   const [manualRefresh, setManualRefresh] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(readArchiveOpen)
+  const [archiveReload, setArchiveReload] = useState(0)
+  // What a deleted card leaves behind on the board (the drawer has closed): "Kartu … dihapus permanen."
+  const [boardNotice, setBoardNotice] = useState<string>()
+  const archived = useArchived(archiveOpen, archiveReload)
+  const archiveToggle = useRef<HTMLButtonElement>(null)
+  // The card shown in the drawer was deleted: focus goes to Arsip's header instead of a card that is gone.
+  const deleted = useRef(false)
   const trigger = useRef<HTMLElement | null>(null)
   const triggerKey = useRef<string>(undefined)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -69,15 +82,35 @@ export function BoardPage() {
   const statuses = statusOptions(scoped)
   const picLabel = (value: string) => pics.find((option) => option.value === value)?.label ?? (value === NO_PIC ? 'Tanpa PIC' : value.startsWith('group:') ? teamLabel(value.slice(6) as 'design' | 'development') : value)
   const chips = filterChips(filters, picLabel)
+  const archivedCount = archiveCount(boards as ArchiveBoard[], filters.board)
+  const archive = archiveView(archived.cards, filters, archivedCount, archived.state.status === 'ready')
+  // Folded with an unknown counter: the loaded list (if any) still says how many.
+  const archiveShown = archivedCount ?? (archived.state.status === 'ready' ? archive.total : undefined)
   const ready = source?.availability === 'available' && all.length > 0
   const selectedTab = tab ?? defaultTab(view.columns)
-  const grid = useRovingGrid(view.columns.map((column, at) => (phone && at !== selectedTab ? [] : column.tasks.map(taskKey))))
+  const grid = useRovingGrid([...view.columns.map((column, at) => (phone && at !== selectedTab ? [] : column.tasks.map(taskKey))), archiveOpen ? archive.tasks.map(taskKey) : []])
 
   const applyFilters = (next: BoardFilters) => {
     setFilters(next)
     setAnnouncement(`${boardView(all, index, next, viewer).shown} kartu ditampilkan.`)
   }
-  const refreshAll = () => { snapshot.refresh(); cards.refresh() }
+  const refreshAll = () => { snapshot.refresh(); cards.refresh(); setArchiveReload((value) => value + 1) }
+  // Opening or folding swaps the control (strip ↔ header button): focus follows it instead of falling to the page,
+  // quietly (no tooltip lights up over the first archived card; G-59).
+  const refocusToggle = useRef(false)
+  const toggleArchive = (open: boolean) => { refocusToggle.current = true; setArchiveOpen(open); writeArchiveOpen(open) }
+  useEffect(() => {
+    if (!refocusToggle.current) return
+    refocusToggle.current = false
+    markFocusRestore()
+    focusBack(archiveToggle.current)
+  }, [archiveOpen])
+  // The notice of a deletion stays a few seconds (it is also said to screen readers).
+  useEffect(() => {
+    if (!boardNotice) return
+    const timer = setTimeout(() => setBoardNotice(undefined), 8_000)
+    return () => clearTimeout(timer)
+  }, [boardNotice])
   const refreshNow = () => { setManualRefresh(true); refreshAll() }
   // Say how a refresh the person asked for went, once it has.
   useEffect(() => {
@@ -92,14 +125,24 @@ export function BoardPage() {
     ...(canInstruct ? { n: () => setInstructing(true) } : {}),
   })
 
-  const openCard = (task: Task, element: HTMLElement) => { trigger.current = element; triggerKey.current = taskKey(task); setOpenTask(task) }
+  const openCard = (task: Task, element: HTMLElement) => { trigger.current = element; triggerKey.current = taskKey(task); deleted.current = false; setOpenTask(task) }
   const closeCard = () => setOpenTask(undefined)
+  const onDeleted = (task: Task) => {
+    deleted.current = true
+    if (task.id) archived.drop(task.board, task.id)
+    setOpenTask(undefined)
+    setBoardNotice(deleteDoneText(task.title))
+    setAnnouncement(deleteDoneText(task.title))
+    refreshAll()
+  }
   // Focus goes back to the card that opened the drawer (Escape, the X or the backdrop), even when a refresh
   // has drawn that card again as a new element, and wherever the person went on inside the drawer.
-  const cardToFocus = () => [...document.querySelectorAll<HTMLElement>('.ny-card[data-task-key]')].find((element) => element.dataset.taskKey === triggerKey.current) ?? trigger.current
-  // The open card follows the list as it refreshes; one the list does not have (a related card) stays as it was opened.
-  const shownTask = openTask && (all.find((task) => taskKey(task) === taskKey(openTask)) ?? openTask)
-  const openRelated = (id: string) => setOpenTask(all.find((task) => task.id === id && task.board === openTask?.board) ?? { id, title: id, status: 'unknown', ...(openTask?.board ? { board: openTask.board } : {}) })
+  const cardToFocus = () => (deleted.current ? archiveToggle.current : undefined) ?? [...document.querySelectorAll<HTMLElement>('.ny-card[data-task-key]')].find((element) => element.dataset.taskKey === triggerKey.current) ?? trigger.current
+  // The open card follows the list as it refreshes (the board's, else Arsip's: archiving or restoring moves it
+  // between them); one neither has (a related card) stays as it was opened.
+  const known = (key: string) => all.find((task) => taskKey(task) === key) ?? archived.cards.find((task) => taskKey(task) === key)
+  const shownTask = openTask && (known(taskKey(openTask)) ?? openTask)
+  const openRelated = (id: string) => setOpenTask([...all, ...archived.cards].find((task) => task.id === id && task.board === openTask?.board) ?? { id, title: id, status: 'unknown', ...(openTask?.board ? { board: openTask.board } : {}) })
   const selectTab = (next: number) => { setTab(next); tabs.current[next]?.focus() }
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const last = STAGES.length - 1
@@ -123,17 +166,30 @@ export function BoardPage() {
     ? 'Belum ada kartu yang ditugaskan kepada Anda. Saat AI menyerahkan hasil kerja ke Anda, kartunya muncul di sini dan di Tugas Saya.'
     : `${multiBoard ? `Tidak ada tugas terbuka di ${boards.length} board Kanban.` : 'Kanban Hermes masih kosong.'} ${canInstruct ? 'Mulai dengan tombol "Instruksi Baru".' : 'Tugas baru dibuat oleh Owner, Admin, atau PM.'}`
 
+  const archiveColumn = <ArchiveColumn open={archiveOpen} count={archiveShown} column={archive} filtered={archive.filtered} phone={phone}
+    loading={archived.state.status === 'pending'} failed={archived.failed} onOpenChange={toggleArchive} onRetry={archived.reload}
+    onResetFilters={() => applyFilters(resetFilters(filters))} toggleRef={archiveToggle}>
+    {archive.tasks.map((task) => {
+      const key = taskKey(task)
+      return <li key={key} className="ny-col-item"><ArchivedCard task={task} board={multiBoard ? task.board ?? 'default' : null} tabIndex={grid.activeKey === key ? 0 : -1}
+        cardRef={grid.register(key)} onOpen={openCard} onKeyDown={(event) => grid.onKeyDown(event, key)} onFocus={() => grid.onFocus(key)}/></li>
+    })}
+  </ArchiveColumn>
+
   let body
   if (snapshot.status === 'pending') {
-    body = <section className="ny-board" aria-label="Papan Tugas" aria-busy="true">{STAGES.map((stage) => <div key={stage.id} className="ny-col" data-stage={stage.id}>
+    body = <section className="ny-board" data-archive={archiveOpen ? 'open' : 'folded'} aria-label="Papan Tugas" aria-busy="true">{STAGES.map((stage) => <div key={stage.id} className="ny-col" data-stage={stage.id}>
       <div className="ny-col-head"><span className="ny-col-title">{stage.label}</span></div>
       <div className="ny-col-body"><div className="ny-col-list">{[0, 1, 2].map((item) => <SkeletonCard key={item}/>)}</div></div>
-    </div>)}</section>
+    </div>)}
+    <div className="ny-col ny-col-archive" data-stage={ARCHIVE_COLUMN.id} data-folded={archiveOpen ? undefined : true} aria-hidden="true">
+      {archiveOpen && <div className="ny-col-head"><span className="ny-col-title">{ARCHIVE_COLUMN.label}</span></div>}
+    </div></section>
   } else if (snapshot.status === 'failed') {
     body = <StatePanel title="Tidak tersedia" tone="danger" alert action={<Button onClick={refreshNow} icon={<RefreshCw {...CONTROL_ICON}/>}>Coba lagi</Button>}>{snapshot.message ?? 'Sumber data ini tidak bisa dihubungi. Naya mencoba lagi otomatis.'}</StatePanel>
   } else if (source?.availability !== 'available') {
     body = <StatePanel title="Tidak tersedia" tone="warning" action={<Button onClick={refreshNow} icon={<RefreshCw {...CONTROL_ICON}/>}>Coba lagi</Button>}>{source?.error?.message ?? 'Sumber data ini tidak bisa dibaca.'}</StatePanel>
-  } else if (all.length === 0) {
+  } else if (all.length === 0 && !archivedCount) {
     body = <StatePanel title="Belum ada tugas" action={canInstruct ? <Button variant="primary" onClick={() => setInstructing(true)} icon={<Plus {...CONTROL_ICON}/>}>Instruksi Baru</Button> : undefined}>{emptyText}</StatePanel>
   } else {
     body = <>
@@ -149,15 +205,18 @@ export function BoardPage() {
       })}</div>}
       <div className="ny-board-jump" role="group" aria-label="Lompat ke kolom">{view.columns.map((column) => <button key={column.id} type="button" className="ny-jump" data-stage={column.id} onClick={() => jumpTo(column.id)}>
         {column.label} <span className="ny-jump-count">{columnCounter(column, view.filtered).text}</span>
-      </button>)}</div>
-      <section className="ny-board" aria-label="Papan Tugas">{view.columns.map((column, at) => <BoardColumn key={column.id} column={column} filtered={view.filtered} canInstruct={canInstruct}
+      </button>)}
+      <button type="button" className="ny-jump" data-stage={ARCHIVE_COLUMN.id} onClick={() => jumpTo(ARCHIVE_COLUMN.id)}>
+        {ARCHIVE_COLUMN.label}{archiveShown !== undefined && <> <span className="ny-jump-count">{archiveShown}</span></>}
+      </button></div>
+      <section className="ny-board" data-archive={archiveOpen ? 'open' : 'folded'} aria-label="Papan Tugas">{view.columns.map((column, at) => <BoardColumn key={column.id} column={column} filtered={view.filtered} canInstruct={canInstruct}
         onInstruct={() => setInstructing(true)} onResetFilters={() => applyFilters(resetFilters(filters))} tab={phone ? { selected: at === selectedTab } : undefined}>
         {column.tasks.map((task) => {
           const key = taskKey(task)
           return <li key={key} className="ny-col-item"><TaskCard task={task} card={summaryOf(index, task)} agentName={agentName} tabIndex={grid.activeKey === key ? 0 : -1}
             cardRef={grid.register(key)} onOpen={openCard} onKeyDown={(event) => onCardKeyDown(event, key)} onFocus={() => grid.onFocus(key)}/></li>
         })}
-      </BoardColumn>)}</section>
+      </BoardColumn>)}{archiveColumn}</section>
     </>
   }
 
@@ -178,10 +237,11 @@ export function BoardPage() {
       <button type="button" className="ny-link-button" onClick={refreshNow}>Coba lagi</button>
     </div>}
     {data?.failedBoards && <div className="ny-banner" data-tone="warning" role="status"><span>Board {data.failedBoards.join(', ')} tidak bisa dibaca; menampilkan board lain.</span></div>}
+    {boardNotice && <div className="ny-banner ny-board-notice"><span>{boardNotice}</span></div>}
     {body}
     {canInstruct && ready && <button type="button" className="ny-fab" onClick={() => setInstructing(true)} aria-label="Buat instruksi baru"><Plus size={20} strokeWidth={ICON_STROKE} aria-hidden="true"/>Baru</button>}
     {instructing && <InstructionModal boards={boards} onClose={() => setInstructing(false)} onCreated={() => { refreshAll(); setAnnouncement('Instruksi terkirim ke Naya. Kartunya muncul di kolom Masuk.') }}/>}
-    {shownTask && <TaskDetailDrawer task={shownTask} card={summaryOf(index, shownTask)} agentName={agentName} onClose={closeCard} onChanged={refreshAll} returnFocus={cardToFocus}
-      titleOf={(id) => all.find((task) => task.id === id && task.board === shownTask.board)?.title} onOpenTask={openRelated}/>}
+    {shownTask && <TaskDetailDrawer task={shownTask} card={summaryOf(index, shownTask)} agentName={agentName} onClose={closeCard} onChanged={refreshAll} onDeleted={onDeleted} returnFocus={cardToFocus}
+      titleOf={(id) => [...all, ...archived.cards].find((task) => task.id === id && task.board === shownTask.board)?.title} onOpenTask={openRelated}/>}
   </div>
 }

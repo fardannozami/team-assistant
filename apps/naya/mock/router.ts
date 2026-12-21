@@ -31,8 +31,9 @@ type View = keyof Me['can']['see']
 function sees(context: Context, view: View) {
   if (!context.me.can.see[view]) throw new W.HttpError(403, NOT_FOR_ROLE)
 }
-function allow(context: Context, action: 'instruct' | 'review' | 'comment') {
-  if (!context.me.can[action]) throw new W.HttpError(403, 'Peran Anda tidak diizinkan melakukan ini.')
+function allow(context: Context, action: 'instruct' | 'review' | 'comment' | 'archive' | 'delete') {
+  // `archive` and `delete` are in what meOf sends, not (yet) in Me's type.
+  if (Reflect.get(context.me.can, action) !== true) throw new W.HttpError(403, 'Peran Anda tidak diizinkan melakukan ini.')
 }
 const canAssign = (context: Context) => {
   if (!context.me.can.review && !context.me.can.instruct) throw new W.HttpError(403, 'Peran Anda tidak diizinkan mengganti PIC.')
@@ -178,13 +179,33 @@ on('GET', 'inbox', ({ persona }) => json(W.inbox(persona)))
 
 on('GET', 'tasks', ({ persona }) => {
   const own = W.visibleKeys(persona)
+  const sees = (task: W.TaskRecord) => !own || own.has(W.keyOf(task))
   // Scenario "Sebagian gagal": the Marketing board cannot be read, the others still come back.
   const failedBoards = SCENARIO === 'sebagian' ? ['marketing'] : []
+  // Hermes lists open cards only; archived ones are counted per board (Arsip's counter: those this person may open).
   const tasks = W.world.tasks
-    .filter((task) => (!own || own.has(W.keyOf(task))) && !failedBoards.includes(task.board))
+    .filter((task) => task.status !== 'archived' && sees(task) && !failedBoards.includes(task.board))
     .map((task) => ({ id: task.id, title: task.title, status: task.status, assignee: task.assignee, priority: task.priority, board: task.board, private: task.private }))
-  const boards = ['default', 'marketing'].filter((slug) => !failedBoards.includes(slug)).map((slug) => ({ slug, name: slug === 'default' ? 'Default' : 'Marketing', current: slug === 'default', total: W.world.tasks.filter((task) => task.board === slug && task.status !== 'archived').length }))
+  const boards = ['default', 'marketing'].filter((slug) => !failedBoards.includes(slug)).map((slug) => ({
+    slug, name: slug === 'default' ? 'Default' : 'Marketing', current: slug === 'default',
+    total: W.world.tasks.filter((task) => task.board === slug && task.status !== 'archived').length,
+    archived: W.world.tasks.filter((task) => task.board === slug && task.status === 'archived' && sees(task)).length,
+  }))
   return json({ tasks: available(tasks), boards, ...(failedBoards.length ? { failedBoards } : {}), fetchedAt: now() })
+})
+
+// The Arsip column, loaded when it is opened: most recently archived first, with who archived each card and from
+// which status (the API adds those). Before tasks/:id, which would take "archived" as an id.
+on('GET', 'tasks/archived', ({ persona, query }) => {
+  const own = W.visibleKeys(persona)
+  const board = query.get('board')
+  const limit = Math.min(Math.max(Math.trunc(Number(query.get('limit')) || 50), 1), 200)
+  const tasks = W.world.tasks
+    .filter((task) => task.status === 'archived' && (!board || task.board === board) && (!own || own.has(W.keyOf(task))))
+    .sort((a, b) => (b.archivedAt ?? '').localeCompare(a.archivedAt ?? ''))
+    .slice(0, limit)
+    .map((task) => ({ id: task.id, title: task.title, status: task.status, assignee: task.assignee, priority: task.priority, board: task.board, archivedAt: task.archivedAt, archivedBy: task.archivedBy ?? null, archivedFrom: task.archivedFrom ?? null }))
+  return json({ tasks: available(tasks), fetchedAt: now() })
 })
 
 /** An event payload as the bridge sends it: JSON text cut at 400 characters (mission-control.ts clean). */
@@ -223,6 +244,8 @@ function detail(task: W.TaskRecord): TaskDetail {
   if (task.status === 'review') events.push({ kind: 'handoff', detail: payload({ status: 'review', summary: 'Menunggu review PIC' }), createdAt: task.items[0]?.handedAt ?? undefined, runId: `run_${task.id}` })
   if (task.status === 'blocked') events.push({ kind: 'blocked', detail: payload({ reason: task.lastError ?? 'Ditahan', run_id: `run_${task.id}` }), runId: `run_${task.id}` })
   if (task.completedAt) events.push({ kind: 'completed', detail: payload({ status: 'done' }), createdAt: task.completedAt, runId: `run_${task.id}` })
+  // Hermes' archived event has no payload; who did it and from which status is the API's.
+  if (task.archivedAt) events.push({ kind: 'archived', detail: '', createdAt: task.archivedAt })
   const runs: TaskDetail['runs'] = task.startedAt ? [{
     id: `run_${task.id}`, profile: task.assignee, status: task.status === 'running' ? 'running' : 'finished',
     outcome: task.status === 'blocked' ? 'blocked' : task.status === 'running' ? undefined : 'completed',
@@ -249,6 +272,22 @@ for (const action of ['reject', 'retry'] as const) {
     return ok()
   })
 }
+on('POST', 'tasks/:id/archive', (context) => {
+  allow(context, 'archive')
+  return json(W.archive(card(context), text(context.body.note), context.persona))
+})
+on('POST', 'tasks/:id/unarchive', (context) => {
+  allow(context, 'archive')
+  return json(W.unarchive(card(context), text(context.body.note), context.persona))
+})
+// Hapus: an archived card, for good. A card that is gone already answers as the API does.
+on('DELETE', 'tasks/:id', (context) => {
+  allow(context, 'delete')
+  const board = context.query.get('board')
+  if (!W.findTask(context.params.id!, board)) return fail(404, 'Kartu sudah tidak ada.')
+  W.removeCard(card(context, board))
+  return ok()
+})
 on('GET', 'tasks/:id/team-comments', (context) => json(card(context).teamComments))
 on('POST', 'tasks/:id/team-comments', (context) => {
   allow(context, 'comment')

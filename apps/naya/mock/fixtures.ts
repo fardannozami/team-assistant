@@ -265,6 +265,10 @@ export interface TaskRecord {
   teamComments: TeamComment[]
   attachments: (Attachment & { content: string })[]
   exportInfo?: { tables: number; slides: number }
+  /** Arsip, as daily keeps it (naya_cards): when, who (by name) and the status the card had then. */
+  archivedAt?: string
+  archivedBy?: string
+  archivedFrom?: string
 }
 
 const kopi = nayaBrandMarker({ id: BRAND_IDS.kopi, name: 'Kopi Nusantara' })
@@ -428,9 +432,10 @@ export function initialTasks(): TaskRecord[] {
     task({ id: 't_110', title: 'Riset kompetitor aplikasi kasir UMKM', status: 'done', assignee: 'naya-4b', priority: 2, createdAt: daysAgo(3), startedAt: daysAgo(3), completedAt: hoursAgo(4), pic: 'e-dimas', nextStep: 'design', continuedTo: 't_109', continuedStep: 'design', body: 'Bandingkan 3 aplikasi kasir populer untuk UMKM: harga, fitur offline, multi-cabang.', result: RESEARCH_RESULT, exportInfo: { tables: 1, slides: 0 },
       items: [item('ci-1101', 'Tabel perbandingan & peluang', 'naya-4b', 'e-dimas', 'done', { handedAt: hoursAgo(8), decidedAt: hoursAgo(4) })] }),
     task({ id: 't_111', title: 'Boilerplate backend API Toko Maju (Hono + Postgres)', status: 'ready', assignee: 'claude', priority: 1, createdAt: hoursAgo(6), pic: 'e-rizky', picPool: 'development', nextStep: 'none', body: 'Siapkan boilerplate: auth, struktur modul, migrasi awal, CI.' }),
-    task({ id: 't_112', title: 'Riset harga kompetitor 2025', status: 'archived', assignee: 'naya-1a', priority: 0, createdAt: daysAgo(40), completedAt: daysAgo(38), nextStep: 'none', body: 'Arsip riset lama.' }),
+    task({ id: 't_112', title: 'Riset harga kompetitor 2025', status: 'archived', assignee: 'naya-1a', priority: 0, createdAt: daysAgo(40), completedAt: daysAgo(38), nextStep: 'none', body: 'Arsip riset lama.', archivedAt: daysAgo(36), archivedBy: 'Raka Pratama', archivedFrom: 'done' }),
     task({ id: 't_113', title: 'Tren desain UI dashboard SaaS 2027', status: 'scheduled', assignee: 'naya-4a', priority: 1, createdAt: hoursAgo(2), picPool: 'design', nextStep: 'none', body: 'Kumpulkan 10 referensi tren dashboard SaaS terbaru untuk tim desain.' }),
     ...reviewCases(),
+    ...archivedCases(),
     task({ id: 't_201', board: 'marketing', title: 'Kalender konten Instagram Januari', status: 'running', assignee: 'naya-5d', priority: 2, createdAt: hoursAgo(5), startedAt: hoursAgo(1), pic: 'e-nadia', nextStep: 'design', body: `30 ide konten Instagram Januari, campuran edukasi dan promo.\n\n${digdaya}` }),
     task({ id: 't_202', board: 'marketing', title: 'Artikel SEO: cara UMKM memilih aplikasi kasir', status: 'review', assignee: 'naya-5b', priority: 2, createdAt: daysAgo(1), startedAt: daysAgo(1), pic: 'e-nadia', nextStep: 'none', body: `Artikel 1.000 kata, keyword utama "aplikasi kasir UMKM".\n\n${digdaya}`, result: '## Cara UMKM Memilih Aplikasi Kasir\n\nMemilih aplikasi kasir bukan soal fitur terbanyak, tapi soal yang paling sering dipakai kasir Anda setiap hari…', exportInfo: { tables: 0, slides: 0 },
       items: [
@@ -440,6 +445,29 @@ export function initialTasks(): TaskRecord[] {
     task({ id: 't_203', board: 'marketing', title: 'Naskah 3 video Reels: AI untuk balas chat pelanggan', status: 'done', assignee: 'naya-5c', priority: 1, createdAt: daysAgo(3), startedAt: daysAgo(3), completedAt: daysAgo(2), pic: 'e-nadia', nextStep: 'none', body: 'Tiga naskah Reels 30 detik.', result: SCRIPT_RESULT, exportInfo: { tables: 0, slides: 0 },
       items: [item('ci-2031', 'Tiga naskah Reels', 'naya-5c', 'e-nadia', 'done', { handedAt: daysAgo(2.5), decidedAt: daysAgo(2) })] }),
     task({ id: 't_204', board: 'marketing', title: 'Paket visual post promo akhir tahun', status: 'triage', priority: 1, createdAt: minutesAgo(25), body: 'Lima visual feed untuk promo diskon 20% paket website.' }),
+  ]
+}
+
+/* ---------- Arsip ---------- */
+
+/**
+ * The Arsip column's cards besides t_112: a finished design card of Ayu's (the Employee sees it read only), a split
+ * card archived with its unfinished part (Pulihkan brings both back), and a Marketing card archived from review.
+ */
+function archivedCases(): TaskRecord[] {
+  const split = daysAgo(2)
+  return [
+    task({ id: 't_130', title: 'Moodboard kemasan Kopi Nusantara (versi pertama)', status: 'archived', assignee: 'naya-3a', priority: 1, createdAt: daysAgo(12), startedAt: daysAgo(12), completedAt: daysAgo(10), pic: 'e-ayu', picPool: 'design', nextStep: 'none', archivedAt: daysAgo(6), archivedBy: 'Dimas Saputra', archivedFrom: 'done',
+      body: `Moodboard awal kemasan; diganti arah visual baru setelah rapat klien.\n\n${kopi}`, result: '## Moodboard\nTiga arah visual: tradisional, modern minimal, dan retro.', exportInfo: { tables: 0, slides: 0 },
+      items: [item('ci-1301', 'Tiga arah moodboard', 'naya-3a', 'e-ayu', 'done', { handedAt: daysAgo(10.5), decidedAt: daysAgo(10) })] }),
+    task({ id: 't_131', title: 'Riset pasar kopi kemasan Jawa Timur', status: 'archived', priority: 1, createdAt: daysAgo(4), parents: ['t_132'], pic: 'e-dimas', nextStep: 'none', archivedAt: split, archivedBy: 'Dimas Saputra', archivedFrom: 'todo',
+      body: 'Dipecah jadi survei harga dan wawancara toko; ditunda sampai klien memastikan wilayah.',
+      comments: [{ author: 'Dimas Saputra (PM)', body: '[Diarsipkan oleh Dimas Saputra (PM)] Ikut diarsipkan: #t_132', createdAt: split }] }),
+    task({ id: 't_132', title: 'Survei harga kopi kemasan di 20 toko', status: 'archived', assignee: 'naya-1a', priority: 1, createdAt: daysAgo(4), children: ['t_131'], nextStep: 'none', archivedAt: split, archivedBy: 'Dimas Saputra', archivedFrom: 'ready',
+      body: 'Bagian dari riset pasar kopi kemasan Jawa Timur.' }),
+    task({ id: 't_205', board: 'marketing', title: 'Draf newsletter promo Desember', status: 'archived', assignee: 'naya-5b', priority: 0, createdAt: daysAgo(9), startedAt: daysAgo(9), pic: 'e-nadia', nextStep: 'none', archivedAt: daysAgo(3), archivedBy: 'Sinta Maharani', archivedFrom: 'review',
+      body: `Newsletter promo akhir tahun; promonya dibatalkan.\n\n${digdaya}`, result: '## Newsletter Desember\nSubjek: Tutup tahun dengan website baru.', exportInfo: { tables: 0, slides: 0 },
+      items: [item('ci-2051', 'Draf newsletter', 'naya-5b', 'e-nadia', 'in_progress', { handedAt: daysAgo(8) })] }),
   ]
 }
 
@@ -535,6 +563,27 @@ export function crowdTasks(): TaskRecord[] {
       pic, picGroup: group, picPool: group ?? 'review', nextStep: 'none',
       body: `Kartu contoh skenario "Ramai": ${topic.toLowerCase()} untuk ${client}.`, items, comments,
       ...(decided ? { result: `## ${topic}\nHasil contoh untuk ${client}.`, exportInfo: { tables: 0, slides: 0 } } : {}),
+    })
+  })
+}
+
+/** "Ramai" in Arsip: fourteen archived cards on both boards, from every status a card can be archived from. */
+const CROWD_ARCHIVED_FROM = ['done', 'done', 'done', 'review', 'blocked', 'todo', 'ready', 'triage']
+const CROWD_ARCHIVERS = ['Raka Pratama', 'Dimas Saputra', 'Sinta Maharani']
+export function crowdArchived(): TaskRecord[] {
+  return Array.from({ length: 14 }, (_, index) => {
+    const from = CROWD_ARCHIVED_FROM[index % CROWD_ARCHIVED_FROM.length]!
+    const topic = CROWD_TOPICS[(index + 3) % CROWD_TOPICS.length]!
+    const client = CROWD_CLIENTS[(index + 1) % CROWD_CLIENTS.length]!
+    const agent = CROWD_AGENTS[(index + 2) % CROWD_AGENTS.length]!
+    const started = from !== 'triage' && from !== 'todo' && from !== 'ready'
+    return task({
+      id: `t_${951 + index}`, board: index % 4 === 3 ? 'marketing' : 'default', title: `${topic} ${client} (arsip ${index + 1})`, status: 'archived', priority: index % 4,
+      ...(from === 'triage' ? {} : { assignee: agent }), createdAt: daysAgo(4 + index * 2), ...(started ? { startedAt: daysAgo(3 + index * 2) } : {}),
+      ...(from === 'done' ? { completedAt: daysAgo(2 + index * 2) } : {}),
+      pic: CROWD_PICS[index % CROWD_PICS.length] ?? null, nextStep: 'none',
+      archivedAt: hoursAgo(5 + index * 19), archivedBy: CROWD_ARCHIVERS[index % CROWD_ARCHIVERS.length]!, archivedFrom: from,
+      body: `Kartu arsip contoh skenario "Ramai": ${topic.toLowerCase()} untuk ${client}.`,
     })
   })
 }
