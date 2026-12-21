@@ -194,7 +194,7 @@
 /* Tablet (768–1023px): the one-column sheet keeps the desktop header. */
 
 /* Phone (< 768px), full-screen sheet. Sticky header on a 2x2 grid:
-     [board / #id … (truncates)] [Privat]   [Tolak] [X]
+     [board / #id … (truncates)] [Privat]   [X]
      [the full title, 16px, wraps anywhere ...........]  */
 @media (max-width: 767px) {
   .ny-task-sheet .ny-modal-head { align-items: center; display: grid; gap: 6px var(--ny-space-2); grid-template-columns: minmax(0, 1fr) auto; padding: var(--ny-space-2) var(--ny-space-3) 10px var(--ny-space-4); }
@@ -204,9 +204,7 @@
   .ny-task-sheet .ny-crumb { overflow-wrap: normal; }
   .ny-task-sheet .ny-modal-top > .ny-badge { flex: none; }
   .ny-task-sheet .ny-modal-actions { gap: var(--ny-space-1); grid-column: 2; grid-row: 1; margin: 0; }
-  .ny-task-sheet .ny-reject-card { height: 36px; padding: 0 10px; }
-  .ny-task-sheet .ny-reject-more { display: none; }
-  /* Arsipkan and Hapus shrink to their icon next to Tolak (their words stay their accessible names); Pulihkan keeps its word. */
+  /* Arsipkan and Hapus shrink to their icon (their words stay their accessible names); Pulihkan keeps its word. */
   .ny-task-sheet .ny-archive-card, .ny-task-sheet .ny-delete-card { height: 36px; justify-content: center; padding: 0; width: 36px; }
   .ny-task-sheet .ny-restore-card { height: 36px; padding: 0 10px; }
   .ny-task-sheet .ny-archive-label { display: none; }

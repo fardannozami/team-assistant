@@ -2,20 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { AUTO } from '../../../checklist-pic.ts'
 import type { Member } from '../../../types.ts'
 import {
-  agentDeliverable, blockedNote, breadcrumbOf, canContinue, canRejectCard, canRetryCard, checklistProgress, closedChecklistHint, COMMENT_PREVIEW_MAX, decisionMessage, emptyChecklistHint, eventDetailText, eventLabel,
+  agentDeliverable, blockedNote, breadcrumbOf, canContinue, canRetryCard, checklistProgress, closedChecklistHint, COMMENT_PREVIEW_MAX, decisionMessage, emptyChecklistHint, eventDetailText, eventLabel,
   instructionIsLong, mayAssign, mayDecide, NO_ONE, payloadObject, picFromSelect, picName, picSelectOptions, picSelectValue, relatedLabel, resolveResult, reviewFirst, runLabel,
 } from './detail-model.ts'
 
 const member = (id: string, name: string, pool: Member['pool'], presence: Member['presence'] = 'standby', load = 0): Member => ({ id, name, team: null, lead: null, pool, presence, userId: null, load })
 
 describe('who may do what', () => {
-  it('lets only a reviewer reject a card, and only while it is not blocked, done or archived', () => {
-    expect(canRejectCard(true, 'review')).toBe(true)
-    expect(canRejectCard(true, 'todo')).toBe(true)
-    for (const status of ['blocked', 'done', 'archived']) expect(canRejectCard(true, status)).toBe(false)
-    expect(canRejectCard(false, 'review')).toBe(false)
-  })
-
   it('lets only a reviewer answer a blocked card', () => {
     expect(canRetryCard(true, 'blocked')).toBe(true)
     expect(canRetryCard(true, 'review')).toBe(false)
