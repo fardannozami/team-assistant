@@ -26,34 +26,37 @@ function readJson(path: string): Record<string, unknown> {
   try { return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> } catch { return {} }
 }
 
-/** Open tasks (not archived) of one board's kanban.db, tagged with the board. */
-function readBoardTasks(path: string, board: string): Task[] {
+const TASK_ID = /^[A-Za-z0-9_-]+$/
+
+/** Open tasks (not archived) of one board's kanban.db, tagged with the board, and how many are archived. */
+function readBoardTasks(path: string, board: string): { tasks: Task[]; archived: number } {
   const db = new Database(path, { readonly: true })
   try {
     const rows = db.query("select id, title, status, assignee, priority from tasks where status != 'archived' order by created_at").all() as { id: string; title: string; status: string; assignee: string | null; priority: number | null }[]
-    return rows.map((row) => ({
-      title: row.title,
-      status: row.status.toLowerCase(),
-      ...(/^[A-Za-z0-9_-]+$/.test(row.id) ? { id: row.id } : {}),
-      ...(row.assignee ? { assignee: row.assignee } : {}),
-      ...(typeof row.priority === 'number' ? { priority: row.priority } : {}),
-      board,
-    }))
+    const archived = (db.query("select count(*) as n from tasks where status = 'archived'").get() as { n: number }).n
+    return {
+      tasks: rows.map((row) => ({
+        title: row.title,
+        status: row.status.toLowerCase(),
+        ...(TASK_ID.test(row.id) ? { id: row.id } : {}),
+        ...(row.assignee ? { assignee: row.assignee } : {}),
+        ...(typeof row.priority === 'number' ? { priority: row.priority } : {}),
+        board,
+      })),
+      archived,
+    }
   } finally {
     db.close()
   }
 }
 
-/**
- * Every Kanban board and its open tasks, as `hermes kanban boards list` and `kanban list` give them:
- * `default` is `<home>/kanban.db`, the others `<home>/kanban/boards/<slug>/kanban.db` with a
- * `board.json` (archived ones are left out). The current board is `HERMES_KANBAN_BOARD`, else the
- * slug in `<home>/kanban/current`, else `default`. Undefined without kanban.db (no Kanban here).
- */
-export function readKanban(home: string, env: NodeJS.ProcessEnv = process.env): KanbanFiles | undefined {
+interface BoardFile { slug: string; name: string; path: string }
+
+/** The readable boards of a Hermes home and the current one; undefined without kanban.db. */
+function kanbanBoards(home: string, env: NodeJS.ProcessEnv): { found: BoardFile[]; current: string } | undefined {
   const root = join(home, 'kanban', 'boards')
   if (!existsSync(join(home, 'kanban.db'))) return undefined
-  const found: { slug: string; name: string; path: string }[] = [{ slug: 'default', name: 'Default', path: join(home, 'kanban.db') }]
+  const found: BoardFile[] = [{ slug: 'default', name: 'Default', path: join(home, 'kanban.db') }]
   let dirs: string[] = []
   try { dirs = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort() } catch { dirs = [] }
   for (const slug of dirs) {
@@ -65,11 +68,125 @@ export function readKanban(home: string, env: NodeJS.ProcessEnv = process.env): 
   let current = 'default'
   try { current = readFileSync(join(home, 'kanban', 'current'), 'utf8').trim() } catch { /* no current file: default */ }
   const wanted = (env.HERMES_KANBAN_BOARD ?? '').trim() || current
-  current = found.some((board) => board.slug === wanted) ? wanted : 'default'
-  const perBoard = found.map((board) => readBoardTasks(board.path, board.slug))
+  return { found, current: found.some((board) => board.slug === wanted) ? wanted : 'default' }
+}
+
+/**
+ * Every Kanban board and its open tasks, as `hermes kanban boards list` and `kanban list` give them:
+ * `default` is `<home>/kanban.db`, the others `<home>/kanban/boards/<slug>/kanban.db` with a
+ * `board.json` (archived ones are left out). The current board is `HERMES_KANBAN_BOARD`, else the
+ * slug in `<home>/kanban/current`, else `default`. Undefined without kanban.db (no Kanban here).
+ * Archived tasks are only counted (`archived`): Naya's Arsip column loads them on demand.
+ */
+export function readKanban(home: string, env: NodeJS.ProcessEnv = process.env): KanbanFiles | undefined {
+  const kanban = kanbanBoards(home, env)
+  if (!kanban) return undefined
+  const perBoard = kanban.found.map((board) => readBoardTasks(board.path, board.slug))
   return {
-    boards: found.map((board, index) => ({ slug: board.slug, name: board.name, current: board.slug === current, total: perBoard[index].length })),
-    tasks: perBoard.flat(),
+    boards: kanban.found.map((board, index) => ({ slug: board.slug, name: board.name, current: board.slug === kanban.current, total: perBoard[index].tasks.length, archived: perBoard[index].archived })),
+    tasks: perBoard.flatMap((board) => board.tasks),
+  }
+}
+
+/** One board's file: the given slug, else the current board. `null` when that board is not here; undefined without kanban.db. */
+function boardFile(home: string, board: string | undefined, env: NodeJS.ProcessEnv): BoardFile | null | undefined {
+  const kanban = kanbanBoards(home, env)
+  if (!kanban) return undefined
+  return kanban.found.find((item) => item.slug === (board ?? kanban.current)) ?? null
+}
+
+function hasTable(db: Database, name: string): boolean {
+  return db.query("select 1 from sqlite_master where type = 'table' and name = ?").get(name) !== null
+}
+
+/** An archived task, with when it was archived (its last `archived` event). */
+export interface ArchivedTask extends Task { archivedAt?: string }
+
+/** At most this many archived cards per read: the Arsip column is a look back, not an export. */
+export const MAX_ARCHIVED = 200
+
+/**
+ * Archived tasks of one board (or of every board), most recently archived first. Undefined without
+ * kanban.db; an unknown board has none.
+ */
+export function readArchivedTasks(home: string, options: { board?: string; limit?: number } = {}, env: NodeJS.ProcessEnv = process.env): ArchivedTask[] | undefined {
+  const kanban = kanbanBoards(home, env)
+  if (!kanban) return undefined
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50) || 50, 1), MAX_ARCHIVED)
+  const boards = options.board ? kanban.found.filter((board) => board.slug === options.board) : kanban.found
+  const tasks = boards.flatMap((board): ArchivedTask[] => {
+    const db = new Database(board.path, { readonly: true })
+    try {
+      const at = hasTable(db, 'task_events') ? "(select max(e.created_at) from task_events e where e.task_id = t.id and e.kind = 'archived')" : 'null'
+      const rows = db.query(`select t.id, t.title, t.assignee, t.priority, ${at} as archived_at from tasks t where t.status = 'archived' order by archived_at desc, t.created_at desc limit ?`).all(limit) as { id: string; title: string; assignee: string | null; priority: number | null; archived_at: number | null }[]
+      return rows.filter((row) => TASK_ID.test(row.id)).map((row) => ({
+        id: row.id,
+        title: row.title,
+        status: 'archived',
+        ...(row.assignee ? { assignee: row.assignee } : {}),
+        ...(typeof row.priority === 'number' ? { priority: row.priority } : {}),
+        board: board.slug,
+        ...(typeof row.archived_at === 'number' ? { archivedAt: new Date(row.archived_at * 1000).toISOString() } : {}),
+      }))
+    } finally {
+      db.close()
+    }
+  })
+  return tasks.sort((a, b) => (b.archivedAt ?? '').localeCompare(a.archivedAt ?? '')).slice(0, limit)
+}
+
+/** A card on a board, as the archive guards see it. */
+export interface KanbanCard { id: string; title: string; status: string; assignee?: string }
+
+/**
+ * A board's cards and how they wait on each other (Hermes' task_links: a child waits on its
+ * parents; a split card waits on its subtasks, a continued card on the card it continues).
+ */
+export interface KanbanGraph { board?: string; cards: Map<string, KanbanCard>; parents: Map<string, string[]>; children: Map<string, string[]> }
+
+/** The whole board's cards (archived ones too) and links. `null` for a board that is not here; undefined without kanban.db. */
+export function readKanbanGraph(home: string, board: string | undefined, env: NodeJS.ProcessEnv = process.env): KanbanGraph | null | undefined {
+  const file = boardFile(home, board, env)
+  if (!file) return file
+  const db = new Database(file.path, { readonly: true })
+  try {
+    const rows = db.query('select id, title, status, assignee from tasks').all() as { id: string; title: string; status: string; assignee: string | null }[]
+    const links = hasTable(db, 'task_links') ? db.query('select parent_id, child_id from task_links').all() as { parent_id: string; child_id: string }[] : []
+    const graph: KanbanGraph = { board: file.slug, cards: new Map(), parents: new Map(), children: new Map() }
+    for (const row of rows) graph.cards.set(row.id, { id: row.id, title: row.title, status: row.status.toLowerCase(), ...(row.assignee ? { assignee: row.assignee } : {}) })
+    for (const link of links) {
+      graph.parents.set(link.child_id, [...(graph.parents.get(link.child_id) ?? []), link.parent_id])
+      graph.children.set(link.parent_id, [...(graph.children.get(link.parent_id) ?? []), link.child_id])
+    }
+    return graph
+  } finally {
+    db.close()
+  }
+}
+
+/** A task's status on its board (`null`: not there); undefined without readable Kanban files. */
+export function readTaskStatus(home: string, board: string | undefined, id: string, env: NodeJS.ProcessEnv = process.env): string | null | undefined {
+  const file = boardFile(home, board, env)
+  if (!file) return file === null ? null : undefined
+  const db = new Database(file.path, { readonly: true })
+  try {
+    const row = db.query('select status from tasks where id = ?').get(id) as { status: string } | null
+    return row ? row.status.toLowerCase() : null
+  } finally {
+    db.close()
+  }
+}
+
+/** How many files Hermes lists on a task (`kanban archive --rm` leaves them behind); undefined without readable Kanban files. */
+export function readAttachmentCount(home: string, board: string | undefined, id: string, env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const file = boardFile(home, board, env)
+  if (!file) return file === null ? 0 : undefined
+  const db = new Database(file.path, { readonly: true })
+  try {
+    if (!hasTable(db, 'task_attachments')) return 0
+    return (db.query('select count(*) as n from task_attachments where task_id = ?').get(id) as { n: number }).n
+  } finally {
+    db.close()
   }
 }
 

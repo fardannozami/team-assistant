@@ -10,7 +10,7 @@ import { useImageAttachments } from '../../../image-attachments.ts'
 import { usePeople } from '../../../people.ts'
 import type { Checklist, ChecklistItem, ChecklistStatus, Member } from '../../../types.ts'
 import { AttachImages } from './AttachImages.tsx'
-import { checklistProgress, decisionMessage, ITEM_STATUS_LABEL, ITEM_STATUS_TONE, mayAssign, mayDecide, NOTE_FIELD } from './detail-model.ts'
+import { checklistProgress, closedChecklistHint, decisionMessage, emptyChecklistHint, ITEM_STATUS_LABEL, ITEM_STATUS_TONE, mayAssign, mayDecide, NOTE_FIELD } from './detail-model.ts'
 import { useDraft } from './draft-context.ts'
 import type { Mutate, Notice } from './detail-types.ts'
 import { PicPicker } from './PicPicker.tsx'
@@ -49,8 +49,8 @@ export function ChecklistReviewPanel({ checklist, mutate, onOpenTask }: { checkl
       {items.length > 0 && <Badge tone={progress.done === progress.total ? 'success' : 'neutral'} className="ny-num">{progress.label}</Badge>}
     </header>
     {checklist.continuesFrom && <p className="ny-hint">Lanjutan dari kartu <span className="ny-mono">#{checklist.continuesFrom}</span> yang sudah disetujui Sales/PM.</p>}
-    {!items.length && <p className="ny-hint">Checklist muncul saat AI menyerahkan hasilnya (kolom Review). PIC kartu menerima pemberitahuan WhatsApp.</p>}
-    {items.length > 0 && !open && <p className="ny-hint">{status === 'done' ? 'Kartu sudah selesai.' : 'AI sedang mengerjakan versi berikutnya; keputusan dibuka lagi saat kartu kembali ke Review.'}</p>}
+    {!items.length && <p className="ny-hint">{emptyChecklistHint(status)}</p>}
+    {items.length > 0 && !open && <p className="ny-hint">{closedChecklistHint(status)}</p>}
     {items.length > 0 && <ul className="ny-checklist-items">{items.map((item) => <ChecklistItemRow key={item.id} item={item} open={open} people={people} canAssign={assign}
       canDecide={mayDecide(item, { employeeId: me.user.employeeId, canReview: me.can.review, group: checklist.group, myPool })}
       onAssign={(pic) => void reassign(item, pic)} onDecide={(next, note) => decide(item, next, note)} onOpen={onOpenTask}/>)}</ul>}

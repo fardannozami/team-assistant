@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { createInstruction, HERMES_PYTHON, REREVIEW_SCRIPT, review, REVIEW_NOTE, WRITE_TIMEOUT_MS, WriteError, type Actor } from './kanban-write.js'
+import type { KanbanGraph } from './hermes-files.js'
+import { archive, archivedFrom, archiveOrder, ATTACHMENTS_CLEANUP_SCRIPT, createInstruction, HERMES_PYTHON, removeArchived, REREVIEW_SCRIPT, review, REVIEW_NOTE, unarchive, UNARCHIVE_SCRIPT, WRITE_TIMEOUT_MS, WriteError, type Actor } from './kanban-write.js'
 import type { Run, RunOptions } from './mission-control.js'
 
 const actor: Actor = { id: 'u1', name: 'Fardan', role: 'PM' }
@@ -129,6 +130,142 @@ describe('re-review', () => {
   it('only takes done cards', async () => {
     const { calls, run } = recorder()
     await expect(review('rereview', 't_1', 'review', '', undefined, actor, run)).rejects.toMatchObject({ status: 409 })
+    expect(calls).toEqual([])
+  })
+})
+
+/** A board: [id, status] cards and [parent, child] links (the child waits on the parent). */
+function board(cards: [string, string][], links: [string, string][] = []): KanbanGraph {
+  const graph: KanbanGraph = { board: 'sales', cards: new Map(), parents: new Map(), children: new Map() }
+  for (const [id, status] of cards) graph.cards.set(id, { id, title: `Kartu ${id}`, status })
+  for (const [parent, child] of links) {
+    graph.parents.set(child, [...(graph.parents.get(child) ?? []), parent])
+    graph.children.set(parent, [...(graph.children.get(parent) ?? []), child])
+  }
+  return graph
+}
+
+// A split card: t_root waits on its subtasks; t_s3 also waits on t_s2.
+const split = () => board(
+  [['t_root', 'todo'], ['t_s1', 'done'], ['t_s2', 'ready'], ['t_s3', 'todo']],
+  [['t_s1', 't_root'], ['t_s2', 't_root'], ['t_s3', 't_root'], ['t_s2', 't_s3']],
+)
+
+describe('archive', () => {
+  it('archives a split card with its unfinished subtasks, waiting ones first, after a comment', async () => {
+    const { calls, run } = recorder()
+    const result = await archive('t_root', 'sales', { note: 'Klien batal' }, actor, split(), run)
+    expect(result.archived).toEqual([{ id: 't_root', from: 'todo' }, { id: 't_s2', from: 'ready' }, { id: 't_s3', from: 'todo' }])
+    expect(calls.map((call) => call.args)).toEqual([
+      ['kanban', '--board', 'sales', 'comment', 't_root', '[Diarsipkan oleh Fardan (PM)] Klien batal Subtugas yang belum selesai ikut diarsipkan: t_s2, t_s3.', '--author', 'Fardan (PM)'],
+      ['kanban', '--board', 'sales', 'archive', 't_root', 't_s3', 't_s2'],
+    ])
+    expect(calls.map((call) => call.options?.logAs)).toEqual(['hermes kanban --board sales comment t_root', 'hermes kanban --board sales archive t_root t_s3 t_s2'])
+  })
+
+  it('archives a continued card alone, and a finished card with nothing waiting on it', async () => {
+    const continued = board([['t_orig', 'done'], ['t_next', 'review'], ['t_other', 'ready']], [['t_orig', 't_next'], ['t_other', 't_next']])
+    const { calls, run } = recorder()
+    expect((await archive('t_next', undefined, { cascade: false }, actor, continued, run)).archived).toEqual([{ id: 't_next', from: 'review' }])
+    expect((await archive('t_orig', undefined, {}, actor, board([['t_orig', 'done'], ['t_next', 'running']], [['t_orig', 't_next']]), run)).archived).toEqual([{ id: 't_orig', from: 'done' }])
+    expect(calls.map((call) => call.args)).toEqual([
+      ['kanban', 'comment', 't_next', '[Diarsipkan oleh Fardan (PM)]', '--author', 'Fardan (PM)'],
+      ['kanban', 'archive', 't_next'],
+      ['kanban', 'comment', 't_orig', '[Diarsipkan oleh Fardan (PM)]', '--author', 'Fardan (PM)'],
+      ['kanban', 'archive', 't_orig'],
+    ])
+  })
+
+  it('waits for a running agent, on the card or a subtask going with it', async () => {
+    const { calls, run } = recorder()
+    await expect(archive('t_1', 'sales', {}, actor, board([['t_1', 'running']]), run)).rejects.toMatchObject({ status: 409, message: 'Tunggu proses agent selesai sebelum mengarsipkan kartu ini.' })
+    const busy = board([['t_root', 'todo'], ['t_s1', 'running']], [['t_s1', 't_root']])
+    await expect(archive('t_root', 'sales', {}, actor, busy, run)).rejects.toMatchObject({ status: 409 })
+    expect(calls).toEqual([])
+  })
+
+  it('refuses a subtask its card still waits on: Hermes would start the card without its result', async () => {
+    const { calls, run } = recorder()
+    const error = await archive('t_s2', 'sales', {}, actor, split(), run).catch((caught: unknown) => caught) as WriteError
+    expect(error.status).toBe(409)
+    expect(error.message).toContain('"Kartu t_root" masih menunggu hasil kartu ini')
+    expect(calls).toEqual([])
+  })
+
+  it('refuses unknown and already archived cards, and bounds the note', async () => {
+    const { calls, run } = recorder()
+    await expect(archive('t_x', 'sales', {}, actor, split(), run)).rejects.toMatchObject({ status: 404 })
+    await expect(archive('t_old', 'sales', {}, actor, board([['t_old', 'archived']]), run)).rejects.toMatchObject({ status: 409, message: 'Kartu ini sudah diarsipkan.' })
+    await expect(archive('t_s1', 'sales', { note: 'x'.repeat(4001) }, actor, split(), run)).rejects.toMatchObject({ status: 400 })
+    expect(calls).toEqual([])
+  })
+
+  it('orders any set so waiting cards go first', () => {
+    expect(archiveOrder(['t_s2', 't_s3', 't_root'], split())).toEqual(['t_root', 't_s3', 't_s2'])
+    expect(archiveOrder(['t_a'], board([['t_a', 'ready']]))).toEqual(['t_a'])
+  })
+})
+
+describe('unarchive', () => {
+  it('restores through Hermes\' Python with the statuses Naya kept, and returns what came back', async () => {
+    const { calls, run } = recorder(['{"restored": [{"id": "t_root", "status": "todo"}, {"id": "t_s2", "status": "ready"}]}\n'])
+    const result = await unarchive('t_root', 'sales', { note: 'Klien jadi', from: { t_root: 'todo', t_s2: 'running', '--x': 'done', t_s3: 'hacked' } }, actor, run)
+    expect(result.restored).toEqual([{ id: 't_root', status: 'todo' }, { id: 't_s2', status: 'ready' }])
+    expect(calls.map((call) => [call.file, ...call.args])).toEqual([
+      [HERMES_PYTHON, '-I', '-c', UNARCHIVE_SCRIPT, 't_root', 'sales', 'Fardan (PM)', '[Dipulihkan oleh Fardan (PM)] Klien jadi', '{"t_root":"todo","t_s2":"running"}'],
+    ])
+    expect(calls[0]!.options).toMatchObject({ timeoutMs: WRITE_TIMEOUT_MS, logAs: 'hermes kanban --board sales unarchive t_root' })
+    expect(UNARCHIVE_SCRIPT).toContain('kb._parents_satisfied')
+  })
+
+  it('keeps the status Hermes refused with, and reports anything else as Hermes failing', async () => {
+    const failing = (stderr: string): Run => async () => { throw Object.assign(new Error('exit 1'), { stderr }) }
+    await expect(unarchive('t_1', undefined, {}, actor, failing('Traceback\n409 Kartu ini tidak sedang diarsipkan.\n'))).rejects.toMatchObject({ status: 409, message: 'Kartu ini tidak sedang diarsipkan.' })
+    await expect(unarchive('t_1', undefined, {}, actor, failing('404 Kartu sudah tidak ada.'))).rejects.toMatchObject({ status: 404 })
+    await expect(unarchive('t_1', undefined, {}, actor, failing('sqlite3.OperationalError: database is locked'))).rejects.toMatchObject({ status: 502, message: 'Hermes menolak: sqlite3.OperationalError: database is locked' })
+    await expect(unarchive('t_1', undefined, {}, actor, recorder(['not json']).run)).rejects.toMatchObject({ status: 502 })
+  })
+
+  it('keeps only known statuses of task ids', () => {
+    expect(archivedFrom({ t_1: 'review', t_2: 'archived', t_3: 4, 'a b': 'done' })).toEqual({ t_1: 'review' })
+    expect([archivedFrom(null), archivedFrom(['t_1']), archivedFrom('done')]).toEqual([{}, {}, {}])
+  })
+})
+
+describe('delete', () => {
+  const archived = () => board([['t_old', 'archived'], ['t_live', 'review']])
+
+  it('deletes an archived card for good, then the attachments Hermes leaves behind', async () => {
+    const { calls, run } = recorder()
+    expect(await removeArchived('t_old', 'sales', archived(), 2, run)).toEqual({ title: 'Kartu t_old', attachments: 2 })
+    expect(calls.map((call) => [call.file, ...call.args])).toEqual([
+      ['hermes', 'kanban', '--board', 'sales', 'archive', '--rm', 't_old'],
+      [HERMES_PYTHON, '-I', '-c', ATTACHMENTS_CLEANUP_SCRIPT, 't_old', 'sales'],
+    ])
+    expect(calls.map((call) => call.options?.logAs)).toEqual(['hermes kanban --board sales archive --rm t_old', 'hermes kanban --board sales attachments-cleanup t_old'])
+  })
+
+  it('skips the clean-up without attachments, runs it when the count is unknown, and survives it failing', async () => {
+    const none = recorder()
+    await removeArchived('t_old', undefined, archived(), 0, none.run)
+    expect(none.calls.map((call) => call.args)).toEqual([['kanban', 'archive', '--rm', 't_old']])
+    const unknown = recorder()
+    await removeArchived('t_old', undefined, archived(), null, unknown.run)
+    expect(unknown.calls).toHaveLength(2)
+    const warn = console.warn
+    console.warn = () => undefined
+    try {
+      const run: Run = async (file) => { if (file === HERMES_PYTHON) throw Object.assign(new Error('exit 1'), { stderr: 'PermissionError' }); return '' }
+      await expect(removeArchived('t_old', undefined, archived(), 1, run)).resolves.toMatchObject({ title: 'Kartu t_old' })
+    } finally {
+      console.warn = warn
+    }
+  })
+
+  it('only deletes archived cards', async () => {
+    const { calls, run } = recorder()
+    await expect(removeArchived('t_live', 'sales', archived(), 0, run)).rejects.toMatchObject({ status: 409, message: 'Arsipkan kartu ini dulu sebelum menghapusnya.' })
+    await expect(removeArchived('t_gone', 'sales', archived(), 0, run)).rejects.toMatchObject({ status: 404, message: 'Kartu sudah tidak ada.' })
     expect(calls).toEqual([])
   })
 })

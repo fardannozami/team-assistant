@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { collectClaudeSessions, type ClaudeSessions } from './claude-code.js'
 import { collectOpenCodeSessions, type OpenCodeSessions } from './opencode.js'
-import { hermesHome, lastSessionActivity, profileHome, readCronJobs, readKanban, readProfiles, readSessions, recentLogLines } from './hermes-files.js'
+import { hermesHome, lastSessionActivity, MAX_ARCHIVED, profileHome, readArchivedTasks, readAttachmentCount, readCronJobs, readKanban, readKanbanGraph, readProfiles, readSessions, readTaskStatus, recentLogLines, type ArchivedTask, type KanbanGraph } from './hermes-files.js'
 
 const execFile = promisify(execFileCallback)
 const CACHE_MS = 10_000
@@ -39,7 +39,7 @@ export interface RuntimeSnapshot {
   fetchedAt: string
 }
 export interface Task { title: string; status: string; id?: string; assignee?: string; priority?: number; board?: string; /** Belongs to a locked agent (profile lock): the title is withheld. */ private?: boolean }
-export interface KanbanBoard { slug: string; name: string; current: boolean; total: number }
+export interface KanbanBoard { slug: string; name: string; current: boolean; total: number; /** Naya: archived tasks on the board (the Arsip column's count; the cards load on demand). */ archived?: number }
 /** `agent` is the Hermes profile the job belongs to (cron jobs are stored per profile). */
 export interface ScheduledJob { /** Belongs to a locked agent (profile lock): the name is withheld. */ private?: boolean; name: string; schedule: string; id?: string; nextRun?: string; overdue?: boolean; status?: string; repeat?: string; lastRun?: string; lastRunOk?: boolean; agent?: string }
 export interface Session { title: string; preview: string; lastActive: string; id?: string; workspace?: string; source?: string; actor?: string; active?: boolean }
@@ -562,7 +562,9 @@ export function parseBoards(output: string): KanbanBoard[] {
     const record = item as Record<string, unknown>
     const slug = text(record.slug)
     if (!slug || !BOARD_SLUG.test(slug) || record.archived === true) return []
-    return [{ slug, name: text(record.name) ?? slug, current: record.is_current === true, total: typeof record.total === 'number' && Number.isFinite(record.total) ? record.total : 0 }]
+    const counts = record.counts && typeof record.counts === 'object' ? record.counts as Record<string, unknown> : {}
+    const archived = typeof counts.archived === 'number' && Number.isFinite(counts.archived) ? counts.archived : undefined
+    return [{ slug, name: text(record.name) ?? slug, current: record.is_current === true, total: typeof record.total === 'number' && Number.isFinite(record.total) ? record.total : 0, ...(archived !== undefined ? { archived } : {}) }]
   })
 }
 
@@ -931,6 +933,71 @@ export async function collectTaskBoardFast(home = hermesHome(), run: Run = syste
 }
 
 // ---------------------------------------------------------------------------
+// Naya's Arsip. Hermes' `kanban list` leaves archived cards out, so the board, the dashboard, the
+// office and Tugas Saya never see them; the Arsip column reads them here, on demand.
+
+export interface ArchivedSnapshot { tasks: Source<ArchivedTask[]>; fetchedAt: string }
+
+/** Archived cards, most recently archived first: from kanban.db, else `kanban list --archived` of one board (the given or current one). */
+export async function collectArchivedTasks(options: { board?: string; limit?: number } = {}, home = hermesHome(), run: Run = systemRun): Promise<ArchivedSnapshot> {
+  if (options.board !== undefined && !BOARD_SLUG.test(options.board)) throw new Error('Invalid board.')
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50) || 50, 1), MAX_ARCHIVED)
+  const fetchedAt = new Date().toISOString()
+  let files: ArchivedTask[] | undefined
+  try { files = readArchivedTasks(home, { board: options.board, limit }) } catch { files = undefined }
+  if (files) return { tasks: { availability: 'available', data: files }, fetchedAt }
+  const board = options.board
+  const parse = (output: string): ArchivedTask[] => parseTasks(output).filter((task) => task.status === 'archived').slice(0, limit).map((task) => (board ? { ...task, board } : task))
+  return { tasks: await read<ArchivedTask[]>(run, 'hermes', ['kanban', ...(board ? ['--board', board] : []), 'list', '--archived', '--json'], parse, []), fetchedAt }
+}
+
+/** Whether a card is archived on its board: from kanban.db, else `kanban show`. */
+export async function isArchivedCard(id: string, board: string | undefined, home = hermesHome(), run: Run = systemRun): Promise<boolean> {
+  if (!TASK_ID.test(id) || (board !== undefined && !BOARD_SLUG.test(board))) return false
+  let status: string | null | undefined
+  try { status = readTaskStatus(home, board, id) } catch { status = undefined }
+  if (status !== undefined) return status === 'archived'
+  const detail = await collectTaskDetail(id, run, board)
+  return detail.task.availability === 'available' && detail.task.data?.status === 'archived'
+}
+
+/**
+ * A card and the cards linked to it, as archiving checks them: the whole board from kanban.db, else
+ * through the CLI (`list --archived` for every card's status, `show` for the card's links and those
+ * of its unfinished parents). `null` for a board that is not there. CLI failures are thrown.
+ */
+export async function kanbanGraph(id: string, board: string | undefined, home = hermesHome(), run: Run = systemRun): Promise<KanbanGraph | null> {
+  let files: KanbanGraph | null | undefined
+  try { files = readKanbanGraph(home, board) } catch { files = undefined }
+  if (files !== undefined) return files
+  const scope = ['kanban', ...(board ? ['--board', board] : [])]
+  const graph: KanbanGraph = { ...(board ? { board } : {}), cards: new Map(), parents: new Map(), children: new Map() }
+  for (const task of parseTasks(await run('hermes', [...scope, 'list', '--archived', '--json']))) {
+    if (task.id) graph.cards.set(task.id, { id: task.id, title: task.title, status: task.status, ...(task.assignee ? { assignee: task.assignee } : {}) })
+  }
+  if (!graph.cards.has(id)) return graph
+  const links = async (cardId: string) => {
+    const detail = parseTaskDetail(await run('hermes', [...scope, 'show', cardId, '--json']))
+    graph.parents.set(cardId, detail.parents)
+    graph.children.set(cardId, detail.children)
+    return detail
+  }
+  for (const parent of (await links(id)).parents) {
+    if (!['done', 'archived'].includes(graph.cards.get(parent)?.status ?? 'done')) await links(parent)
+  }
+  return graph
+}
+
+/** How many files Hermes lists on a card: from kanban.db, else `kanban attachments`. */
+export async function attachmentCount(id: string, board: string | undefined, home = hermesHome(), run: Run = systemRun): Promise<number> {
+  let files: number | undefined
+  try { files = readAttachmentCount(home, board, id) } catch { files = undefined }
+  if (files !== undefined) return files
+  const rows = jsonPayload(await run('hermes', ['kanban', ...(board ? ['--board', board] : []), 'attachments', id, '--json']))
+  return Array.isArray(rows) ? rows.length : 0
+}
+
+// ---------------------------------------------------------------------------
 // Office
 
 /** The office name of the coding tools (OpenCode, Claude Code); their role still says which one. */
@@ -1206,13 +1273,16 @@ export function getKnowledge(now = Date.now()): Promise<KnowledgeSnapshot> { ret
 export function getChannels(now = Date.now()): Promise<ChannelSnapshot> { return channelSource(now) }
 export function getLogs(now = Date.now()): Promise<LogsSnapshot> { return logsSource(now) }
 
-/** Detail for a task on the current board; returns undefined for ids Hermes did not list. */
-/** Details of a task on the current board snapshot; `board` picks the board it lives on. */
-export async function getTaskDetail(id: string, now = Date.now(), board?: string): Promise<TaskDetailSnapshot | undefined> {
+/**
+ * Details of a task on the current board snapshot, or of an archived one (Naya's Arsip opens it read
+ * only); `board` picks the board it lives on. Undefined for ids Hermes does not know.
+ */
+export async function getTaskDetail(id: string, now = Date.now(), board?: string, home = hermesHome(), run: Run = systemRun): Promise<TaskDetailSnapshot | undefined> {
   if (!TASK_ID.test(id) || (board !== undefined && !BOARD_SLUG.test(board))) return undefined
   const snapshot = await getTaskBoard(now)
-  if (snapshot.tasks.availability === 'available' && !snapshot.tasks.data.some((task) => task.id === id && task.board === board)) return undefined
-  return collectTaskDetail(id, systemRun, board)
+  const listed = snapshot.tasks.availability !== 'available' || snapshot.tasks.data.some((task) => task.id === id && task.board === board)
+  if (!listed && !(await isArchivedCard(id, board, home, run))) return undefined
+  return collectTaskDetail(id, run, board)
 }
 
 /** Re-read the board (and who is working) on the next request, after a Kanban write. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AUTO } from '../../../checklist-pic.ts'
 import type { Member } from '../../../types.ts'
 import {
-  agentDeliverable, blockedNote, breadcrumbOf, canContinue, canRetryCard, checklistProgress, COMMENT_PREVIEW_MAX, decisionMessage, eventDetailText, eventLabel,
+  agentDeliverable, blockedNote, breadcrumbOf, canContinue, canRetryCard, checklistProgress, closedChecklistHint, COMMENT_PREVIEW_MAX, decisionMessage, emptyChecklistHint, eventDetailText, eventLabel,
   instructionIsLong, mayAssign, mayDecide, NO_ONE, payloadObject, picFromSelect, picName, picSelectOptions, picSelectValue, relatedLabel, resolveResult, reviewFirst, runLabel,
 } from './detail-model.ts'
 
@@ -69,6 +69,16 @@ describe('layout and words', () => {
     expect(decisionMessage('reject', 'rejected')).toContain('Kartu ditolak')
     expect(decisionMessage('wait', 'done')).toContain('Keputusan tersimpan')
     expect(decisionMessage(undefined, 'in_progress')).toBe('Keputusan dibatalkan.')
+  })
+
+  it('says why a checklist outside Review takes no decisions, and keeps every live status as it was', () => {
+    const working = 'AI sedang mengerjakan versi berikutnya; keputusan dibuka lagi saat kartu kembali ke Review.'
+    for (const status of ['triage', 'todo', 'ready', 'running', 'review', 'blocked', 'working']) expect(closedChecklistHint(status)).toBe(working)
+    expect(closedChecklistHint('done')).toBe('Kartu sudah selesai.')
+    expect(closedChecklistHint('archived')).toBe('Kartu diarsipkan; checklist hanya bisa dibaca sampai kartu dipulihkan.')
+    const empty = 'Checklist muncul saat AI menyerahkan hasilnya (kolom Review). PIC kartu menerima pemberitahuan WhatsApp.'
+    for (const status of ['triage', 'todo', 'ready', 'running', 'review', 'blocked', 'done']) expect(emptyChecklistHint(status)).toBe(empty)
+    expect(emptyChecklistHint('archived')).toBe('Kartu diarsipkan sebelum AI menyerahkan hasilnya, jadi belum ada checklist.')
   })
 
   it('names Hermes events and runs, and falls back to the raw word for an unknown one', () => {

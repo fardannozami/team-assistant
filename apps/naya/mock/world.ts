@@ -38,13 +38,15 @@ export function personaOf(token: string | null): F.Persona | null {
 export function meOf(persona: F.Persona): Me {
   const staff = STAFF.includes(persona.role)
   const admin = ADMINS.includes(persona.role)
+  // Arsipkan/Pulihkan (Owner, Admin, PM) and Hapus (Owner, Admin) come from the API too; Me (access.ts) does not type them.
+  const can = {
+    instruct: staff, review: staff, comment: true, manageAgents: admin, archive: staff, delete: admin,
+    chat: F.NAYA_AGENTS.filter((agent) => agent.hasKey && agent.chatRoles.includes(persona.role)).map((agent) => agent.profile),
+    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, brands: staff },
+  }
   return {
     user: { id: persona.id, name: persona.name, email: persona.email, role: persona.role, employeeId: persona.employeeId, lead: persona.lead },
-    can: {
-      instruct: staff, review: staff, comment: true, manageAgents: admin,
-      chat: F.NAYA_AGENTS.filter((agent) => agent.hasKey && agent.chatRoles.includes(persona.role)).map((agent) => agent.profile),
-      see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, brands: staff },
-    },
+    can,
     agents: F.NAYA_AGENTS,
     hermes: true,
   }
@@ -58,7 +60,7 @@ const poolOf = (employeeId: string | null) => F.PEOPLE.find((person) => person.i
 const seeded = <T>(make: () => T[]): T[] => (SCENARIO === 'kosong' ? [] : make())
 
 export const world = {
-  tasks: seeded(() => (SCENARIO === 'ramai' ? [...F.initialTasks(), ...F.crowdTasks()] : F.initialTasks())),
+  tasks: seeded(() => (SCENARIO === 'ramai' ? [...F.initialTasks(), ...F.crowdTasks(), ...F.crowdArchived()] : F.initialTasks())),
   videos: seeded(F.initialVideos),
   jobs: seeded(F.initialJobs),
   // "Ramai" adds twelve brands (fifteen in all, long names included) for the Panduan Brand rail and picker.
@@ -162,8 +164,9 @@ export function checklistOf(task: TaskRecord): Checklist {
   }
 }
 
+/** Like the API: an archived card has no summary (no PIC chip, no progress, no next step on the board). */
 export function cardSummaries(): (CardSummary & { pool: NayaPool | null })[] {
-  return world.tasks.map((task) => {
+  return world.tasks.filter((task) => task.status !== 'archived').map((task) => {
     seedItems(task)
     return {
       board: task.board, taskId: task.id, pic: task.pic, picName: nameOf(task.pic), pool: task.picPool, group: task.picGroup,
@@ -309,6 +312,7 @@ export function decide(task: TaskRecord, itemId: string, status: ChecklistStatus
 }
 
 export function review(task: TaskRecord, action: 'reject' | 'retry', note: string | undefined, persona: F.Persona) {
+  if (task.status === 'archived') throw new HttpError(409, ARCHIVED)
   const now = iso()
   if (action === 'reject') {
     if (!note?.trim()) throw new HttpError(400, 'Alasan penolakan wajib diisi.')
@@ -362,6 +366,77 @@ export function continueCard(task: TaskRecord, step: 'design' | 'development', n
   task.continuedStep = step
   work(created, 5_000, 20_000)
   return { id: created.id, board: task.board, step, githubRepo: repo }
+}
+
+/* ---------- Arsip: archive, restore, delete (the bridge's guards, kanban-write.ts) ---------- */
+
+const ARCHIVED = 'Kartu ini sudah diarsipkan. Pulihkan dulu untuk mengubahnya.'
+const RUNNING = 'Tunggu proses agent selesai sebelum mengarsipkan kartu ini.'
+/** The statuses a restored card goes back to as they were; running comes back ready. */
+const KEEP = ['triage', 'todo', 'ready', 'blocked', 'review', 'done']
+const onBoard = (task: TaskRecord, ids: string[]) => ids.map((id) => findTask(id, task.board)).filter((card): card is TaskRecord => !!card)
+/** Hermes: a card is ready once every card it waits on is done (or archived). */
+const parentsDone = (task: TaskRecord) => onBoard(task, task.parents).every((parent) => parent.status === 'done' || parent.status === 'archived')
+
+/**
+ * Arsipkan: a split card takes its unfinished parts along (a card continuing a finished one does not). Refused
+ * while any of them runs, or while a card outside them still waits on one (archiving it would start that card).
+ */
+export function archive(task: TaskRecord, note: string | undefined, persona: F.Persona) {
+  if (task.status === 'archived') throw new HttpError(409, 'Kartu ini sudah diarsipkan.')
+  const parts = task.continuesFrom ? [] : onBoard(task, task.parents).filter((part) => part.status !== 'done' && part.status !== 'archived')
+  const set = [task, ...parts]
+  if (set.some((card) => card.status === 'running')) throw new HttpError(409, RUNNING)
+  for (const card of set) {
+    const waiting = onBoard(card, card.children).find((child) => !set.includes(child) && child.status === 'todo')
+    if (waiting) throw new HttpError(409, `"${waiting.title}" masih menunggu hasil ${card === task ? 'kartu ini' : `subtugas ${card.id}`}. Arsipkan "${waiting.title}" lebih dulu (subtugas yang belum selesai ikut diarsipkan), atau tunggu kartu ini selesai.`)
+  }
+  const now = iso()
+  const along = parts.length ? ` Subtugas yang belum selesai ikut diarsipkan: ${parts.map((part) => part.id).join(', ')}.` : ''
+  task.comments.push({ author: who(persona), body: `[Diarsipkan oleh ${who(persona)}]${note?.trim() ? ` ${note.trim()}` : ''}${along}`, createdAt: now })
+  for (const card of set) Object.assign(card, { archivedFrom: card.status, status: 'archived', archivedAt: now, archivedBy: persona.name })
+  return { ok: true as const, archivedIds: set.map((card) => card.id) }
+}
+
+/**
+ * Pulihkan: the card and the parts archived with it go back to the status they had (running → ready; todo or
+ * ready follow their parents). Refused when a card waiting on its result is still archived and it would go
+ * back to work: restoring that card brings this one back.
+ */
+export function unarchive(task: TaskRecord, note: string | undefined, persona: F.Persona) {
+  if (task.status !== 'archived') throw new HttpError(409, 'Kartu ini tidak sedang diarsipkan.')
+  const along = onBoard(task, task.parents).filter((part) => part.status === 'archived' && part.archivedAt === task.archivedAt)
+  const first = (card: TaskRecord) => (card.archivedFrom === 'running' ? 'ready' : KEEP.includes(card.archivedFrom ?? '') ? card.archivedFrom! : card.completedAt ? 'done' : 'ready')
+  const plan = new Map([task, ...along].map((card) => [card, first(card)]))
+  if (plan.get(task) !== 'done') {
+    const waitsOnArchived = (card: TaskRecord) => onBoard(card, card.children).some((child) => child.status === 'archived')
+    const waiting = onBoard(task, task.children).filter((child) => child.status === 'archived').sort((a, b) => Number(waitsOnArchived(a)) - Number(waitsOnArchived(b)))[0]
+    if (waiting) throw new HttpError(409, `"${waiting.title}" yang menunggu hasil kartu ini masih diarsipkan. Pulihkan kartu itu; subtugasnya ikut kembali.`)
+  }
+  for (const [card, status] of plan) Object.assign(card, { status, archivedAt: undefined, archivedBy: undefined, archivedFrom: undefined })
+  const now = iso()
+  for (const [card, status] of plan) {
+    if (status === 'todo' || status === 'ready') card.status = parentsDone(card) ? 'ready' : 'todo'
+    plan.set(card, card.status)
+    if (card.status === 'ready') work(card, 6_000, 22_000)
+  }
+  task.comments.push({ author: who(persona), body: `[Dipulihkan oleh ${who(persona)}]${note?.trim() ? ` ${note.trim()}` : ''}`, createdAt: now })
+  for (const part of along) part.comments.push({ author: who(persona), body: `[Dipulihkan oleh ${who(persona)}] Ikut dipulihkan bersama ${task.id}.`, createdAt: now })
+  const restored = [...plan].map(([card, status]) => ({ id: card.id, status }))
+  return { ok: true as const, restoredIds: restored.map((card) => card.id), restored }
+}
+
+/** Hapus: only an archived card, for good; cards that continued from it or waited on it forget it. */
+export function removeCard(task: TaskRecord) {
+  if (task.status !== 'archived') throw new HttpError(409, 'Arsipkan kartu ini dulu sebelum menghapusnya.')
+  world.tasks.splice(world.tasks.indexOf(task), 1)
+  world.approvals.delete(task.id)
+  for (const other of world.tasks) {
+    if (other.board !== task.board) continue
+    other.parents = other.parents.filter((id) => id !== task.id)
+    other.children = other.children.filter((id) => id !== task.id)
+    if (other.continuedTo === task.id) Object.assign(other, { continuedTo: null, continuedStep: null })
+  }
 }
 
 /* ---------- Konten ---------- */

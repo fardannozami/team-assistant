@@ -39,9 +39,9 @@ function PicValue({ pic, group, pool, card, people }: { pic: string | null; grou
   return <span className="ny-hint">{pool ? `Belum ada PIC. Dipilih otomatis saat AI selesai.` : 'Belum ada PIC'}</span>
 }
 
-/** Where the card is in the flow, Masuk to Selesai (read-only). */
+/** Where the card is in the flow, Masuk to Selesai (read-only). An archived card is out of it: no step is lit. */
 function StageSteps({ status }: { status: string }) {
-  const current = stageOf(status)
+  const current = status === 'archived' ? -1 : stageOf(status)
   return <ol className="ny-steps" aria-label="Alur tugas">{STAGES.map((stage, index) => <li key={stage.id} data-state={index < current || status === 'done' ? 'past' : index === current ? 'now' : undefined} aria-current={index === current ? 'step' : undefined}>
     <span className="ny-num">{index + 1}</span>{stage.label}
   </li>)}</ol>

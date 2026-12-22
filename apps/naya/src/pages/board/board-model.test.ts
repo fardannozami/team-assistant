@@ -6,6 +6,10 @@ import {
   sortColumn, statusOptions, summaryIndex, toggle, viewerOf, type BoardFilters,
 } from './board-model.ts'
 import { avatarTone } from '../../components/ny-ui/avatar-tone.ts'
+import {
+  ARCHIVE_COLUMN, ARCHIVE_LIMIT, ARCHIVE_OPEN_KEY, archiveCan, archiveCount, archivedAriaLabel, archivedFromText, archivedWhen, archiveDoneText, archiveTitle, archiveView,
+  deleteCard, deleteTitle, readArchiveOpen, restoreDoneText, writeArchiveOpen, type ArchivedTask,
+} from './archive-model.ts'
 
 const task = (id: string, status: string, extra: Partial<Task> = {}): Task => ({ id, title: `Tugas ${id}`, status, board: 'default', ...extra })
 const card = (taskId: string, extra: Partial<CardSummary> = {}): CardSummary => ({ board: 'default', taskId, pic: null, picName: null, group: null, next: null, done: 0, total: 0, ...extra })
@@ -192,5 +196,92 @@ describe('what a card says', () => {
     expect(blockedKind({ lastError: '  ', comments: rejected })).toBe('rejected')
     expect(blockedKind({ comments: [{ author: 'agent', body: 'BLOCKED: Perlu keputusan harga' }] })).toBe('needs-answer')
     expect(BLOCKED_TITLE).toEqual({ failed: 'Agent gagal · Perlu tindakan', rejected: 'Ditolak · Perlu arahan', 'needs-answer': 'Butuh jawaban Anda' })
+  })
+})
+
+describe('Arsip, the fifth column', () => {
+  const archived = (id: string, extra: Partial<ArchivedTask> = {}): ArchivedTask => ({ id, title: `Arsip ${id}`, status: 'archived', board: 'default', ...extra })
+  const ARCHIVED = [archived('x1', { archivedAt: '2026-12-20T03:00:00.000Z' }), archived('x2', { title: 'Riset harga kopi' }), archived('x3', { board: 'marketing' })]
+
+  it('sits right of Selesai, never in the four flow stages', () => {
+    expect(ARCHIVE_COLUMN).toEqual({ index: 4, id: 'archived', label: 'Arsip' })
+    expect(boardView(TASKS, CARDS, DEFAULT_FILTERS, nobody).columns.map((column) => column.id)).not.toContain('archived')
+  })
+
+  it('counts the archived cards of the boards in view, unknown when the API does not say', () => {
+    const boards = [{ slug: 'default', name: 'Default', current: true, total: 3, archived: 4 }, { slug: 'marketing', name: 'Marketing', current: false, total: 1, archived: 2 }]
+    expect(archiveCount(boards, 'all')).toBe(6)
+    expect(archiveCount(boards, 'marketing')).toBe(2)
+    expect(archiveCount([{ slug: 'default', name: 'Default', current: true, total: 3 }], 'all')).toBeUndefined()
+    expect(archiveTitle(6)).toBe('Arsip (6)')
+    expect(archiveTitle(0)).toBe('Arsip (0)')
+    expect(archiveTitle(undefined)).toBe('Arsip')
+  })
+
+  it('narrows by board and search only (PIC, status and PIC Saya do not apply)', () => {
+    const view = archiveView(ARCHIVED, filters({ board: 'default', pics: ['e-ayu'], statuses: ['review'] }), 9, true)
+    expect(ids(view.tasks)).toEqual(['x1', 'x2'])
+    expect(view.total).toBe(2) // loaded: what is there, not the counter
+    expect(view.filtered).toBe(false)
+    const searched = archiveView(ARCHIVED, filters({ query: 'kopi' }), 3, true)
+    expect(ids(searched.tasks)).toEqual(['x2'])
+    expect(searched.filtered).toBe(true)
+    expect(searched.total).toBe(3)
+    // Before the list arrives the counter says how many; a list cut at the limit is not the whole story.
+    expect(archiveView([], DEFAULT_FILTERS, 5, false).total).toBe(5)
+    const full = Array.from({ length: ARCHIVE_LIMIT }, (_, at) => archived(`y${at}`))
+    expect(archiveView(full, DEFAULT_FILTERS, 260, true).total).toBe(260)
+  })
+
+  it('remembers open or folded on this device under its own key (folded by default)', () => {
+    const store = new Map<string, string>()
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value) } }
+    expect(ARCHIVE_OPEN_KEY.startsWith('mc.')).toBe(false)
+    expect(readArchiveOpen(storage)).toBe(false)
+    writeArchiveOpen(true, storage)
+    expect(readArchiveOpen(storage)).toBe(true)
+    writeArchiveOpen(false, storage)
+    expect(readArchiveOpen(storage)).toBe(false)
+    const broken = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } }
+    expect(readArchiveOpen(broken)).toBe(false)
+    expect(() => writeArchiveOpen(true, broken)).not.toThrow()
+  })
+
+  it('says when, by whom and from which status a card was archived', () => {
+    const now = Date.parse('2026-12-20T05:00:00.000Z')
+    const card = archived('x1', { title: 'Proposal lama', archivedAt: '2026-12-20T03:00:00.000Z', archivedBy: 'Raka Pratama', archivedFrom: 'review', priority: 3 })
+    const when = archivedWhen(card, now)
+    expect(when.text).toBe('Diarsipkan 2 jam yang lalu')
+    expect(when.title).toMatch(/^Diarsipkan .+ oleh Raka Pratama$/)
+    expect(archivedWhen({}, now)).toEqual({ text: 'Diarsipkan' })
+    expect(archivedFromText('review')).toBe('Dari Menunggu review')
+    expect(archivedFromText(null)).toBeUndefined()
+    expect(archivedAriaLabel(card, 'marketing', now)).toBe('Proposal lama. Board marketing. Diarsipkan 2 jam yang lalu oleh Raka Pratama. Dari Menunggu review. Prioritas Tinggi (P3). Buka detail tugas.')
+  })
+
+  it('reads who may archive, restore and delete from me.can (absent: no one)', () => {
+    const can = (extra: object) => ({ can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, brands: true }, ...extra } })
+    expect(archiveCan(can({ archive: true, delete: true }))).toEqual({ archive: true, delete: true })
+    expect(archiveCan(can({ archive: true, delete: false }))).toEqual({ archive: true, delete: false })
+    expect(archiveCan(can({}))).toEqual({ archive: false, delete: false })
+    expect(archiveCan(null)).toEqual({ archive: false, delete: false })
+  })
+
+  it('words the results and the red confirmation', () => {
+    expect(archiveDoneText(1)).toBe('Kartu diarsipkan. Pulihkan kapan saja dari kolom Arsip.')
+    expect(archiveDoneText(3)).toBe('Kartu diarsipkan. 2 subtugas yang belum selesai ikut diarsipkan. Pulihkan kapan saja dari kolom Arsip.')
+    expect(restoreDoneText(2)).toBe('Kartu dipulihkan ke papan. 1 subtugas ikut dipulihkan.')
+    expect(deleteTitle('Riset harga')).toBe('Hapus "Riset harga" permanen?')
+  })
+
+  it('deletes with DELETE and ?board=, passing on the API\'s refusal', async () => {
+    const calls: [string, RequestInit | undefined][] = []
+    const answer = (status: number, body: unknown) => async (url: string | URL | Request, init?: RequestInit) => { calls.push([String(url), init]); return new Response(JSON.stringify(body), { status }) }
+    expect(await deleteCard('t_1', 'marketing', answer(200, { ok: true }) as typeof fetch)).toEqual({ ok: true, data: { ok: true } })
+    expect(calls[0]).toEqual(['/api/tasks/t_1?board=marketing', { method: 'DELETE' }])
+    expect(await deleteCard('t_1', undefined, answer(409, { error: 'Arsipkan kartu ini dulu sebelum menghapusnya.' }) as typeof fetch)).toEqual({ ok: false, status: 409, message: 'Arsipkan kartu ini dulu sebelum menghapusnya.' })
+    expect(calls[1]![0]).toBe('/api/tasks/t_1')
+    const offline = (async () => { throw new TypeError('Failed to fetch') }) as typeof fetch
+    expect(await deleteCard('t_1', undefined, offline)).toEqual({ ok: false, message: 'API daily tidak bisa dihubungi.' })
   })
 })

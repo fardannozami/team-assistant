@@ -86,6 +86,29 @@
 .ny-card-agent-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ny-card-avatar { margin-left: auto; }
 
+/* ---------- Arsip: the fifth column, folded by default ----------
+   Folded it is a 48px strip right of Selesai (from 768px; the strip's words run top to bottom) or a full-width
+   bar under the column on a phone; opened it is a column like the others. Its cards are muted like Selesai's. */
+
+.ny-col-archive[data-folded] { overflow: hidden; }
+.ny-archive-toggle { align-items: center; appearance: none; background: transparent; border: 0; border-radius: inherit; box-sizing: border-box; color: var(--ny-text-muted); cursor: pointer; display: flex; font: 600 var(--ny-text-sm)/1.2 var(--ny-font-sans); gap: var(--ny-space-2); height: 100%; justify-content: flex-start; letter-spacing: .01em; margin: 0; padding: var(--ny-space-3) 0; white-space: nowrap; width: 100%; writing-mode: vertical-rl; }
+.ny-archive-toggle:hover { background: var(--ny-surface-3); color: var(--ny-text); }
+.ny-archive-toggle:focus-visible { outline: 2px solid var(--ny-focus); outline-offset: -2px; }
+.ny-archive-toggle > svg { flex: none; }
+.ny-archive-toggle-label { font-variant-numeric: tabular-nums; }
+.ny-archive-fold { height: 28px; margin-left: auto; width: 28px; }
+
+.ny-col-archive .ny-card { background: var(--ny-card-muted-bg); opacity: .82; }
+.ny-col-archive .ny-card:hover, .ny-col-archive .ny-card:focus-visible { opacity: 1; }
+.ny-card-when { align-items: center; display: inline-flex; gap: var(--ny-space-1); min-width: 0; }
+.ny-card-when > svg { flex: none; }
+.ny-card-when-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* When and "Dari …" share the footer while they fit; otherwise "Dari …" goes under it instead of being cut. */
+.ny-card-archived .ny-card-foot { flex-wrap: wrap; height: auto; min-height: 22px; row-gap: 2px; }
+.ny-card-from { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ny-board-notice { border-left-color: var(--ny-success); }
+
 /* ---------- Phone tabs, tablet jump buttons, FAB ---------- */
 
 .ny-board-tabs { background: var(--ny-bg); display: grid; gap: var(--ny-space-1); grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--ny-space-2) var(--ny-space-3); position: sticky; top: var(--ny-header-h); z-index: var(--ny-z-sticky); }
@@ -101,11 +124,14 @@
 .ny-fab { align-items: center; background: var(--ny-primary); border: 0; border-radius: var(--ny-radius-lg); bottom: max(var(--ny-space-4), env(safe-area-inset-bottom)); box-shadow: var(--ny-shadow-raised); color: var(--ny-on-primary); cursor: pointer; display: none; font: 600 var(--ny-text-md)/1 var(--ny-font-sans); gap: var(--ny-space-2); min-height: 52px; min-width: 52px; padding: 0 var(--ny-space-5) 0 var(--ny-space-4); position: fixed; right: var(--ny-space-4); z-index: var(--ny-z-fab); }
 .ny-fab:hover { background: var(--ny-primary-hover); }
 
-/* Desktop: four equal columns side by side, each scrolling on its own under its header. */
+/* Desktop: four equal columns side by side, each scrolling on its own under its header, then Arsip: a 48px
+   strip while folded, a fifth equal column once opened. */
 @media (min-width: 1280px) {
   .ny-board-page { height: calc(100dvh - var(--ny-header-h)); }
   .ny-board-bar, .ny-board-bar-start, .ny-board-bar-end { flex-wrap: nowrap; }
   .ny-board { flex: 1 1 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .ny-board[data-archive="folded"] { grid-template-columns: repeat(4, minmax(0, 1fr)) 48px; }
+  .ny-board[data-archive="open"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 /* Tablet: two columns per screen (each calc(50% - 6px), 12px apart), snapping sideways; four jump buttons on
@@ -121,6 +147,9 @@
   .ny-search-field { width: 100%; }
   .ny-board { flex: 1 1 auto; grid-auto-columns: calc(50% - var(--ny-space-3) / 2); grid-auto-flow: column; grid-template-rows: minmax(0, 1fr); min-height: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding: 0 var(--ny-space-4); scroll-snap-type: x mandatory; }
   .ny-col { scroll-snap-align: start; }
+  /* Folded Arsip: a 48px strip after the four half-width columns (opened, it is one more of them). */
+  .ny-board[data-archive="folded"] { grid-template-columns: repeat(4, calc(50% - var(--ny-space-3) / 2)) 48px; }
+  .ny-col-archive[data-folded] { scroll-snap-align: end; }
   .ny-board-jump { display: flex; flex-wrap: nowrap; }
 }
 @media (max-width: 1023px) {
@@ -155,4 +184,7 @@
   .ny-board-page > .ny-banner, .ny-board-page > .ny-state { margin: 0 var(--ny-space-3); }
   .ny-col-add { height: var(--ny-tap); width: var(--ny-tap); }
   .ny-fab { display: inline-flex; }
+  /* Arsip under the column: a full-width bar while folded, the column below it once opened. */
+  .ny-archive-toggle { height: var(--ny-tap); padding: 0 var(--ny-space-3); writing-mode: horizontal-tb; }
+  .ny-archive-fold { height: var(--ny-tap); width: var(--ny-tap); }
 }

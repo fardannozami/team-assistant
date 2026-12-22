@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MeContext, type Me } from '../../../access.ts'
 import { COMPACT, PHONE } from '../../../design/use-media-query.ts'
 import type { CardSummary, Checklist, ChecklistItem, Member, Task, TaskBoardSnapshot, TaskDetail, TeamComment } from '../../../types.ts'
+import { ARCHIVE_OPEN_KEY, type ArchivedTask } from '../archive-model.ts'
 import { BoardPage } from '../BoardPage.tsx'
 
 const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -61,14 +62,17 @@ const TEAM_COMMENTS: Record<string, TeamComment[]> = { t_rev: [{ id: 'c1', autho
 interface Post { path: string; body: Record<string, unknown> }
 let root: Root | undefined
 let posts: Post[] = []
-afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); document.body.replaceChildren(); posts = [] })
+afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); document.body.replaceChildren(); posts = []; localStorage.clear() })
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
-async function mount(me: Me, { phone = false, tablet = false }: { phone?: boolean; tablet?: boolean } = {}) {
+/** `answer`: a test's own reply for a request (Arsip's list, a refusal), before the defaults below. */
+async function mount(me: Me, { phone = false, tablet = false, answer }: { phone?: boolean; tablet?: boolean; answer?: (path: string, init?: RequestInit) => Response | undefined } = {}) {
   const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: TASKS }, boards: [{ slug: 'default', name: 'Default', current: true, total: TASKS.length }], fetchedAt: '2026-12-15T03:00:00.000Z' }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
+    const own = answer?.(path, init)
+    if (own) return own
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
       posts.push({ path, body })
@@ -605,3 +609,181 @@ describe('TaskDetailDrawer: against the real bridge (audit)', () => {
   })
 })
 
+describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
+  // The API's flags for these (GET /api/me): Arsipkan/Pulihkan for Owner, Admin, PM; Hapus for Owner, Admin.
+  const withArchive = (me: Me, archive: boolean, remove: boolean): Me => {
+    const can = { ...me.can, archive, delete: remove }
+    return { ...me, can }
+  }
+  const ADMIN = withArchive(OWNER, true, true)
+  const PM = withArchive({ ...OWNER, user: { ...OWNER.user, role: 'PM' } }, true, false)
+  const STAFF_EMPLOYEE = withArchive(EMPLOYEE, false, false)
+
+  const OLD: ArchivedTask = { id: 't_old', title: 'Riset harga lama', status: 'archived', board: 'default', archivedAt: '2026-12-14T03:00:00.000Z', archivedBy: 'Raka Pratama', archivedFrom: 'done' }
+  const OLD_DETAIL: TaskDetail = { id: 't_old', title: OLD.title, status: 'archived', skills: [], parents: [], children: [], comments: [], runs: [], body: 'Arsip riset lama.', events: [{ kind: 'archived', detail: '', createdAt: OLD.archivedAt }] }
+  const OLD_CHECKLIST: Checklist = { status: 'archived', pic: 'e-raka', pool: 'review', group: null, next: null, continuesFrom: null, continuedTo: null, continuedStep: null, items: [item('o1', 'Tabel harga', 'done', 'e-raka')] }
+  let archive: ArchivedTask[] = []
+  let deletes: string[] = []
+  afterEach(() => { archive = []; deletes = [] })
+
+  /** Arsip's list and the archived card's reads; `refuse` answers that request with a 409. */
+  const archiveAnswers = (refuse?: { path: string; error: string }) => (path: string, init?: RequestInit) => {
+    if (refuse && path === refuse.path) {
+      if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body ?? '{}')) as Record<string, unknown> })
+      return json({ error: refuse.error }, 409)
+    }
+    if (path === 'tasks/archived') return json({ tasks: { availability: 'available', data: archive }, fetchedAt: '2026-12-15T03:00:00.000Z' })
+    if (init?.method === 'DELETE') {
+      deletes.push(path)
+      archive = archive.filter((card) => `tasks/${card.id}` !== path)
+      return json({ ok: true })
+    }
+    if (path === 'tasks/t_old') return json({ task: { availability: 'available', data: OLD_DETAIL }, fetchedAt: '2026-12-15T03:00:00.000Z' })
+    if (path === 'tasks/t_old/checklist') return json(OLD_CHECKLIST)
+    return undefined
+  }
+  const confirmDialog = (title: string) => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes(title))
+  const openArchived = async (me: Me, refuse?: { path: string; error: string }) => {
+    archive = [OLD]
+    localStorage.setItem(ARCHIVE_OPEN_KEY, '1')
+    await mount(me, { answer: archiveAnswers(refuse) })
+    return openCard('Riset harga lama')
+  }
+
+  it('archives a card on the board straight away (Selesai included) and says so', async () => {
+    await mount(ADMIN, { answer: archiveAnswers() })
+    await openCard('Laporan mingguan')
+    const button = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!
+    expect(button.getAttribute('aria-label')).toBe('Arsipkan kartu')
+    expect(button.textContent?.trim()).toBe('Arsipkan')
+    await click(button)
+    expect(posts).toEqual([{ path: 'tasks/t_done/archive', body: { board: 'default' } }])
+    expect(text()).toContain('Kartu diarsipkan. Pulihkan kapan saja dari kolom Arsip.')
+  })
+
+  it('asks first for a card in review; Batal sends nothing', async () => {
+    await mount(ADMIN, { answer: archiveAnswers() })
+    await openCard('Proposal Toko Maju Jaya')
+    await click(drawer()!.querySelector('.ny-archive-card')!)
+    const dialog = confirmDialog('Arsipkan kartu yang sedang direview?')!
+    expect(dialog.getAttribute('data-variant')).toBe('center')
+    expect(dialog.textContent).toContain('Item checklist yang belum diputuskan berhenti menunggu PIC.')
+    await click(buttonIn(dialog, 'Batal'))
+    expect(posts).toEqual([])
+    await click(drawer()!.querySelector('.ny-archive-card')!)
+    await click(buttonIn(confirmDialog('Arsipkan kartu yang sedang direview?')!, 'Arsipkan'))
+    expect(posts).toEqual([{ path: 'tasks/t_rev/archive', body: { board: 'default' } }])
+    expect(confirmDialog('Arsipkan kartu yang sedang direview?')).toBeUndefined()
+  })
+
+  it('says why the API refused (409) and leaves the card where it was', async () => {
+    const error = 'Tunggu proses agent selesai sebelum mengarsipkan kartu ini.'
+    await mount(ADMIN, { answer: archiveAnswers({ path: 'tasks/t_todo/archive', error }) })
+    await openCard('Riset prospek FMCG')
+    const button = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!
+    await click(button)
+    expect(drawer()!.querySelector('.ny-form-error[role="alert"]')?.textContent).toBe(error)
+    expect(button.disabled).toBe(false)
+    expect(drawer()!.querySelector('.ny-restore-card')).toBeNull()
+  })
+
+  it('shows an archived card read only, with Pulihkan and Hapus, and restores it', async () => {
+    await openArchived(ADMIN)
+    const sheet = drawer()!
+    expect(sheet.querySelector('.ny-archived-note')?.textContent).toBe('Kartu ini diarsipkan dan hanya bisa dibaca. Pulihkan untuk mengubahnya lagi.')
+    expect(sheet.querySelector('.ny-archive-card')).toBeNull()
+    expect(sheet.querySelector('.ny-reject-card')).toBeNull()
+    expect(buttonIn(sheet, 'Ganti PIC')).toBeUndefined()
+    expect(sheet.querySelector('textarea')).toBeNull() // no team comment form
+    expect(sheet.querySelector('.ny-delete-card')?.getAttribute('aria-label')).toBe('Hapus kartu permanen')
+    expect(sheet.querySelector('.ny-steps [aria-current], .ny-steps [data-state]')).toBeNull() // out of the flow: no step lit
+    await click(sheet.querySelector('.ny-restore-card')!)
+    expect(posts).toEqual([{ path: 'tasks/t_old/unarchive', body: { board: 'default' } }])
+    expect(text()).toContain('Kartu dipulihkan ke papan.')
+  })
+
+  it('keeps an archived card\'s checklist readable, with no decisions and no "AI sedang mengerjakan" line', async () => {
+    // As left when archived from Review: one item decided with a note, one still waiting, one from a sub-card.
+    const items = [
+      item('o1', 'Tabel harga', 'done', 'e-raka', { note: 'Harga sudah dicek', decidedAt: '2026-12-13T05:00:00.000Z' }),
+      item('o2', 'Slide ringkasan', 'in_progress', 'e-ayu', { handedAt: '2026-12-13T04:00:00.000Z' }),
+      item('o3', 'Riset pesaing', 'feedback', 'e-bagas', { sourceTaskId: 't_parent', note: 'Tambah satu pesaing' }),
+    ]
+    const answers = archiveAnswers()
+    archive = [OLD]
+    localStorage.setItem(ARCHIVE_OPEN_KEY, '1')
+    await mount(ADMIN, { answer: (path, init) => (path === 'tasks/t_old/checklist' ? json({ ...OLD_CHECKLIST, items }) : answers(path, init)) })
+    await openCard('Riset harga lama')
+    const checklist = drawer()!.querySelector('.ny-checklist')!
+    const rows = [...checklist.querySelectorAll('.ny-item')]
+    expect(rows.map((row) => row.querySelector('.ny-item-title')?.textContent)).toEqual(['Tabel harga', 'Slide ringkasan', 'Riset pesaing'])
+    expect(checklist.textContent).toContain('1/3')
+    expect(rows[0]!.textContent).toContain('Harga sudah dicek')
+    expect(rows[1]!.textContent).toContain('PIC: Ayu Lestari')
+    expect(rows[2]!.textContent).toContain('Tambah satu pesaing')
+    expect(checklist.textContent).toContain('Kartu diarsipkan; checklist hanya bisa dibaca sampai kartu dipulihkan.')
+    expect(checklist.textContent).not.toContain('AI sedang mengerjakan')
+    expect(checklist.textContent).not.toContain('Kartu baru maju setelah semua item diputuskan')
+    expect(checklist.querySelector('.ny-item-actions')).toBeNull() // no Selesai / Feedback / Ditolak / Batalkan keputusan
+    expect(checklist.querySelector('select, textarea')).toBeNull() // no PIC picker, no note form
+    expect(buttonIn(rows[2]!, 'Buka detail')).toBeDefined() // reading a sub-card stays possible
+    expect(posts).toEqual([])
+  })
+
+  it('still tells a done card and a card back with the agent apart from an archived one', async () => {
+    await mount(OWNER)
+    await openCard('Laporan mingguan')
+    expect(drawer()!.querySelector('.ny-checklist')!.textContent).toContain('Kartu sudah selesai.')
+    act(() => root!.unmount()); root = undefined
+    document.body.replaceChildren()
+    CHECKLISTS.t_todo = { ...CHECKLISTS.t_done!, status: 'todo', items: [item('w1', 'Draf ulang', 'feedback', 'e-raka', { note: 'Perbaiki angka' })] }
+    try {
+      await mount(OWNER)
+      await openCard('Riset prospek FMCG')
+      const checklist = drawer()!.querySelector('.ny-checklist')!
+      expect(checklist.textContent).toContain('AI sedang mengerjakan versi berikutnya; keputusan dibuka lagi saat kartu kembali ke Review.')
+      expect(checklist.textContent).not.toContain('Kartu diarsipkan')
+      expect(checklist.querySelector('.ny-item-actions')).toBeNull()
+    } finally { delete CHECKLISTS.t_todo }
+  })
+
+  it('deletes for good after a red confirmation naming the card, then closes the drawer and says so', async () => {
+    await openArchived(ADMIN)
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    const dialog = confirmDialog('Hapus "Riset harga lama" permanen?')!
+    expect(dialog.textContent).toContain('Tindakan ini tidak bisa dibatalkan.')
+    expect(buttonIn(dialog, 'Hapus permanen')?.getAttribute('data-variant') ?? buttonIn(dialog, 'Hapus permanen')?.className).toMatch(/danger/)
+    expect(deletes).toEqual([])
+    await click(buttonIn(dialog, 'Hapus permanen'))
+    await settle()
+    expect(deletes).toEqual(['tasks/t_old'])
+    expect(drawer()).toBeNull()
+    expect(document.querySelector('.ny-board-notice')?.textContent).toBe('Kartu "Riset harga lama" dihapus permanen.')
+    expect(cardOf('Riset harga lama')).toBeUndefined()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Lipat kolom Arsip') // not a card that is gone
+  })
+
+  it('keeps the drawer open with the reason when Hapus is refused', async () => {
+    await openArchived(ADMIN, { path: 'tasks/t_old', error: 'Arsipkan kartu ini dulu sebelum menghapusnya.' })
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    const dialog = confirmDialog('Hapus "Riset harga lama" permanen?')!
+    await click(buttonIn(dialog, 'Hapus permanen'))
+    expect(dialog.textContent).toContain('Arsipkan kartu ini dulu sebelum menghapusnya.')
+    expect(drawer()).not.toBeNull()
+  })
+
+  it('gives a PM Arsipkan and Pulihkan but no Hapus, and an Employee none of them', async () => {
+    await openArchived(PM)
+    expect(drawer()!.querySelector('.ny-restore-card')).not.toBeNull()
+    expect(drawer()!.querySelector('.ny-delete-card')).toBeNull()
+    act(() => root!.unmount()); root = undefined
+    await openArchived(STAFF_EMPLOYEE)
+    expect(drawer()!.querySelector('.ny-archived-note')).not.toBeNull()
+    expect(drawer()!.querySelector('.ny-restore-card, .ny-delete-card, .ny-archive-card')).toBeNull()
+    act(() => root!.unmount()); root = undefined
+    document.body.replaceChildren()
+    await mount(STAFF_EMPLOYEE, { answer: archiveAnswers() })
+    await openCard('Proposal Toko Maju Jaya')
+    expect(drawer()!.querySelector('.ny-archive-card')).toBeNull()
+  })
+})

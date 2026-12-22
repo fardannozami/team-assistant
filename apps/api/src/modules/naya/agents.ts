@@ -98,6 +98,8 @@ export function nayaPermissions(role: string | null, agents: NayaAgent[]) {
     instruct: nayaCan(role, "instruct"),
     review: nayaCan(role, "review"),
     comment: nayaCan(role, "comment"),
+    archive: nayaCan(role, "archive"),
+    delete: nayaCan(role, "delete"),
     manageAgents: role === "Owner" || role === "Admin",
     see: Object.fromEntries((Object.keys(NAYA_VIEWS) as NayaView[]).map((view) => [view, nayaSees(role, view)])) as Record<NayaView, boolean>,
     chat: agents.filter((agent) => agent.hasKey && !!role && agent.chatRoles.includes(role)).map((agent) => agent.profile),

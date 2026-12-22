@@ -204,6 +204,10 @@
   .ny-task-sheet .ny-crumb { overflow-wrap: normal; }
   .ny-task-sheet .ny-modal-top > .ny-badge { flex: none; }
   .ny-task-sheet .ny-modal-actions { gap: var(--ny-space-1); grid-column: 2; grid-row: 1; margin: 0; }
+  /* Arsipkan and Hapus shrink to their icon (their words stay their accessible names); Pulihkan keeps its word. */
+  .ny-task-sheet .ny-archive-card, .ny-task-sheet .ny-delete-card { height: 36px; justify-content: center; padding: 0; width: 36px; }
+  .ny-task-sheet .ny-restore-card { height: 36px; padding: 0 10px; }
+  .ny-task-sheet .ny-archive-label { display: none; }
   .ny-task-sheet .ny-modal-close { height: 40px; min-height: 36px; min-width: 36px; width: 40px; }
   .ny-task-sheet .ny-modal-title { font-size: 16px; grid-column: 1 / -1; grid-row: 2; line-height: 1.35; overflow-wrap: anywhere; }
   .ny-drawer-compact { padding: var(--ny-space-3) var(--ny-space-4) var(--ny-space-7); }

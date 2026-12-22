@@ -39,7 +39,7 @@ Klik pil kuning **MOCK** (tengah atas; di layar < 768px pindah ke kiri bawah). I
 | Gagal total | Semua request (kecuali `me`) gagal seperti API mati (fetch ditolak). |
 | Sebagian gagal | `GET tasks` tanpa board Marketing dan dengan `failedBoards: ["marketing"]`. Konten: `GET videos/settings` dijawab 503 selama 8 detik sejak dibaca pertama (panel pengaturan error + `Coba lagi`; coba lagi sesudahnya berhasil), dan Instagram `available: false` (server tanpa `API_PUBLIC_URL`: peringatan di panel Instagram, tombol posting Instagram tidak ada). |
 | Kosong | Tanpa kartu, konten, job, dan brand. |
-| Ramai (30+ kartu) | Ditambah 36 kartu (`t_901`–`t_936`) di semua kolom, kedua board, dan 12 brand (15 total; nama 80 karakter dan nama 50 karakter tanpa spasi). |
+| Ramai (30+ kartu) | Ditambah 36 kartu (`t_901`–`t_936`) di semua kolom, kedua board, 14 kartu arsip (`t_951`–`t_964`), dan 12 brand (15 total; nama 80 karakter dan nama 50 karakter tanpa spasi). |
 
 Kartu khusus untuk review redesign (selalu ada di skenario Normal dan Ramai):
 
@@ -52,6 +52,16 @@ Kartu khusus untuk review redesign (selalu ada di skenario Normal dan Ramai):
 | `t_121` | Blocked menunggu jawaban (tanpa `lastError`), milik Ayu |
 | `t_124` | Kartu privat (`private: true`) |
 | `t_125` | Judul 193 karakter dengan token tanpa spasi 56 karakter |
+
+Kolom Arsip (terlipat sampai dibuka; Arsipkan/Pulihkan untuk Owner/Admin/PM, Hapus hanya Owner/Admin):
+
+| Kartu | Kasus |
+|---|---|
+| `t_112` | Diarsipkan dari Selesai (36 hari lalu) |
+| `t_130` | Diarsipkan dari Selesai, milik Ayu (Employee melihatnya tanpa tombol) |
+| `t_131`, `t_132` | Kartu pecahan diarsipkan bersama subtugasnya; Pulihkan `t_131` mengembalikan keduanya, Pulihkan `t_132` sendiri ditolak (409) |
+| `t_205` | Board Marketing, diarsipkan dari Review |
+| `t_101` | Sedang dikerjakan agent: Arsipkan ditolak (409) |
 
 Konten contoh untuk review halaman Konten (Owner/Admin; skenario Normal):
 

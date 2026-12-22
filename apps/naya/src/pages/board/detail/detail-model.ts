@@ -39,10 +39,26 @@ export const ITEM_STATUS_TONE: Record<ChecklistStatus, BadgeTone> = { in_progres
 /** Feedback and Ditolak need a note (the API refuses without one). */
 export const NOTE_FIELD: Record<'feedback' | 'rejected', string> = { feedback: 'Apa yang perlu diperbaiki? (wajib)', rejected: 'Alasan penolakan (wajib)' }
 
+/**
+ * Why a checklist outside Review takes no decisions (shown under its items). An archived card is out of the
+ * flow: its items stay readable, but nobody is working on a next version until it is restored.
+ */
+export function closedChecklistHint(status: string): string {
+  if (status === 'done') return 'Kartu sudah selesai.'
+  if (status === 'archived') return 'Kartu diarsipkan; checklist hanya bisa dibaca sampai kartu dipulihkan.'
+  return 'AI sedang mengerjakan versi berikutnya; keputusan dibuka lagi saat kartu kembali ke Review.'
+}
+
+/** The hint of a checklist with no items yet; an archived card will not get one until it is restored. */
+export function emptyChecklistHint(status: string): string {
+  if (status === 'archived') return 'Kartu diarsipkan sebelum AI menyerahkan hasilnya, jadi belum ada checklist.'
+  return 'Checklist muncul saat AI menyerahkan hasilnya (kolom Review). PIC kartu menerima pemberitahuan WhatsApp.'
+}
+
 /** Hermes event kinds in words. The list is open (G-17), so an unknown kind falls back to the kind itself. */
 const EVENT_LABEL: Record<string, string> = {
   created: 'Kartu dibuat', claimed: 'Diambil agent', started: 'Mulai dikerjakan', handoff: 'Diserahkan untuk review', blocked: 'Tertahan',
-  completed: 'Selesai dikerjakan', retried: 'Dikembalikan ke antrean', rejected: 'Ditolak', archived: 'Diarsipkan',
+  completed: 'Selesai dikerjakan', retried: 'Dikembalikan ke antrean', rejected: 'Ditolak', archived: 'Diarsipkan', unarchived: 'Dipulihkan',
   // Seen on real cards (Hermes v0.23.3): the dispatcher and the agent's process report each step.
   commented: 'Komentar ditambahkan', spawned: 'Agent dijalankan', owner_admitted: 'Diterima penjadwal', worker_bound: 'Agent terhubung ke kartu',
   worker_result: 'Proses agent selesai', worker_lost: 'Agent terputus', review_requested: 'Minta review', tip_scratch_workspace: 'Info: ruang kerja sementara',

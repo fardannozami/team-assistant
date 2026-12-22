@@ -1,3 +1,4 @@
+import type { KanbanGraph } from './hermes-files.js'
 import { BOARD_SLUG, PROFILE_NAME, TASK_ID, redactLogLine, systemRun, type Run } from './mission-control.js'
 
 // Adapted from Ruang (MIT, © yugienugraha) for Naya.
@@ -12,6 +13,9 @@ import { BOARD_SLUG, PROFILE_NAME, TASK_ID, redactLogLine, systemRun, type Run }
 //                since Hermes cannot block a task in review)
 //   Retry        unblock (a task held by a worker error or waiting for input goes back to work)
 //   Re-review    done -> review through Hermes' own Python (its CLI cannot take a card out of done)
+//   Arsipkan     comment + archive (a split card's unfinished subtasks go with it)
+//   Pulihkan     archived -> the status it had, through Hermes' own Python (its CLI cannot)
+//   Hapus        archive --rm of an archived card, then the attachments Hermes leaves behind
 // Every argument is passed to execFile (no shell); ids are validated, free text is bounded.
 
 export const WRITE_TIMEOUT_MS = 30_000
@@ -192,3 +196,186 @@ export async function review(action: ReviewAction, id: string, status: string, n
   }
 }
 
+// ---------------------------------------------------------------------------
+// Arsip: a card leaves the board without being lost; it can come back (Pulihkan) or, once archived,
+// be deleted for good (Hapus). The scripts are written against Hermes v0.23.3; check them when
+// bumping the image.
+
+const RUNNING = 'Tunggu proses agent selesai sebelum mengarsipkan kartu ini.'
+/** Statuses Naya keeps for an archived card; running comes back ready (its run ended with the archive). */
+const ARCHIVED_FROM = ['triage', 'todo', 'ready', 'running', 'blocked', 'review', 'done', 'scheduled']
+
+/** Runs one of Naya's pinned Python scripts; a refusal it marks "404 …" or "409 …" keeps that status. */
+async function script(run: Run, args: string[], logAs: string): Promise<string> {
+  try {
+    // -I: nothing from the working directory (Hermes' data dir) is imported.
+    return await run(HERMES_PYTHON, ['-I', '-c', ...args], { timeoutMs: WRITE_TIMEOUT_MS, logAs })
+  } catch (error) {
+    const detail = error as { stdout?: string; stderr?: string }
+    const reason = (detail.stderr?.trim() || detail.stdout?.trim())?.split('\n').pop()?.trim()
+    const refused = reason?.match(/^(404|409) (.+)$/)
+    if (refused) throw new WriteError(refused[2]!, Number(refused[1]))
+    throw new WriteError(reason ? `Hermes menolak: ${redactLogLine(reason, 300)}` : 'Hermes tidak bisa menjalankan perintah ini.', 502)
+  }
+}
+
+/** Cards that wait on others go first, so archiving one never lets Hermes start another of the same set. */
+export function archiveOrder(set: readonly string[], graph: KanbanGraph): string[] {
+  const left = [...set]
+  const order: string[] = []
+  while (left.length) {
+    const index = left.findIndex((id) => !(graph.children.get(id) ?? []).some((child) => child !== id && left.includes(child)))
+    order.push(...left.splice(Math.max(index, 0), 1))
+  }
+  return order
+}
+
+export interface ArchiveInput { note?: unknown; cascade?: unknown }
+/** Every card archived, with the status it had (Pulihkan brings it back to that). The card itself is first. */
+export interface ArchiveResult { archived: { id: string; from: string }[] }
+
+/**
+ * Archives a card. A split card's unfinished subtasks (its parents not yet done) go with it, unless
+ * `cascade` is false (a continued card: its parent is the finished card it continues). Refused while
+ * an agent works on any of them, and while a card outside them still waits on one (todo): Hermes
+ * counts an archived parent as finished and would start that card without its result.
+ */
+export async function archive(id: string, board: string | undefined, input: ArchiveInput, actor: Actor, graph: KanbanGraph, run: Run = systemRun): Promise<ArchiveResult> {
+  const card = graph.cards.get(id)
+  if (!card) throw new WriteError('Task tidak dikenal.', 404)
+  if (card.status === 'archived') throw new WriteError('Kartu ini sudah diarsipkan.', 409)
+  const note = text(input.note, 'Catatan', MAX_TEXT, false)
+  const subtasks = input.cascade === false ? [] : (graph.parents.get(id) ?? []).filter((parent) => !['done', 'archived'].includes(graph.cards.get(parent)?.status ?? 'done'))
+  const set = [id, ...subtasks]
+  if (set.some((cardId) => graph.cards.get(cardId)?.status === 'running')) throw new WriteError(RUNNING, 409)
+  for (const cardId of set) {
+    const waiting = (graph.children.get(cardId) ?? []).map((child) => graph.cards.get(child)).find((child) => child && !set.includes(child.id) && child.status === 'todo')
+    if (waiting) throw new WriteError(`"${waiting.title}" masih menunggu hasil ${cardId === id ? 'kartu ini' : `subtugas ${cardId}`}. Arsipkan "${waiting.title}" lebih dulu (subtugas yang belum selesai ikut diarsipkan), atau tunggu kartu ini selesai.`, 409)
+  }
+  const who = author(actor)
+  const alongside = subtasks.length ? ` Subtugas yang belum selesai ikut diarsipkan: ${subtasks.join(', ')}.` : ''
+  await write(run, board, ['comment', id, `[Diarsipkan oleh ${who}]${note ? ` ${note}` : ''}${alongside}`, '--author', who], `comment ${id}`)
+  const order = archiveOrder(set, graph)
+  await write(run, board, ['archive', ...order], `archive ${order.join(' ')}`)
+  return { archived: set.map((cardId) => ({ id: cardId, from: graph.cards.get(cardId)!.status })) }
+}
+
+/** The statuses cards had when archived, as Naya kept them (`{ id: status }`); anything else is dropped. */
+export function archivedFrom(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter((entry): entry is [string, string] => TASK_ID.test(entry[0]) && typeof entry[1] === 'string' && ARCHIVED_FROM.includes(entry[1]))
+    .slice(0, 20))
+}
+
+/**
+ * archived -> the status the card had, in one Hermes transaction, with an `unarchived` event and a
+ * comment. argv: task, board ('' = current), author, note, and `{ id: status }` from Naya for the
+ * card and the subtasks archived with it (only its archived parents among them come back). Running
+ * comes back ready; without a kept status, done when it was completed, else ready; todo or ready
+ * follow its parents. Refused (409) when a card waiting on its result is still archived and it
+ * would go back to work: restoring that card brings its subtasks back.
+ */
+export const UNARCHIVE_SCRIPT = `import json, sys
+from hermes_cli import kanban_db as kb, kanban_db_connect as kbc
+task, board, author, note, wanted = sys.argv[1:6]
+wanted = json.loads(wanted)
+KEEP = ("triage", "todo", "ready", "blocked", "review", "done")
+with kbc.connect_closing(board=board or None) as conn:
+    with kb.write_txn(conn):
+        row = conn.execute("SELECT status FROM tasks WHERE id = ?", (task,)).fetchone()
+        if row is None:
+            sys.exit("404 Kartu sudah tidak ada.")
+        if row["status"] != "archived":
+            sys.exit("409 Kartu ini tidak sedang diarsipkan.")
+        with_it = [r["id"] for r in conn.execute(
+            "SELECT t.id FROM task_links l JOIN tasks t ON t.id = l.parent_id "
+            "WHERE l.child_id = ? AND t.status = 'archived' ORDER BY t.created_at", (task,)) if r["id"] in wanted]
+        def first(tid):
+            origin = wanted.get(tid) or ""
+            if origin == "running":
+                return "ready"
+            if origin in KEEP:
+                return origin
+            done = conn.execute("SELECT completed_at FROM tasks WHERE id = ?", (tid,)).fetchone()["completed_at"]
+            return "done" if done else "ready"
+        plan = {tid: first(tid) for tid in [task, *with_it]}
+        if plan[task] != "done":
+            # The card at the top (nothing archived waits on it) is the one to restore.
+            child = conn.execute(
+                "SELECT t.title FROM task_links l JOIN tasks t ON t.id = l.child_id "
+                "WHERE l.parent_id = ? AND t.status = 'archived' ORDER BY EXISTS ("
+                "SELECT 1 FROM task_links l2 JOIN tasks c ON c.id = l2.child_id "
+                "WHERE l2.parent_id = t.id AND c.status = 'archived') LIMIT 1", (task,)).fetchone()
+            if child is not None:
+                title = " ".join(child["title"].split())
+                sys.exit(f'409 "{title}" yang menunggu hasil kartu ini masih diarsipkan. Pulihkan kartu itu; subtugasnya ikut kembali.')
+        for tid, status in plan.items():
+            conn.execute("UPDATE tasks SET status = ?, claim_lock = NULL, claim_expires = NULL, worker_pid = NULL "
+                         "WHERE id = ? AND status = 'archived'", (status, tid))
+        for tid in plan:
+            if plan[tid] in ("todo", "ready"):
+                plan[tid] = "ready" if kb._parents_satisfied(conn, tid) else "todo"
+                conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (plan[tid], tid))
+            kb._append_event(conn, tid, "unarchived", {"status": plan[tid]})
+        kb.add_comment(conn, task, author, note)
+        for tid in with_it:
+            kb.add_comment(conn, tid, author, f"[Dipulihkan oleh {author}] Ikut dipulihkan bersama {task}.")
+print(json.dumps({"restored": [{"id": tid, "status": status} for tid, status in plan.items()]}))
+`
+
+/** Restores an archived card (and the subtasks archived with it); returns each card and its status now. */
+export async function unarchive(id: string, board: string | undefined, input: { note?: unknown; from?: unknown }, actor: Actor, run: Run = systemRun): Promise<{ restored: { id: string; status: string }[] }> {
+  const note = text(input.note, 'Catatan', MAX_TEXT, false)
+  const who = author(actor)
+  const output = await script(run, [UNARCHIVE_SCRIPT, id, board ?? '', who, `[Dipulihkan oleh ${who}]${note ? ` ${note}` : ''}`, JSON.stringify(archivedFrom(input.from))], `hermes kanban ${board ? `--board ${board} ` : ''}unarchive ${id}`)
+  let restored: unknown
+  try {
+    restored = (JSON.parse(output.trim().split('\n').pop() ?? '') as { restored?: unknown }).restored
+  } catch { /* checked below */ }
+  if (!Array.isArray(restored)) throw new WriteError('Hermes tidak mengembalikan hasil pemulihan.', 502)
+  return {
+    restored: restored.flatMap((item) => {
+      const row = (item ?? {}) as { id?: unknown; status?: unknown }
+      return typeof row.id === 'string' && TASK_ID.test(row.id) && typeof row.status === 'string' ? [{ id: row.id, status: row.status }] : []
+    }),
+  }
+}
+
+/**
+ * The attachments `kanban archive --rm` leaves behind in Hermes v0.23.3: the task_attachments rows
+ * and the card's folder under the board's attachments root. Only after the card is gone.
+ * argv: task, board ('' = current).
+ */
+export const ATTACHMENTS_CLEANUP_SCRIPT = `import json, shutil, sys
+from hermes_cli import kanban_db as kb, kanban_db_connect as kbc
+task, board = sys.argv[1:3]
+with kbc.connect_closing(board=board or None) as conn:
+    with kb.write_txn(conn):
+        if conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task,)).fetchone() is not None:
+            sys.exit("409 Kartu ini masih ada di Hermes.")
+        rows = conn.execute("DELETE FROM task_attachments WHERE task_id = ?", (task,)).rowcount
+folder = kb.task_attachments_dir(task, board=board or None)
+found = folder.is_dir()
+if found:
+    shutil.rmtree(folder)
+print(json.dumps({"rows": rows, "folder": found}))
+`
+
+/**
+ * Deletes an archived card for good (`kanban archive --rm`: Hermes refuses anything not archived, so
+ * losing a card takes two deliberate steps), then the attachments Hermes leaves behind. A failed
+ * clean-up does not undo the delete: it is logged for whoever looks after the server.
+ */
+export async function removeArchived(id: string, board: string | undefined, graph: KanbanGraph, attachments: number | null, run: Run = systemRun): Promise<{ title: string; attachments: number | null }> {
+  const card = graph.cards.get(id)
+  if (!card) throw new WriteError('Kartu sudah tidak ada.', 404)
+  if (card.status !== 'archived') throw new WriteError('Arsipkan kartu ini dulu sebelum menghapusnya.', 409)
+  await write(run, board, ['archive', '--rm', id], `archive --rm ${id}`)
+  // null: the count could not be read, so it is cleaned up anyway (nothing to clean is fine).
+  if (attachments !== 0) {
+    await script(run, [ATTACHMENTS_CLEANUP_SCRIPT, id, board ?? ''], `hermes kanban ${board ? `--board ${board} ` : ''}attachments-cleanup ${id}`)
+      .catch((error: unknown) => console.warn(`hermes-bridge: attachments of deleted ${id} were left behind: ${error instanceof Error ? error.message : String(error)}`))
+  }
+  return { title: card.title, attachments }
+}
