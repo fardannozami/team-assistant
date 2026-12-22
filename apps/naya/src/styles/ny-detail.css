@@ -40,8 +40,12 @@
 .ny-summary-bar { border-bottom: 1px solid var(--ny-border); display: grid; gap: var(--ny-space-2); min-width: 0; padding-bottom: var(--ny-space-3); }
 .ny-summary-line { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--ny-text-xs); gap: var(--ny-space-2) var(--ny-space-3); min-width: 0; }
 .ny-summary-bar > .ny-field { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
-.ny-summary-bar > .ny-field > .ny-label { color: var(--ny-text-muted); flex: none; font-size: var(--ny-text-xs); }
+.ny-summary-bar > .ny-field > .ny-label-row { flex: none; }
+.ny-summary-bar > .ny-field .ny-label { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
 .ny-summary-bar > .ny-field > :is(.ny-field-select, .ny-skeleton[data-shape="control"]) { flex: 1 1 auto; max-width: 320px; min-width: 0; width: auto; }
+/* The bar is one row: "Menyimpan…" is said (status), not shown; the spinner in the field shows it. */
+.ny-summary-bar .ny-field-status { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.ny-summary-bar > .ny-form-error { font-size: var(--ny-text-xs); }
 .ny-compact-props { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-1) var(--ny-space-2); }
 .ny-compact-props > .ny-accordion-panel { padding-inline: 0; }
 
@@ -115,7 +119,8 @@
 .ny-item-version { color: var(--ny-text-muted); }
 .ny-item-open { flex: none; }
 .ny-item-meta { align-items: end; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-4); }
-.ny-item-meta .ny-field { min-width: 200px; }
+/* One width for "PIC item" whatever its value, so choosing someone (and saving it) never resizes the row. */
+.ny-item-meta .ny-field { flex: 0 1 280px; min-width: 200px; }
 .ny-item-note { background: var(--ny-surface-2); border-radius: var(--ny-radius-sm); color: var(--ny-text); font-size: var(--ny-text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
 .ny-item-note[data-previous] { color: var(--ny-text-muted); }
 .ny-item-actions { display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }

@@ -1,4 +1,5 @@
 import { Info, Lock } from 'lucide-react'
+import { useState } from 'react'
 import type { AgentName } from '../../../agent-name.ts'
 import { Accordion, Avatar, Badge, CARD_ICON, IconButton, Skeleton, Tooltip, type BadgeTone } from '../../../components/ny-ui/index.ts'
 import { avatarTone, TEAM_TONE } from '../../../components/ny-ui/avatar-tone.ts'
@@ -67,10 +68,21 @@ export interface RailProps {
   picInSummary?: boolean
 }
 
-/** "Ganti PIC": the card's PIC (a person, a whole team, or automatic from the pool). */
+/**
+ * "Ganti PIC": the card's PIC (a person, a whole team, or automatic from the pool). Saves on change: only this
+ * field waits ("Menyimpan…", spinner) until the card shows the new PIC; a refusal is said under it.
+ */
 function ChangePic({ checklist, people, mutate }: Pick<RailProps, 'people' | 'mutate'> & { checklist: Checklist }) {
-  return <PicPicker label="Ganti PIC" value={checklist.pic ?? (checklist.group ? teamPic(checklist.group) : null)} people={people} autoPool={checklist.pool} teams
-    onChange={(next) => void mutate('pic', { pic: next })}/>
+  const [error, setError] = useState<string>()
+  const change = async (pic: string | null) => {
+    setError(undefined)
+    const result = await mutate('pic', { pic })
+    if (!result.ok) setError(result.message)
+  }
+  return <>
+    <PicPicker label="Ganti PIC" value={checklist.pic ?? (checklist.group ? teamPic(checklist.group) : null)} people={people} autoPool={checklist.pool} teams onChange={change}/>
+    {error && <p className="ny-form-error" role="alert">{error}</p>}
+  </>
 }
 
 /**

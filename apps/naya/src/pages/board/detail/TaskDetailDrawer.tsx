@@ -1,5 +1,5 @@
 import { ArrowLeft, Lock } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentName } from '../../../agent-name.ts'
 import { apiPost, useMe } from '../../../access.ts'
 import { Accordion, Badge, CARD_ICON, Dialog, Skeleton } from '../../../components/ny-ui/index.ts'
@@ -18,7 +18,7 @@ import { InstructionSection } from './InstructionSection.tsx'
 import { PropertyRail, PropertySummaryBar } from './PropertyRail.tsx'
 import { ResultAttachments, ResultDownloads, ResultMarkdownViewer } from './ResultSection.tsx'
 import { TaskActivityTabs } from './TaskActivityTabs.tsx'
-import { useTaskDetail } from './use-task-detail.ts'
+import { createReloadGate, useTaskDetail } from './use-task-detail.ts'
 
 /** Said (to screen readers) while the drawer reads a card for the first time; the skeleton shows it on screen. */
 export const DETAIL_LOADING = 'Memuat detail tugas…'
@@ -42,7 +42,9 @@ export const DETAIL_LOADING = 'Memuat detail tugas…'
  *
  * Loading: until the card has answered, both columns are skeletons shaped like their sections (the header keeps
  * what the board already knows; only a card the board does not know shows a placeholder title). After that, a
- * part still reading (checklist, comments, downloads) holds a skeleton of its own while the rest is usable.
+ * part still reading (checklist, comments, downloads) holds a skeleton of its own while the rest is usable. An
+ * action (`mutate`) waits for the card to be read again before it lets go, so its button turns until the result
+ * is on screen; what is shown is kept meanwhile, so nothing jumps and the scroll position stays.
  */
 export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, onClose, onChanged, onDeleted, returnFocus }: {
   task: Task
@@ -63,21 +65,32 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   const people = usePeople()
   const compact = useMediaQuery(COMPACT)
   const [version, setVersion] = useState(0)
+  const latest = useRef(0)
+  const [reloads] = useState(createReloadGate)
   const [dirty, setDirty] = useState(false)
   const [notice, setNotice] = useState<{ key: string; value: Notice }>()
   // The cards opened before this one in the same panel, the latest last.
   const [trail, setTrail] = useState<{ id: string; title: string }[]>([])
-  const { detail, loading, unavailable, teamComments, commentsLoading, commentsFailed, checklist, checklistLoading, checklistFailed } = useTaskDetail(task, version)
+  const { detail, loading, unavailable, teamComments, commentsLoading, commentsFailed, checklist, checklistLoading, checklistFailed, settledVersion } = useTaskDetail(task, version)
 
   const key = `${task.board ?? ''}/${task.id ?? task.title}`
+  // An action lets go once the card has been read again after it, or when the drawer leaves this card.
+  useEffect(() => { reloads.release(settledVersion) }, [reloads, settledVersion])
+  useEffect(() => () => reloads.release(Infinity), [reloads, key])
   const status = detail?.status ?? task.status
   const title = detail?.title ?? task.title
-  // One request per action: when it succeeds the drawer reads the card again and the board refreshes.
+  // One request per action: when it succeeds the drawer reads the card again and the board refreshes. It resolves
+  // once that read is on screen, so the caller's button turns until then (and is never clickable on the old state).
   const mutate: Mutate = useCallback(async <T,>(path: string, body: Record<string, unknown> = {}) => {
     const result = await apiPost<T>(`/api/tasks/${encodeURIComponent(task.id ?? '')}/${path}`, { ...body, ...(task.board ? { board: task.board } : {}) })
-    if (result.ok) { setVersion((value) => value + 1); onChanged() }
+    if (result.ok) {
+      const next = ++latest.current
+      setVersion(next)
+      onChanged()
+      await reloads.wait(next)
+    }
     return result
-  }, [task.id, task.board, onChanged])
+  }, [task.id, task.board, onChanged, reloads])
   const openTask = (id: string) => {
     if (task.id && id !== task.id) setTrail((cards) => [...cards, { id: task.id!, title }])
     onOpenTask(id)
