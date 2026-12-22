@@ -185,6 +185,16 @@
 .ny-ui-avatar[data-tone="5"] { background: var(--ny-avatar-5-bg); color: var(--ny-avatar-5-fg); }
 .ny-ui-avatar[data-tone="6"] { background: var(--ny-avatar-6-bg); color: var(--ny-avatar-6-fg); }
 
+/* ---------- Brand mark (NAYA icon + word; BrandMark in brand.tsx) ---------- */
+
+.ny-logo { align-items: center; color: var(--ny-text); display: inline-flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-logo-icon { display: block; flex: none; height: 24px; object-fit: contain; width: 24px; }
+.ny-logo[data-size="28"] .ny-logo-icon { height: 28px; width: 28px; }
+.ny-logo-text { display: grid; gap: 3px; min-width: 0; }
+.ny-logo-word { color: var(--ny-text); font: 800 var(--ny-text-md)/1 var(--ny-font-sans); letter-spacing: .1em; white-space: nowrap; }
+.ny-logo[data-size="28"] .ny-logo-word { font-size: var(--ny-text-lg); }
+.ny-logo-sub { color: var(--ny-text-muted); font: 600 10px/1 var(--ny-font-sans); letter-spacing: .14em; white-space: nowrap; }
+
 /* ---------- Skeleton ---------- */
 
 .ny-skeleton { animation: ny-pulse 1.4s ease-in-out infinite; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); display: block; height: 12px; }

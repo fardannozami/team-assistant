@@ -37,7 +37,8 @@
 .ny-header-start { flex: 1 1 auto; }
 .ny-header-end { flex: none; }
 .ny-header-trail { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; white-space: nowrap; }
-.ny-app .ny-header-brand { border-radius: var(--ny-radius-sm); color: var(--ny-accent); font: 800 var(--ny-text-md)/1 var(--ny-font-sans); letter-spacing: .1em; padding: var(--ny-space-1) 2px; text-decoration: none; }
+/* Brand: BrandMark (24px NAYA icon + "NAYA" in --ny-text); see "Brand mark" in ny-primitives.css. */
+.ny-app .ny-header-brand { align-items: center; border-radius: var(--ny-radius-sm); color: var(--ny-text); display: inline-flex; flex: none; padding: 2px; text-decoration: none; }
 .ny-header-sep { color: var(--ny-text-dim); }
 .ny-header-page { color: var(--ny-text); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
@@ -78,9 +79,7 @@
 .ny-app .ny-drawer { background: var(--ny-drawer-bg); border: 0; border-right: 1px solid var(--ny-border); bottom: 0; box-shadow: var(--ny-shadow-drawer); box-sizing: border-box; color: var(--ny-text); display: flex; flex-direction: column; font: 400 var(--ny-text-md)/1.4 var(--ny-font-sans); gap: var(--ny-space-5); left: 0; overflow-y: auto; padding: var(--ny-space-4) var(--ny-space-3); position: fixed; top: 0; width: min(300px, 86vw); z-index: var(--ny-z-drawer); }
 .ny-app .ny-drawer[hidden] { display: none; }
 .ny-drawer-head { align-items: center; display: flex; gap: var(--ny-space-2); justify-content: space-between; padding-left: var(--ny-space-2); }
-.ny-app .ny-brand { border-radius: var(--ny-radius-sm); display: grid; gap: 4px; text-decoration: none; }
-.ny-brand-mark { color: var(--ny-accent); font: 800 22px/1 var(--ny-font-sans); letter-spacing: .12em; }
-.ny-brand-sub { color: var(--ny-text-muted); font: 600 10px/1 var(--ny-font-sans); letter-spacing: .16em; }
+.ny-app .ny-brand { border-radius: var(--ny-radius-sm); color: var(--ny-text); display: inline-flex; padding: 2px; text-decoration: none; }
 
 .ny-app .ny-nav { display: grid; gap: 2px; margin: 0; overflow: visible; }
 .ny-app .ny-nav-link { align-items: center; background: transparent; border: 0; border-radius: var(--ny-radius-md); color: var(--ny-text-muted); cursor: pointer; display: flex; font: 500 var(--ny-text-md)/1.2 var(--ny-font-sans); gap: var(--ny-space-3); justify-content: flex-start; min-height: 40px; padding: var(--ny-space-2) 10px; position: relative; text-decoration: none; white-space: normal; }
@@ -114,7 +113,7 @@
   .ny-app .ny-nav-link { min-height: var(--ny-tap); }
   .ny-account-panel { max-width: calc(100vw - 2 * var(--ny-space-2)); min-width: min(240px, calc(100vw - 2 * var(--ny-space-2))); }
 }
-/* Only on very narrow phones (< 360px) does the NAYA mark give way to the page title. */
+/* Only on very narrow phones (< 360px) does the word "NAYA" give way to the page title; the icon stays. */
 @media (max-width: 359px) {
-  .ny-header-brand, .ny-header-sep { display: none; }
+  .ny-header-brand .ny-logo-text { display: none; }
 }
