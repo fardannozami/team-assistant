@@ -6,8 +6,9 @@ import { boardOf } from "./checklist.js";
 
 // Arsip on the Hermes Kanban: Arsipkan and Pulihkan (Owner/Admin/PM), Hapus (Owner/Admin). Hermes
 // keeps the card as `archived` but not the status it had, so its naya_cards row keeps when, by
-// whom and from which status, which Pulihkan gives back. Hapus is only for an archived card and is
-// for good: its rows here go too, and audit_logs keeps who deleted which card.
+// whom and from which status, which Pulihkan gives back. Hapus takes an archived card, or a done one
+// straight from Selesai (the bridge refuses either while another card still waits on it), and is for
+// good: its rows here go too, and audit_logs keeps who deleted which card and from which status.
 
 const db = createDbClient(
   process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant",
@@ -87,6 +88,11 @@ async function forget(workspaceId: string, board: string, id: string) {
       .update(nayaDiscussions)
       .set({ taskId: null, updatedAt: now })
       .where(and(eq(nayaDiscussions.workspaceId, workspaceId), or(eq(nayaDiscussions.board, board), isNull(nayaDiscussions.board)), eq(nayaDiscussions.taskId, id)));
+    // A split card's item that checked this subtask's result stays, read as the card's own (no sub-card to open).
+    await tx
+      .update(nayaChecklistItems)
+      .set({ sourceTaskId: null, updatedAt: now })
+      .where(and(eq(nayaChecklistItems.workspaceId, workspaceId), eq(nayaChecklistItems.board, board), eq(nayaChecklistItems.sourceTaskId, id)));
     // The card it continued may be continued again.
     await tx
       .update(nayaCards)
@@ -96,7 +102,7 @@ async function forget(workspaceId: string, board: string, id: string) {
   });
 }
 
-/** Deletes an archived card for good, in Hermes and here. */
+/** Deletes an archived or done card for good, in Hermes and here. */
 export async function deleteCard(workspaceId: string, id: string, board: string | undefined) {
   const key = boardOf(board);
   let removed: Awaited<ReturnType<typeof bridge.remove>>;
@@ -104,9 +110,10 @@ export async function deleteCard(workspaceId: string, id: string, board: string 
     removed = await bridge.remove(id, board);
   } catch (error) {
     if (!isGone(error)) throw error;
-    // Gone from Hermes already: a card archived here was deleted before its rows were, so they go now.
-    const [row] = await db.select({ archivedAt: nayaCards.archivedAt }).from(nayaCards).where(cardKey(workspaceId, key, id)).limit(1);
-    if (row?.archivedAt) await forget(workspaceId, key, id);
+    // Gone from Hermes already (deleted there before its rows here went, e.g. a clean-up that failed
+    // half way): whatever Naya still keeps of it goes now. An id it never had stays a plain 404.
+    const [row] = await db.select({ id: nayaCards.id }).from(nayaCards).where(cardKey(workspaceId, key, id)).limit(1);
+    if (row) await forget(workspaceId, key, id);
     throw new HttpError(404, GONE);
   }
   await forget(workspaceId, key, id);
