@@ -68,6 +68,20 @@
 .ny-spin { animation: ny-spin .8s linear infinite; }
 @keyframes ny-spin { to { transform: rotate(360deg); } }
 
+/* ---------- Spinner (ny-ui Spinner: lucide Loader2, currentColor) and the loading button ----------
+   Button `loading`: disabled + aria-busy, and exactly the size it had. With an icon the spinner takes the icon's
+   place (same 16px, still the first svg, so the icon padding holds). Without one the label stays, transparent
+   but still the accessible name, to hold the width, and the spinner sits in the middle: an absolutely positioned
+   child of a flex container is placed as if it were its only item, so the button's own centring puts it there
+   (no position on the button, which some buttons set themselves). The running button keeps full colour while its
+   disabled siblings fade, so it is clear which action runs; the spinner is the variant's text colour. */
+.ny-spinner { animation: ny-spin .8s linear infinite; flex: none; }
+.ny-btn[data-loading] { cursor: progress; opacity: 1; }
+.ny-btn > svg.ny-btn-spinner { color: currentColor; }
+.ny-btn[data-loading="overlay"] { -webkit-text-fill-color: transparent; }
+.ny-btn[data-loading="overlay"] > :not(.ny-btn-overlay) { opacity: 0; }
+.ny-btn-overlay { align-items: center; color: inherit; display: inline-flex; justify-content: center; pointer-events: none; position: absolute; }
+
 /* ---------- Icon button (square, label in aria-label + Tooltip) ---------- */
 
 .ny-icon-btn { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--ny-radius-control); box-sizing: border-box; color: var(--ny-text-muted); cursor: pointer; display: inline-flex; flex: none; height: var(--ny-control-h); justify-content: center; padding: 0; transition: background-color var(--ny-duration-fast) var(--ny-ease), color var(--ny-duration-fast) var(--ny-ease), border-color var(--ny-duration-fast) var(--ny-ease); width: var(--ny-control-h); }
@@ -83,6 +97,8 @@
 .ny-input:hover:not(:focus), .ny-textarea:hover:not(:focus) { border-color: var(--ny-text-muted); }
 .ny-input::placeholder, .ny-textarea::placeholder { color: var(--ny-text-dim); opacity: 1; }
 .ny-input[aria-invalid="true"] { border-color: var(--ny-danger-line); }
+/* A note being sent: the text stays, read only, until the request is over. */
+.ny-textarea[readonly][data-locked] { background: var(--ny-surface-2); color: var(--ny-text-muted); cursor: progress; }
 .ny-input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 .ny-input-wrap { align-items: center; display: inline-flex; min-width: 0; position: relative; }
 .ny-input-wrap > .ny-input { width: 100%; }
@@ -99,6 +115,10 @@
 .ny-select-trigger:hover { background: var(--ny-surface-3); }
 .ny-select-trigger[data-placeholder] { color: var(--ny-text-dim); }
 .ny-select-trigger[data-disabled] { cursor: not-allowed; opacity: .55; }
+/* Saving (Select `pending`): locked but not faded, the value just picked, a spinner where the chevron was. */
+.ny-select-trigger[data-pending] { cursor: progress; opacity: 1; }
+.ny-select-trigger[data-pending]:hover { background: var(--ny-surface); }
+.ny-select-trigger[data-pending] .ny-select-chevron { color: var(--ny-primary); }
 /* line-height above 1 so descenders (g, y, p) are not clipped by overflow: hidden. */
 .ny-select-value { line-height: 1.3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ny-select-chevron { color: var(--ny-text-muted); display: inline-flex; transition: transform var(--ny-duration-fast) var(--ny-ease); }
@@ -110,6 +130,9 @@
 .ny-select-item[data-state="checked"] { font-weight: 600; }
 .ny-select-item[data-disabled] { color: var(--ny-text-dim); cursor: not-allowed; }
 .ny-select-check { color: var(--ny-primary); display: inline-flex; }
+/* SelectField: "Menyimpan…" (or a quiet note) at the end of the label row, on the label's line. */
+.ny-field-status { color: var(--ny-text-muted); flex: none; font: 500 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: normal; white-space: nowrap; }
+.ny-field[data-pending] .ny-field-status { color: var(--ny-primary); }
 .ny-select-label { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.2 var(--ny-font-sans); letter-spacing: .06em; padding: var(--ny-space-2) 10px var(--ny-space-1); text-transform: uppercase; }
 
 /* ---------- Accordion (a heading button and a hidden panel; no library) ---------- */
@@ -198,6 +221,14 @@
 /* ---------- Skeleton ---------- */
 
 .ny-skeleton { animation: ny-pulse 1.4s ease-in-out infinite; background: var(--ny-surface-3); border-radius: var(--ny-radius-sm); display: block; height: 12px; }
+.ny-skeleton[data-shape="control"] { border-radius: var(--ny-radius-control); height: var(--ny-control-h); }
+.ny-skeleton[data-shape="circle"] { border-radius: 50%; }
+
+/* Reduced motion: the spinner stands still and the skeletons stop pulsing (the legacy global rule in
+   office-room.css only shortens animations; these say it outright). */
+@media (prefers-reduced-motion: reduce) {
+  .ny-spinner, .ny-spin, .ny-skeleton, .ny-skeleton-dot { animation: none; }
+}
 
 /* ---------- Phones: 44px tap targets on the whole control scale ---------- */
 
@@ -205,6 +236,7 @@
   .ny-btn, .ny-input, .ny-select-trigger, .ny-tabs-trigger { height: var(--ny-tap); }
   .ny-icon-btn { height: var(--ny-tap); width: var(--ny-tap); }
   .ny-select-item { min-height: var(--ny-tap); }
+  .ny-skeleton[data-shape="control"] { height: var(--ny-tap); }
   .ny-input-clear { height: 32px; width: 32px; }
   .ny-modal[data-variant="center"], .ny-modal[data-variant="center"].ny-modal--lg { border: 0; border-radius: 0; height: 100dvh; left: 0; max-height: none; top: 0; transform: none; width: 100%; }
   .ny-modal[data-variant="center"][data-state="open"] { animation: ny-fade-in var(--ny-duration) var(--ny-ease); }
