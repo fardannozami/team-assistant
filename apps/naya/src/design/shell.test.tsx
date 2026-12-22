@@ -55,6 +55,13 @@ describe('menu drawer contract', () => {
     expect(markup).not.toMatch(/[⌂✓▦◎▶◈◆⚙✕↗]/u)
     expect(markup.match(/<svg/g)?.length).toBe(labels.length + 2) // one per page, close, daily
   })
+
+  it('heads the drawer with the 28px NAYA icon, the word NAYA and DIGDAYA AI STUDIO, linking to Kantor', () => {
+    const markup = render(true)
+    expect(markup).toMatch(/<a class="ny-brand" href="#\/office"><span class="ny-logo" data-size="28"><img class="ny-logo-icon" src="[^"]*NAYA-icon[^"]*\.webp" alt="Naya" width="28" height="28" decoding="async"\/>/)
+    expect(markup).toContain('<span class="ny-logo-word" aria-hidden="true">NAYA</span><span class="ny-logo-sub">DIGDAYA AI STUDIO</span>')
+    expect(markup).not.toContain('ny-brand-mark')
+  })
 })
 
 describe('top bar', () => {
@@ -66,6 +73,14 @@ describe('top bar', () => {
     expect(markup).toContain('aria-controls="app-sidebar"')
     expect(markup).toContain('aria-label="Buka menu"')
     expect(markup).toContain('Papan Tugas')
+  })
+
+  it('shows the 24px NAYA icon and word as the link home, the same in both themes', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const markup = render(theme)
+      expect(markup).toMatch(/<a class="ny-header-brand" href="#\/office" aria-label="Naya, ke Kantor"><span class="ny-logo" data-size="24"><img class="ny-logo-icon" src="[^"]*NAYA-icon[^"]*\.webp" alt="Naya" width="24" height="24" decoding="async"\/>/)
+      expect(markup).toContain('<span class="ny-logo-word" aria-hidden="true">NAYA</span></span></span></a>')
+    }
   })
 
   it('offers the opposite theme', () => {

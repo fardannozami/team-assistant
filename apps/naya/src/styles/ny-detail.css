@@ -40,8 +40,12 @@
 .ny-summary-bar { border-bottom: 1px solid var(--ny-border); display: grid; gap: var(--ny-space-2); min-width: 0; padding-bottom: var(--ny-space-3); }
 .ny-summary-line { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--ny-text-xs); gap: var(--ny-space-2) var(--ny-space-3); min-width: 0; }
 .ny-summary-bar > .ny-field { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
-.ny-summary-bar > .ny-field > .ny-label { color: var(--ny-text-muted); flex: none; font-size: var(--ny-text-xs); }
-.ny-summary-bar > .ny-field > .ny-field-select { flex: 1 1 auto; max-width: 320px; min-width: 0; width: auto; }
+.ny-summary-bar > .ny-field > .ny-label-row { flex: none; }
+.ny-summary-bar > .ny-field .ny-label { color: var(--ny-text-muted); font-size: var(--ny-text-xs); }
+.ny-summary-bar > .ny-field > :is(.ny-field-select, .ny-skeleton[data-shape="control"]) { flex: 1 1 auto; max-width: 320px; min-width: 0; width: auto; }
+/* The bar is one row: "Menyimpan…" is said (status), not shown; the spinner in the field shows it. */
+.ny-summary-bar .ny-field-status { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.ny-summary-bar > .ny-form-error { font-size: var(--ny-text-xs); }
 .ny-compact-props { background: var(--ny-surface-2); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-md); padding: var(--ny-space-1) var(--ny-space-2); }
 .ny-compact-props > .ny-accordion-panel { padding-inline: 0; }
 
@@ -115,7 +119,8 @@
 .ny-item-version { color: var(--ny-text-muted); }
 .ny-item-open { flex: none; }
 .ny-item-meta { align-items: end; display: flex; flex-wrap: wrap; gap: var(--ny-space-1) var(--ny-space-4); }
-.ny-item-meta .ny-field { min-width: 200px; }
+/* One width for "PIC item" whatever its value, so choosing someone (and saving it) never resizes the row. */
+.ny-item-meta .ny-field { flex: 0 1 280px; min-width: 200px; }
 .ny-item-note { background: var(--ny-surface-2); border-radius: var(--ny-radius-sm); color: var(--ny-text); font-size: var(--ny-text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-2) var(--ny-space-3); white-space: pre-wrap; }
 .ny-item-note[data-previous] { color: var(--ny-text-muted); }
 .ny-item-actions { display: flex; flex-wrap: wrap; gap: var(--ny-space-2); }
@@ -187,6 +192,29 @@
 .ny-rail-accordion { margin-top: calc(-1 * var(--ny-space-2)); }
 .ny-continue { display: grid; gap: var(--ny-space-2); }
 
+/* ---------- Loading: skeletons shaped like the sections they stand for (DetailSkeleton.tsx) ----------
+   Each keeps the height of what it stands for (a 22px text line, an 18px step, the control scale), so the real
+   section takes its place without a jump. The pulse and its reduced-motion stop: ny-primitives.css. */
+.ny-skel-main { display: flex; flex-direction: column; gap: var(--ny-space-5); }
+.ny-skel-lines { display: grid; gap: 10px; padding: 5px 0; }
+.ny-skel-row { align-items: center; display: flex; gap: var(--ny-space-2); min-width: 0; }
+.ny-skel-status { min-height: 28px; }
+.ny-skel-steps { display: grid; gap: 2px; }
+.ny-skel-props { display: grid; gap: var(--ny-space-2); }
+.ny-skel-props > .ny-skel-row { display: grid; gap: var(--ny-space-3); grid-template-columns: 80px minmax(0, 1fr); min-height: 18px; }
+.ny-skel-field > .ny-skeleton:first-child { margin: 2px 0 3px; }
+.ny-skel-item .ny-item-head { min-height: 21px; }
+.ny-skel-item .ny-skel-hint { margin: 3px 0; }
+.ny-skel-tabs { align-items: center; border-bottom: 1px solid var(--ny-border); box-sizing: border-box; display: flex; gap: var(--ny-space-5); height: calc(var(--ny-control-h) + 1px); padding: 0 var(--ny-space-3); }
+.ny-skel-banner { border-radius: var(--ny-radius-md); }
+.ny-task-sheet .ny-modal-title .ny-skel-title { margin: 3px 0 2px; }
+.ny-skel-header-action { width: 104px; }
+/* The comment count while the comments load: a pulsing badge of one digit's width (no number yet). */
+.ny-tab-badge[data-loading] { animation: ny-pulse 1.4s ease-in-out infinite; color: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  .ny-tab-badge[data-loading] { animation: none; }
+}
+
 /* The drawer's own hints (the board's .ny-hint is 12px muted already). */
 .ny-task-sheet .ny-hint { overflow-wrap: anywhere; }
 .ny-task-sheet .ny-link-button { overflow-wrap: anywhere; }
@@ -211,7 +239,8 @@
   .ny-task-sheet .ny-modal-close { height: 40px; min-height: 36px; min-width: 36px; width: 40px; }
   .ny-task-sheet .ny-modal-title { font-size: 16px; grid-column: 1 / -1; grid-row: 2; line-height: 1.35; overflow-wrap: anywhere; }
   .ny-drawer-compact { padding: var(--ny-space-3) var(--ny-space-4) var(--ny-space-7); }
-  .ny-summary-bar > .ny-field > .ny-field-select { max-width: none; }
+  .ny-summary-bar > .ny-field > :is(.ny-field-select, .ny-skeleton[data-shape="control"]) { max-width: none; }
+  .ny-task-sheet .ny-skel-header-action { height: 36px; width: 36px; }
   .ny-attach-remove { height: 28px; width: 28px; }
   /* Activity tabs share the row by their content, on one line each. */
   .ny-activity .ny-tabs-list { gap: var(--ny-space-1); overflow-x: visible; }

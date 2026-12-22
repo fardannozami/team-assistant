@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Skeleton } from '../../../components/ny-ui/index.ts'
 import { Markdown } from '../../../markdown.tsx'
 import { instructionIsLong } from './detail-model.ts'
 
@@ -17,6 +18,8 @@ export function InstructionSection({ body, folded, loading }: { body: string | u
         <div id={`${id}-body`} className="ny-instruction" data-folded={fold || undefined}><Markdown className="ny-prose" text={body}/></div>
         {folded && instructionIsLong(body) && <button type="button" className="ny-link-button" aria-expanded={expanded} aria-controls={`${id}-body`} onClick={() => setExpanded((value) => !value)}>{expanded ? 'Ringkas' : 'Tampilkan semua'}</button>}
       </>
-      : <p className="ny-hint">{loading ? 'Memuat instruksi…' : 'Tidak ada instruksi tambahan selain judul.'}</p>}
+      : loading
+        ? <div className="ny-skel-lines" aria-busy="true"><span className="ny-sr-only">Memuat instruksi…</span>{['96%', '88%', '64%'].map((width) => <Skeleton key={width} width={width} height={12}/>)}</div>
+        : <p className="ny-hint">Tidak ada instruksi tambahan selain judul.</p>}
   </section>
 }

@@ -4,9 +4,14 @@
 
    Light (default, also when the attribute is missing): cool, Trello-like surfaces with white cards.
    Dark: NAYA DIGDAYA AI STUDIO — neutral charcoal in clear elevation steps, warm NAYA amber, calm emerald for actions.
-   Text pairs are checked for WCAG AA (≥ 4.5:1; borders of controls, focus and status lines ≥ 3:1). */
+   Text pairs are checked for WCAG AA (≥ 4.5:1; borders of controls, focus and status lines ≥ 3:1).
 
-:root {
+   .ny-theme-light pins the light values on one subtree (the sign-in page) whatever data-theme says: the
+   values are declared on that element, so they win over the dark ones it would inherit from <html>.
+   It reads nothing from and writes nothing to the stored theme choice. */
+
+:root,
+.ny-theme-light {
   /* Surfaces */
   --ny-bg: #f3f5f8;
   --ny-board-bg: #eef1f5;

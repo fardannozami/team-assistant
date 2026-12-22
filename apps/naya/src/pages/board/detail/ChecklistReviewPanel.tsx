@@ -21,6 +21,10 @@ import { PicPicker } from './PicPicker.tsx'
  * back. There is no "approve all": the card only moves once nobody is still checking. A reviewer can
  * decide any item; an item's PIC (or anyone of a team card's team, for items without PIC) decides theirs.
  * An item made by its own sub-card (`sourceTaskId`) opens that card under the same panel.
+ *
+ * Every item waits on its own (`ItemAction`): only the button that was pressed turns, the other actions of that
+ * item are locked so nothing is sent twice, and the other items stay as they are. A note being sent stays in its
+ * box, read only, until the card shows the decision.
  */
 export function ChecklistReviewPanel({ checklist, mutate, onOpenTask }: { checklist: Checklist; mutate: Mutate; onOpenTask?: (id: string) => void }) {
   const me = useMe()
@@ -38,7 +42,7 @@ export function ChecklistReviewPanel({ checklist, mutate, onOpenTask }: { checkl
     setNotice(result.ok ? { ok: true, text: decisionMessage(result.data.outcome, next) } : { ok: false, text: result.message })
     return result.ok
   }
-  const reassign = async (item: ChecklistItem, pic: string | null) => {
+  const reassign = async (item: ChecklistItem, pic: string | null): Promise<void> => {
     setNotice(undefined)
     const result = await mutate(`checklist/${encodeURIComponent(item.id)}/pic`, { pic })
     if (!result.ok) setNotice({ ok: false, text: result.message })
@@ -53,7 +57,7 @@ export function ChecklistReviewPanel({ checklist, mutate, onOpenTask }: { checkl
     {items.length > 0 && !open && <p className="ny-hint">{closedChecklistHint(status)}</p>}
     {items.length > 0 && <ul className="ny-checklist-items">{items.map((item) => <ChecklistItemRow key={item.id} item={item} open={open} people={people} canAssign={assign}
       canDecide={mayDecide(item, { employeeId: me.user.employeeId, canReview: me.can.review, group: checklist.group, myPool })}
-      onAssign={(pic) => void reassign(item, pic)} onDecide={(next, note) => decide(item, next, note)} onOpen={onOpenTask}/>)}</ul>}
+      onAssign={(pic) => reassign(item, pic)} onDecide={(next, note) => decide(item, next, note)} onOpen={onOpenTask}/>)}</ul>}
     {open && items.length > 0 && <p className="ny-hint">Kartu baru maju setelah semua item diputuskan: semua Selesai menutup kartu; Feedback dan Ditolak dikirim ke agent beserta catatannya.</p>}
     {notice && <p className={notice.ok ? 'ny-form-success' : 'ny-form-error'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}
   </section>
@@ -61,29 +65,37 @@ export function ChecklistReviewPanel({ checklist, mutate, onOpenTask }: { checkl
 
 type NoteMode = 'feedback' | 'rejected'
 
+/** What an item is busy with: a decision (Batalkan keputusan is `undo`) or a new PIC. */
+export type ItemAction = 'done' | 'feedback' | 'rejected' | 'undo' | 'pic'
+const actionOf = (status: ChecklistStatus): ItemAction => (status === 'in_progress' ? 'undo' : status)
+
 function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, onDecide, onOpen }: {
   item: ChecklistItem
   open: boolean
   people: Member[]
   canAssign: boolean
   canDecide: boolean
-  onAssign: (pic: string | null) => void
+  onAssign: (pic: string | null) => Promise<void>
   onDecide: (status: ChecklistStatus, note?: string) => Promise<boolean>
   onOpen?: (id: string) => void
 }) {
   const ids = useId()
   const [mode, setMode] = useState<NoteMode>()
   const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
+  // The one request this item is waiting for, if any.
+  const [running, setRunning] = useState<ItemAction>()
+  const busy = running !== undefined
   const images = useImageAttachments()
   useDraft(`item-${item.id}`, Boolean(note.trim() || images.ids.length))
   const pic = people.find((person) => person.id === item.picEmployeeId)
   // The blueprint names who reviews each agent's work; shown as a hint next to the PIC.
   const reviewer = rosterAgent(item.agent)?.pic
+  const run = async <T,>(action: ItemAction, work: () => Promise<T>): Promise<T> => {
+    setRunning(action)
+    try { return await work() } finally { setRunning(undefined) }
+  }
   const decide = async (status: ChecklistStatus, text?: string) => {
-    setBusy(true)
-    const ok = await onDecide(status, text)
-    setBusy(false)
+    const ok = await run(actionOf(status), () => onDecide(status, text))
     if (ok) { setMode(undefined); setNote(''); images.clear() }
   }
   const submit = (event: FormEvent) => {
@@ -101,7 +113,7 @@ function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, 
     </div>
     <div className="ny-item-meta">
       {canAssign && open
-        ? <PicPicker label="PIC item" value={item.picEmployeeId} people={people} onChange={onAssign} disabled={busy}/>
+        ? <PicPicker label="PIC item" value={item.picEmployeeId} people={people} onChange={(pic) => run('pic', () => onAssign(pic))} disabled={busy && running !== 'pic'}/>
         : <span className="ny-hint">PIC: {pic?.name ?? (item.picEmployeeId ?? 'belum ada')}</span>}
       {item.agent && <span className="ny-hint">dikerjakan {agentLabel(item.agent)}{reviewer && reviewer !== 'PIC kartu' ? ` · review oleh ${reviewer}` : ''}</span>}
       {item.handedAt && !decided && <span className="ny-hint">diserahkan {formatRelative(item.handedAt)}</span>}
@@ -113,21 +125,22 @@ function ChecklistItemRow({ item, open, people, canAssign, canDecide, onAssign, 
     {open && canDecide && <div className="ny-item-actions" role="group" aria-label={`Keputusan untuk ${item.title}`}>
       {!decided
         ? <>
-          <Button variant="primary" disabled={busy} icon={<Check {...CONTROL_ICON}/>} onClick={() => void decide('done')}>Selesai</Button>
+          <Button variant="primary" loading={running === 'done'} loadingLabel="Menyimpan…" disabled={busy} icon={<Check {...CONTROL_ICON}/>} onClick={() => void decide('done')}>Selesai</Button>
           <Button variant="warning" pressed={mode === 'feedback'} disabled={busy} icon={<MessageSquareWarning {...CONTROL_ICON}/>} onClick={() => setMode(mode === 'feedback' ? undefined : 'feedback')}>Feedback</Button>
           <Button variant="danger" pressed={mode === 'rejected'} disabled={busy} icon={<X {...CONTROL_ICON}/>} onClick={() => setMode(mode === 'rejected' ? undefined : 'rejected')}>Ditolak</Button>
         </>
-        : <Button disabled={busy} icon={<Undo2 {...CONTROL_ICON}/>} onClick={() => void decide('in_progress')}>Batalkan keputusan</Button>}
+        : <Button loading={running === 'undo'} loadingLabel="Membatalkan…" disabled={busy} icon={<Undo2 {...CONTROL_ICON}/>} onClick={() => void decide('in_progress')}>Batalkan keputusan</Button>}
     </div>}
     {mode && !decided && <form className="ny-form ny-item-note-form" onSubmit={submit} noValidate>
       <div className="ny-field">
         <label className="ny-label" htmlFor={`${ids}-note`}>{NOTE_FIELD[mode]}</label>
-        <textarea id={`${ids}-note`} className="ny-textarea" value={note} onChange={(event) => setNote(event.target.value)} onPaste={images.onPaste} maxLength={3600} rows={3} required autoFocus/>
+        <textarea id={`${ids}-note`} className="ny-textarea" value={note} onChange={(event) => setNote(event.target.value)} onPaste={images.onPaste} maxLength={3600} rows={3} required autoFocus
+          readOnly={busy} data-locked={busy || undefined}/>
       </div>
       <AttachImages attachments={images} disabled={busy}/>
       <div className="ny-form-actions ny-form-actions--start">
-        <Button type="submit" variant="primary" disabled={busy || images.busy || !note.trim()}>{busy ? 'Menyimpan…' : 'Simpan'}</Button>
-        <Button onClick={() => setMode(undefined)}>Batal</Button>
+        <Button type="submit" variant="primary" loading={running === mode} loadingLabel="Menyimpan…" disabled={busy || images.busy || !note.trim()}>Simpan</Button>
+        <Button disabled={busy} onClick={() => setMode(undefined)}>Batal</Button>
       </div>
     </form>}
   </li>

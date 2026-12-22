@@ -1,0 +1,76 @@
+/* Sign-in page and session check (LockScreen.tsx). Colours come from ny-tokens.css only.
+
+   The sign-in page is light only: its root carries .ny-theme-light, which declares the light tokens on
+   that element, so it stays light (and the dark-green logo legible) even when <html> is data-theme="dark".
+   It is a fixed, self-scrolling layer over the viewport, so the dark page background behind it never
+   shows (overscroll, short screens). The session check follows the stored theme, like the shell.
+   Rules are scoped under .ny-login / .ny-boot so they win over the global legacy ones (main padding and
+   width, the 42-78px h1, p margins) without editing those files. */
+
+/* ---------- Sign-in page ---------- */
+
+.ny-login {
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: antialiased;
+  background: radial-gradient(120% 60% at 50% 0%, var(--ny-primary-soft) 0%, transparent 70%), var(--ny-bg);
+  box-sizing: border-box;
+  color: var(--ny-text);
+  color-scheme: light;
+  display: flex;
+  flex-direction: column;
+  font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans);
+  font-feature-settings: var(--ny-font-features);
+  inset: 0;
+  margin: 0;
+  max-width: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--ny-space-8) var(--ny-space-4);
+  position: fixed;
+  text-rendering: optimizeLegibility;
+  width: auto;
+}
+/* margin: auto centres the stack and lets it start at the top when the screen is shorter than it. */
+.ny-login-stack { display: grid; gap: var(--ny-space-4); margin: auto; max-width: 400px; min-width: 0; width: 100%; }
+
+.ny-login-card { background: var(--ny-card-bg); border: 1px solid var(--ny-border); border-radius: var(--ny-radius-lg); box-shadow: var(--ny-shadow-card-hover); box-sizing: border-box; display: grid; gap: var(--ny-space-5); min-width: 0; padding: var(--ny-space-6) var(--ny-space-7) var(--ny-space-7); }
+
+/* The logo file is square with its own margin around the mark, so it needs no extra top space. */
+.ny-login-logo { aspect-ratio: 1; display: block; height: auto; justify-self: center; max-width: 100%; width: 160px; }
+
+.ny-login-head { display: grid; gap: var(--ny-space-2); text-align: center; }
+.ny-login .ny-login-title { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.25 var(--ny-font-sans); letter-spacing: -.01em; margin: 0; }
+.ny-login .ny-login-lead { color: var(--ny-text-muted); font: 400 var(--ny-text-md)/1.5 var(--ny-font-sans); margin: 0; text-wrap: pretty; }
+
+/* The #auth_error= message: icon + text (not colour alone), announced as an alert. */
+.ny-login .ny-login-error { align-items: flex-start; background: var(--ny-danger-soft); border: 1px solid var(--ny-danger-line); border-radius: var(--ny-radius-md); color: var(--ny-danger); display: flex; font: 500 var(--ny-text-sm)/1.45 var(--ny-font-sans); gap: var(--ny-space-2); margin: 0; overflow-wrap: anywhere; padding: var(--ny-space-3); }
+.ny-login-error > svg { flex: none; margin-top: 1px; }
+
+/* Primary action: full width, 48px tall (above the 44px touch minimum) on every screen. */
+.ny-login .ny-login-cta { font-size: var(--ny-text-md); gap: var(--ny-space-2); height: 48px; width: 100%; }
+
+.ny-login-alt { border-top: 1px solid var(--ny-border); display: grid; gap: var(--ny-space-2); padding-top: var(--ny-space-4); }
+.ny-login .ny-login-alt-title { color: var(--ny-text-muted); font: 700 var(--ny-text-xs)/1.3 var(--ny-font-sans); letter-spacing: .06em; margin: 0; text-transform: uppercase; }
+.ny-login-alt-list { display: grid; gap: var(--ny-space-2); list-style: none; margin: 0; padding: 0; }
+.ny-login-alt-list li { align-items: flex-start; color: var(--ny-text-muted); display: flex; font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); gap: var(--ny-space-2); }
+.ny-login-alt-list li > svg { color: var(--ny-text-dim); flex: none; margin-top: 3px; }
+.ny-login-alt-list b { color: var(--ny-text); font-weight: 600; }
+.ny-login-alt-list .ny-kbd { white-space: nowrap; }
+
+.ny-login .ny-login-foot { align-items: center; color: var(--ny-text-muted); display: flex; font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); gap: 6px; justify-content: center; margin: 0; text-align: center; }
+.ny-login-foot > svg { color: var(--ny-text-dim); flex: none; }
+
+@media (max-width: 767px) {
+  .ny-login { padding: max(var(--ny-space-6), env(safe-area-inset-top)) max(var(--ny-space-4), env(safe-area-inset-right)) max(var(--ny-space-6), env(safe-area-inset-bottom)) max(var(--ny-space-4), env(safe-area-inset-left)); }
+  .ny-login-card { gap: var(--ny-space-4); padding: var(--ny-space-5) var(--ny-space-5) var(--ny-space-6); }
+  .ny-login-logo { width: 136px; }
+}
+
+/* ---------- Session check (App: me === undefined) ---------- */
+
+.ny-boot { align-items: center; background: var(--ny-bg); box-sizing: border-box; color: var(--ny-text); display: flex; font: 400 var(--ny-text-md)/1.4 var(--ny-font-sans); justify-content: center; margin: 0; max-width: none; min-height: 100vh; min-height: 100dvh; padding: var(--ny-space-4); width: 100%; }
+.ny-boot-inner { display: grid; gap: var(--ny-space-3); justify-items: center; }
+.ny-boot-text { align-items: center; color: var(--ny-text-muted); display: inline-flex; font-size: var(--ny-text-sm); gap: var(--ny-space-2); }
+@media (prefers-reduced-motion: reduce) {
+  .ny-boot .ny-spin { animation: none; }
+}

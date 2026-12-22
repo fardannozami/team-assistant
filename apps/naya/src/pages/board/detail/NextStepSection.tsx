@@ -1,6 +1,6 @@
 import { Code, Palette } from 'lucide-react'
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { Button, CONTROL_ICON, Select } from '../../../components/ny-ui/index.ts'
+import { Button, CONTROL_ICON, SelectField } from '../../../components/ny-ui/index.ts'
 import { NEXT_LABEL, POOL_LABEL, PRESENCE_LABEL } from '../../../format.ts'
 import { loadSnapshot } from '../../../request-state.ts'
 import type { Checklist, Member, NayaPool, NextPlan } from '../../../types.ts'
@@ -30,7 +30,7 @@ export function NextStepSection({ checklist, people, canPlan, isLead, canAssign,
   const { next } = checklist
   const [notice, setNotice] = useState<Notice>()
   if (!next && !checklist.continuedTo) return null
-  const plan = async (body: { step?: NextPlan['step']; pic: string | null }) => {
+  const plan = async (body: PlanChange) => {
     setNotice(undefined)
     const result = await mutate('next', body)
     if (!result.ok) setNotice({ ok: false, text: result.message })
@@ -46,12 +46,20 @@ export function NextStepSection({ checklist, people, canPlan, isLead, canAssign,
   </section>
 }
 
-function PlanEditor({ next, people, canPlan, isLead, onChange }: { next: NextPlan; people: Member[]; canPlan: boolean; isLead: boolean; onChange: (body: { step?: NextPlan['step']; pic: string | null }) => void }) {
-  const choose = canPlan && <div className="ny-field">
-    <span className="ny-label">Setelah review</span>
-    <Select className="ny-field-select" label="Setelah review" value={next.step} onValueChange={(step) => onChange({ step: step as NextPlan['step'], pic: null })}
-      options={(['development', 'design', 'none'] as const).map((step) => ({ value: step, label: NEXT_LABEL[step] }))}/>
-  </div>
+type PlanChange = { step?: NextPlan['step']; pic: string | null }
+
+/**
+ * The team after review and its member. Each saves on change and waits on its own ("Menyimpan…" on that field
+ * only); the other one is locked meanwhile, since a member belongs to the team being changed.
+ */
+function PlanEditor({ next, people, canPlan, isLead, onChange }: { next: NextPlan; people: Member[]; canPlan: boolean; isLead: boolean; onChange: (body: PlanChange) => Promise<void> }) {
+  const [saving, setSaving] = useState<'step' | 'pic'>()
+  const save = async (field: 'step' | 'pic', body: PlanChange) => {
+    setSaving(field)
+    try { await onChange(body) } finally { setSaving(undefined) }
+  }
+  const choose = canPlan && <SelectField label="Setelah review" value={next.step} disabled={saving === 'pic'} onValueChange={(step) => save('step', { step: step as NextPlan['step'], pic: null })}
+    options={(['development', 'design', 'none'] as const).map((step) => ({ value: step, label: NEXT_LABEL[step] }))}/>
   if (next.step === 'none') {
     return <>
       {choose}
@@ -64,7 +72,7 @@ function PlanEditor({ next, people, canPlan, isLead, onChange }: { next: NextPla
   return <>
     {choose}
     {canPlan || isLead
-      ? <PicPicker label={POOL_LABEL[step]} value={next.pic} people={team} autoPool={step} onChange={(pic) => onChange({ pic })}/>
+      ? <PicPicker label={POOL_LABEL[step]} value={next.pic} people={team} autoPool={step} disabled={saving === 'step'} onChange={(pic) => save('pic', { pic })}/>
       : <p className="ny-hint">Dilanjutkan oleh {POOL_LABEL[step]}: <b>{who}</b></p>}
     <p className="ny-hint">{next.pic
       ? `Dipilih: ${who}. Kartu lanjutan langsung diserahkan ke dia.`
@@ -77,7 +85,7 @@ function PlanEditor({ next, people, canPlan, isLead, onChange }: { next: NextPla
 const NO_REPO = 'none'
 
 /** The GitHub repo a development card works in: a new private repo (default), one the workspace has, or none. */
-function RepoSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function RepoSelect({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const [repos, setRepos] = useState<{ fullName: string }[] | null>(null)
   const [failed, setFailed] = useState<string>()
   useEffect(() => {
@@ -90,8 +98,8 @@ function RepoSelect({ value, onChange }: { value: string; onChange: (value: stri
     return () => { active = false }
   }, [])
   return <div className="ny-field">
-    <span className="ny-label">Repo GitHub</span>
-    <Select className="ny-field-select" label="Repo GitHub" value={value || NO_REPO} onValueChange={(next) => onChange(next === NO_REPO ? '' : next)}
+    <SelectField label="Repo GitHub" value={value || NO_REPO} onValueChange={(next) => onChange(next === NO_REPO ? '' : next)} disabled={disabled}
+      status={repos === null && !failed ? 'Memuat daftar repo…' : undefined}
       options={[{ value: 'new', label: 'Buat repo private baru' }, ...(repos ?? []).map((repo) => ({ value: repo.fullName, label: `Lanjut di ${repo.fullName}` })), { value: NO_REPO, label: 'Tanpa repo' }]}/>
     <span className="ny-hint">{failed ? `Daftar repo belum bisa dimuat: ${failed}` : 'Developer yang menerima kartu ini diundang ke repo tersebut dan dikabari alamatnya lewat WhatsApp.'}</span>
   </div>
@@ -121,19 +129,19 @@ function ContinueActions({ checklist, mutate }: { checklist: Checklist; mutate: 
   return <div className="ny-continue">
     <p className="ny-hint">Butuh dikerjakan tim? AI menyusun requirement dari hasil yang sudah Anda setujui, lalu menyerahkannya ke anggota yang tersedia (prioritas yang santai).</p>
     <div className="ny-button-row">
-      <Button pressed={step === 'design'} icon={<Palette {...CONTROL_ICON}/>} onClick={() => setStep(step === 'design' ? undefined : 'design')}>Lanjutkan ke Designer</Button>
-      <Button pressed={step === 'development'} icon={<Code {...CONTROL_ICON}/>} onClick={() => setStep(step === 'development' ? undefined : 'development')}>Lanjutkan ke Developer</Button>
+      <Button pressed={step === 'design'} disabled={busy} icon={<Palette {...CONTROL_ICON}/>} onClick={() => setStep(step === 'design' ? undefined : 'design')}>Lanjutkan ke Designer</Button>
+      <Button pressed={step === 'development'} disabled={busy} icon={<Code {...CONTROL_ICON}/>} onClick={() => setStep(step === 'development' ? undefined : 'development')}>Lanjutkan ke Developer</Button>
     </div>
     {step && <form className="ny-form" onSubmit={submit}>
       <div className="ny-field">
         <label className="ny-label" htmlFor={`${ids}-note`}>Catatan untuk {POOL_LABEL[step].toLowerCase()} <span className="ny-hint-inline">(opsional)</span></label>
-        <textarea id={`${ids}-note`} className="ny-textarea" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} rows={3}
+        <textarea id={`${ids}-note`} className="ny-textarea" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} rows={3} readOnly={busy} data-locked={busy || undefined}
           placeholder={step === 'design' ? 'mis. Fokus versi mobile, ikuti warna brand klien' : 'mis. Pakai stack yang sama dengan proyek X'}/>
       </div>
-      {step === 'development' && <RepoSelect value={repo} onChange={setRepo}/>}
+      {step === 'development' && <RepoSelect value={repo} onChange={setRepo} disabled={busy}/>}
       <div className="ny-form-actions ny-form-actions--start">
-        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Membuat kartu…' : `Buat kartu untuk ${POOL_LABEL[step]}`}</Button>
-        <Button onClick={() => setStep(undefined)}>Batal</Button>
+        <Button type="submit" variant="primary" loading={busy} loadingLabel="Membuat kartu…">{`Buat kartu untuk ${POOL_LABEL[step]}`}</Button>
+        <Button disabled={busy} onClick={() => setStep(undefined)}>Batal</Button>
       </div>
     </form>}
     {notice && <p className={notice.ok ? 'ny-form-success' : 'ny-form-error'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}

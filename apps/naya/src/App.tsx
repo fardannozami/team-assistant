@@ -11,7 +11,7 @@ import { BoardPage } from './pages/board/BoardPage.tsx'
 import { MyTasks } from './pages/MyTasks.tsx'
 import { LOCKED_EVENT, loadMe, MeContext, type Me } from './access.ts'
 import { consumeAuthRedirect, setToken } from './api.ts'
-import { LoginScreen } from './LockScreen.tsx'
+import { LoginScreen, SessionCheck } from './LockScreen.tsx'
 import { usePolling } from './polling.ts'
 import { canOpen, HOME, navigation, pageFromHash, pageLabel, pageSlug, type Page } from './routes.ts'
 import { ThemeProvider, useTheme } from './theme-context.ts'
@@ -113,7 +113,7 @@ export function App() {
     window.addEventListener(LOCKED_EVENT, check)
     return () => { active = false; window.removeEventListener(LOCKED_EVENT, check) }
   }, [])
-  if (me === undefined) return <main className="lock-screen" aria-busy="true"/>
+  if (me === undefined) return <SessionCheck/>
   if (me === null) return <LoginScreen error={authError}/>
   return <MeContext.Provider value={me}><ThemeProvider><Shell me={me} onSignedOut={() => setMe(null)}/></ThemeProvider></MeContext.Provider>
 }

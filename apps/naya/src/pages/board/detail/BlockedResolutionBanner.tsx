@@ -65,12 +65,12 @@ function ResumeForm({ mutate }: { mutate: Mutate }) {
     <div className="ny-field">
       <label className="ny-label" htmlFor={`${ids}-answer`}>Jawaban untuk agent <span className="ny-hint-inline">(opsional)</span></label>
       <textarea id={`${ids}-answer`} className="ny-textarea" value={answer} onChange={(event) => setAnswer(event.target.value)} onPaste={images.onPaste} maxLength={3600} rows={3}
-        placeholder="mis. Target audiens: pemilik UMKM retail di Jawa Timur"/>
+        placeholder="mis. Target audiens: pemilik UMKM retail di Jawa Timur" readOnly={busy} data-locked={busy || undefined}/>
     </div>
     <AttachImages attachments={images} disabled={busy}/>
     <div className="ny-form-actions ny-form-actions--start">
-      <Button type="submit" variant="primary" icon={<RefreshCw {...CONTROL_ICON}/>} disabled={busy || images.busy}>
-        {busy ? 'Mengirim…' : answered ? 'Jawab & Lanjutkan' : 'Lanjutkan tanpa jawaban'}
+      <Button type="submit" variant="primary" icon={<RefreshCw {...CONTROL_ICON}/>} disabled={images.busy} loading={busy} loadingLabel="Mengirim…">
+        {answered ? 'Jawab & Lanjutkan' : 'Lanjutkan tanpa jawaban'}
       </Button>
     </div>
     {notice && <p className={notice.ok ? 'ny-form-success' : 'ny-form-error'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}

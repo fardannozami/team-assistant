@@ -66,11 +66,21 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.uns
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
-/** `answer`: a test's own reply for a request (Arsip's list, a refusal), before the defaults below. */
-async function mount(me: Me, { phone = false, tablet = false, answer }: { phone?: boolean; tablet?: boolean; answer?: (path: string, init?: RequestInit) => Response | undefined } = {}) {
+/**
+ * `answer`: a test's own reply for a request (Arsip's list, a refusal), before the defaults below.
+ * `hold`: a promise that keeps a request on its way until the test settles it (a loading state).
+ */
+async function mount(me: Me, { phone = false, tablet = false, answer, hold }: {
+  phone?: boolean
+  tablet?: boolean
+  answer?: (path: string, init?: RequestInit) => Response | undefined
+  hold?: (path: string, init?: RequestInit) => Promise<void> | undefined
+} = {}) {
   const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: TASKS }, boards: [{ slug: 'default', name: 'Default', current: true, total: TASKS.length }], fetchedAt: '2026-12-15T03:00:00.000Z' }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
+    const waiting = hold?.(path, init)
+    if (waiting) await waiting
     const own = answer?.(path, init)
     if (own) return own
     if (init?.method === 'POST') {
@@ -785,5 +795,250 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
     await mount(STAFF_EMPLOYEE, { answer: archiveAnswers() })
     await openCard('Proposal Toko Maju Jaya')
     expect(drawer()!.querySelector('.ny-archive-card')).toBeNull()
+  })
+})
+
+// Loading states: skeletons shaped like the sections, one spinner on the control that was used (Button `loading`),
+// a saving dropdown that waits on its own (SelectField), and actions that hold until the card shows their result.
+describe('TaskDetailDrawer: loading states', () => {
+  /** A request kept on its way until the test opens it. */
+  const gate = () => { let open!: () => void; const ready = new Promise<void>((resolve) => { open = resolve }); return { ready, open } }
+  const release = async (held: { open: () => void }) => { await act(async () => { held.open() }); await settle() }
+  const postTo = (target: string, held: { ready: Promise<void> }) => (path: string, init?: RequestInit) => (init?.method === 'POST' && path === target ? held.ready : undefined)
+  const spinning = () => [...drawer()!.querySelectorAll<HTMLButtonElement>('button[data-loading]')]
+  const rows = () => [...drawer()!.querySelectorAll<HTMLElement>('.ny-checklist .ny-item')]
+  /** Picks an option of a Radix Select with the keyboard: Enter opens it, Enter on the option picks it. */
+  const choose = async (trigger: HTMLElement, label: string) => {
+    await act(async () => { trigger.focus(); trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) => node.textContent?.includes(label))
+    expect(option, label).toBeDefined()
+    await act(async () => { option!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await settle()
+  }
+  const ARCHIVER = (() => { const can = { ...OWNER.can, archive: true, delete: true }; return { ...OWNER, can } as Me })()
+
+  it('shows a two-column skeleton while the card loads, then holds a skeleton only where a part still loads', async () => {
+    const detail = gate()
+    const rest = gate()
+    await mount(OWNER, { hold: (path, init) => (init?.method === 'POST' ? undefined : path === 'tasks/t_rev' ? detail.ready : path.startsWith('tasks/t_rev/') ? rest.ready : undefined) })
+    await openCard('Proposal Toko Maju Jaya')
+    const sheet = drawer()!
+    // The header keeps what the board already knows; both columns are skeletons shaped like their sections.
+    expect(sheet.querySelector('.ny-modal-title')?.textContent).toBe('Proposal Toko Maju Jaya')
+    const main = () => sheet.querySelector('.ny-drawer-main')!
+    expect(main().getAttribute('aria-busy')).toBe('true')
+    expect(main().querySelector('[role="status"]')?.textContent).toBe('Memuat detail tugas…')
+    const checklist = main().querySelector('[data-skeleton="main"] [data-skeleton="checklist"]')!
+    expect(checklist.textContent).toBe('Checklist Tim')
+    expect(checklist.querySelectorAll('.ny-item')).toHaveLength(3)
+    expect(checklist.getAttribute('aria-hidden')).toBe('true')
+    const rail = sheet.querySelector('.ny-drawer-rail')!
+    expect(rail.getAttribute('aria-busy')).toBe('true')
+    expect([...rail.querySelectorAll('[data-skeleton="rail"] .ny-rail-title')].map((node) => node.textContent)).toEqual(['Status', 'PIC', 'Langkah Berikutnya', 'Ringkasan'])
+    expect(sheet.querySelector('.ny-checklist, [role="tablist"], .ny-steps')).toBeNull()
+
+    // The detail answers: the drawer is usable; the checklist, the plan and the comments still wait in their place.
+    await release(detail)
+    expect(main().hasAttribute('aria-busy')).toBe(false)
+    expect(sheet.querySelector('[data-skeleton="main"], [data-skeleton="rail"]')).toBeNull()
+    expect(sheet.querySelector('.ny-steps [aria-current="step"]')?.textContent).toContain('Review')
+    expect(main().querySelector('[data-skeleton="checklist"]')).not.toBeNull()
+    expect(rail.querySelector('[data-skeleton="next"]')).not.toBeNull()
+    const panel = sheet.querySelector('[role="tabpanel"]')!
+    expect(panel.querySelector('[data-skeleton="comments"]')).not.toBeNull()
+    expect(panel.textContent).not.toContain('Belum ada komentar.')
+    expect(sheet.querySelector('[role="tab"] .ny-tab-badge[data-loading]')?.getAttribute('aria-hidden')).toBe('true')
+
+    await release(rest)
+    expect(sheet.querySelector('[data-skeleton]')).toBeNull()
+    expect(rows()).toHaveLength(3)
+    expect(sheet.querySelector('[role="tabpanel"]')!.textContent).toContain('Tolong cek harga di slide 3')
+  })
+
+  it('shows a placeholder title (and header slot) for a card the board does not know, until it answers', async () => {
+    const detail = gate()
+    await mount(ARCHIVER, { hold: (path, init) => (!init?.method && path === 'tasks/t_missing' ? detail.ready : undefined) })
+    await openCard('Proposal Toko Maju Jaya')
+    await click(buttonIn(drawer()!.querySelector('#ny-rail-related')!.closest('section')!, '#t_missing'))
+    const title = drawer()!.querySelector('.ny-modal-title')!
+    expect(title.textContent).toBe('Memuat detail tugas…')
+    expect(title.querySelector('.ny-skeleton')).not.toBeNull()
+    expect(drawer()!.querySelector('.ny-modal-actions .ny-skel-header-action')).not.toBeNull()
+    expect(drawer()!.querySelector('.ny-archive-card')).toBeNull() // never "Arsipkan" on a card whose status is unknown
+    await release(detail)
+    expect(drawer()!.querySelector('.ny-modal-title')?.textContent).toBe('t_missing')
+    expect(drawer()!.querySelector('.ny-skel-header-action')).toBeNull()
+  })
+
+  it('turns only the pressed decision button; the rest of that item waits, the other items stay as they are', async () => {
+    const decision = gate()
+    let sent = 0
+    await mount(OWNER, { hold: (path, init) => { if (init?.method === 'POST' && path === 'tasks/t_rev/checklist/i1') { sent += 1; return decision.ready } return undefined } })
+    await openCard('Proposal Toko Maju Jaya')
+    const done = buttonIn(rows()[0]!, 'Selesai')!
+    await click(done)
+    await click(done) // a second press while it runs sends nothing
+    expect(sent).toBe(1)
+    expect(spinning()).toEqual([done])
+    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-busy')).toBe('true')
+    expect(done.getAttribute('data-loading')).toBe('icon')
+    expect(done.firstElementChild?.classList.contains('ny-spinner')).toBe(true) // in the icon's place: same width
+    expect(done.textContent).toBe('SelesaiMenyimpan…') // the label on screen stays; the rest is for screen readers
+    for (const label of ['Feedback', 'Ditolak']) {
+      const other = buttonIn(rows()[0]!, label)!
+      expect(other.disabled, label).toBe(true)
+      expect(other.hasAttribute('aria-busy'), label).toBe(false)
+    }
+    expect(rows()[0]!.querySelector('[aria-label="PIC item"]')!.hasAttribute('data-disabled')).toBe(true)
+    for (const row of rows().slice(1)) {
+      expect(row.querySelector('[data-loading], [aria-busy="true"], [data-disabled]')).toBeNull()
+      expect([...row.querySelectorAll('button')].filter((button) => button.disabled)).toEqual([])
+    }
+    await release(decision)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i1', body: { status: 'done', board: 'default' } }])
+    expect(spinning()).toEqual([])
+    expect(buttonIn(rows()[0]!, 'Selesai')!.disabled).toBe(false)
+  })
+
+  it('keeps the button turning until the card has been read again after the action (never clickable on the old state)', async () => {
+    const reread = gate()
+    let posted = false
+    await mount(OWNER, { hold: (path, init) => { if (init?.method === 'POST') { posted = true; return undefined } return posted && path === 'tasks/t_rev/checklist' ? reread.ready : undefined } })
+    await openCard('Proposal Toko Maju Jaya')
+    const undo = buttonIn(rows()[2]!, 'Batalkan keputusan')!
+    await click(undo)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i3', body: { status: 'in_progress', board: 'default' } }])
+    expect(undo.getAttribute('aria-busy')).toBe('true') // sent, but the card does not show it yet
+    await release(reread)
+    expect(undo.hasAttribute('aria-busy')).toBe(false)
+    expect(undo.disabled).toBe(false)
+  })
+
+  it('locks the note while a Feedback is saved, with the spinner on Simpan only', async () => {
+    const save = gate()
+    await mount(OWNER, { hold: postTo('tasks/t_rev/checklist/i1', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    const row = rows()[0]!
+    await click(buttonIn(row, 'Feedback'))
+    const note = row.querySelector('textarea')!
+    await type(note, 'Angka di slide 3 salah')
+    const submit = buttonIn(row, 'Simpan')!
+    await click(submit)
+    expect(spinning()).toEqual([submit])
+    expect(submit.getAttribute('aria-busy')).toBe('true')
+    expect(submit.getAttribute('data-loading')).toBe('overlay') // no icon: the label holds the width under the spinner
+    expect(note.readOnly).toBe(true)
+    expect(buttonIn(row, 'Batal')!.disabled).toBe(true)
+    expect(buttonIn(row, 'Feedback')!.disabled).toBe(true)
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i1', body: { status: 'feedback', note: 'Angka di slide 3 salah', board: 'default' } }])
+    expect(row.querySelector('textarea')).toBeNull()
+  })
+
+  it('PIC item: only that item\'s field waits ("Menyimpan…"), its decisions are locked, nothing else turns', async () => {
+    const save = gate()
+    await mount(OWNER, { hold: postTo('tasks/t_rev/checklist/i1/pic', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    const row = rows()[0]!
+    const trigger = row.querySelector<HTMLElement>('[role="combobox"][aria-label="PIC item"]')!
+    await choose(trigger, 'Bagas Nugroho')
+    expect(trigger.getAttribute('aria-busy')).toBe('true')
+    expect(trigger.textContent).toContain('Bagas Nugroho') // the choice is shown while it saves
+    expect(row.querySelector('.ny-field-status')?.textContent).toBe('Menyimpan…')
+    expect(buttonIn(row, 'Selesai')!.disabled).toBe(true)
+    expect(spinning()).toEqual([])
+    expect([...drawer()!.querySelectorAll('[role="combobox"][aria-busy="true"]')]).toEqual([trigger])
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/checklist/i1/pic', body: { pic: 'e-bagas', board: 'default' } }])
+    expect(trigger.hasAttribute('aria-busy')).toBe(false)
+    expect(row.querySelector('.ny-field-status')?.textContent).toBe('')
+  })
+
+  it('Ganti PIC waits on its own field; a refusal is said under it and the PIC shown goes back', async () => {
+    const save = gate()
+    await mount(OWNER, { hold: postTo('tasks/t_rev/pic', save), answer: (path, init) => (init?.method === 'POST' && path === 'tasks/t_rev/pic' ? json({ error: 'PIC tidak bisa diganti sekarang.' }, 409) : undefined) })
+    await openCard('Proposal Toko Maju Jaya')
+    const rail = drawer()!.querySelector('.ny-drawer-rail')!
+    const field = (label: string) => rail.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)!
+    await choose(field('Ganti PIC'), 'Bagas Nugroho')
+    expect(field('Ganti PIC').getAttribute('aria-busy')).toBe('true')
+    expect(field('Ganti PIC').closest('.ny-field')!.querySelector('.ny-field-status')?.textContent).toBe('Menyimpan…')
+    for (const other of ['Setelah review', 'Developer']) {
+      expect(field(other).hasAttribute('aria-busy'), other).toBe(false)
+      expect(field(other).hasAttribute('data-disabled'), other).toBe(false)
+    }
+    await release(save)
+    expect(field('Ganti PIC').hasAttribute('aria-busy')).toBe(false)
+    expect(field('Ganti PIC').textContent).toContain('Ayu Lestari')
+    expect(rail.querySelector('#ny-rail-pic')!.closest('section')!.querySelector('[role="alert"]')?.textContent).toBe('PIC tidak bisa diganti sekarang.')
+  })
+
+  it('Setelah review waits on its own and locks the member of the plan meanwhile (no spinner there)', async () => {
+    const save = gate()
+    await mount(OWNER, { hold: postTo('tasks/t_rev/next', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    const rail = drawer()!.querySelector('.ny-drawer-rail')!
+    const field = (label: string) => rail.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)!
+    await choose(field('Setelah review'), 'Lanjut ke Designer')
+    expect(field('Setelah review').getAttribute('aria-busy')).toBe('true')
+    expect(field('Developer').hasAttribute('data-disabled')).toBe(true)
+    expect(field('Developer').hasAttribute('aria-busy')).toBe(false)
+    expect(field('Ganti PIC').hasAttribute('data-disabled')).toBe(false)
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/next', body: { step: 'design', pic: null, board: 'default' } }])
+    expect(field('Developer').hasAttribute('data-disabled')).toBe(false)
+  })
+
+  it('archiving a card in review: the confirm button turns, Batal and the header button wait', async () => {
+    const save = gate()
+    await mount(ARCHIVER, { hold: postTo('tasks/t_rev/archive', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    await click(drawer()!.querySelector('.ny-archive-card')!)
+    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('Arsipkan kartu yang sedang direview?'))!
+    const confirm = buttonIn(dialog, 'Arsipkan')!
+    await click(confirm)
+    expect(confirm.getAttribute('aria-busy')).toBe('true')
+    expect(confirm.getAttribute('data-loading')).toBe('overlay')
+    expect(confirm.textContent).toBe('ArsipkanMemproses…')
+    expect(buttonIn(dialog, 'Batal')!.disabled).toBe(true)
+    const header = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!
+    expect(header.disabled).toBe(true)
+    expect(header.hasAttribute('aria-busy')).toBe(false) // only the button that was pressed turns
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/archive', body: { board: 'default' } }])
+    expect(dialog.isConnected).toBe(false)
+  })
+
+  it('archiving from the header turns the header button itself, its label unchanged', async () => {
+    const save = gate()
+    await mount(ARCHIVER, { hold: postTo('tasks/t_done/archive', save) })
+    await openCard('Laporan mingguan')
+    const header = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!
+    await click(header)
+    expect(header.getAttribute('aria-busy')).toBe('true')
+    expect(header.getAttribute('data-loading')).toBe('icon')
+    expect(header.textContent).toBe('Arsipkan')
+    expect(header.getAttribute('aria-label')).toBe('Arsipkan kartu')
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_done/archive', body: { board: 'default' } }])
+  })
+
+  it('sends a team comment with the spinner on "Kirim komentar" and the text locked until it is sent', async () => {
+    const save = gate()
+    await mount(OWNER, { hold: postTo('tasks/t_rev/team-comments', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    const panel = drawer()!.querySelector('[role="tabpanel"]')!
+    const text = panel.querySelector('textarea')!
+    await type(text, 'Siap, saya cek')
+    const send = buttonIn(panel, 'Kirim komentar')!
+    await click(send)
+    expect(spinning()).toEqual([send])
+    expect(send.getAttribute('data-loading')).toBe('icon')
+    expect(text.readOnly).toBe(true)
+    await release(save)
+    expect(text.value).toBe('')
+    expect(text.readOnly).toBe(false)
+    expect(send.hasAttribute('aria-busy')).toBe(false)
   })
 })

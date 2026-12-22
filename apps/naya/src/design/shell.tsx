@@ -1,11 +1,13 @@
 // The app shell's markup: top bar and menu drawer (NAYA_REDESIGN_RULES.md §3.4). Behaviour that the
 // rest of the app relies on stays in App.tsx (which page is open, the M shortcut, focus on open/close).
 // Contracts kept: the drawer is `aside#app-sidebar` toggled with `hidden`; "daily" (arrow icon) opens DAILY_URL in
-// a new tab; the bar is exactly --ny-header-h tall (Kantor's stage height depends on it).
+// a new tab; the bar is exactly --ny-header-h tall (Kantor's stage height depends on it). The brand in the
+// drawer and the bar is BrandMark (NAYA icon + word); the bar keeps only the icon on phones under 360px.
 
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
 import { ArrowUpRight, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
 import { DAILY_URL } from '../api.ts'
+import { BrandMark } from '../components/ny-ui/brand.tsx'
 import { CONTROL_ICON } from '../components/ny-ui/icon.ts'
 import type { Theme } from '../preferences.ts'
 import { HOME, pageLabel, pageSlug, type Page } from '../routes.ts'
@@ -26,7 +28,7 @@ export function NavDrawer({ open, drawerRef, pages, current, onNavigate, onClose
   return <aside id="app-sidebar" className="ny-drawer" ref={drawerRef} hidden={!open} aria-label="Menu">
     <div className="ny-drawer-head">
       <a className="ny-brand" href={`#/${pageSlug(HOME)}`} onClick={(event) => { event.preventDefault(); onNavigate(HOME) }}>
-        <span className="ny-brand-mark">NAYA</span><span className="ny-brand-sub">DIGDAYA AI STUDIO</span>
+        <BrandMark size={28} sub="DIGDAYA AI STUDIO"/>
       </a>
       <button type="button" className="ny-icon-button" onClick={onClose} aria-label="Tutup menu" title="Tutup menu (Esc)"><X {...CONTROL_ICON}/></button>
     </div>
@@ -59,7 +61,7 @@ export function AppHeader({ page, menuOpen, menuButtonRef, onToggleMenu, onHome,
     <div className="ny-header-start">
       <button type="button" ref={menuButtonRef} className="ny-icon-button" onClick={onToggleMenu} aria-controls="app-sidebar" aria-expanded={menuOpen} aria-label={menuOpen ? 'Tutup menu' : 'Buka menu'} title="Menu (M)">{menuOpen ? <X {...CONTROL_ICON}/> : <Menu {...CONTROL_ICON}/>}</button>
       <span className="ny-header-trail">
-        <a className="ny-header-brand" href={`#/${pageSlug(HOME)}`} onClick={(event) => { event.preventDefault(); onHome() }} aria-label="NAYA, ke Kantor">NAYA</a>
+        <a className="ny-header-brand" href={`#/${pageSlug(HOME)}`} onClick={(event) => { event.preventDefault(); onHome() }} aria-label="Naya, ke Kantor"><BrandMark size={24}/></a>
         <span className="ny-header-sep" aria-hidden="true">/</span>
         <span className="ny-header-page">{pageLabel(page)}</span>
       </span>
