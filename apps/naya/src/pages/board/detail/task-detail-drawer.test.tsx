@@ -66,11 +66,21 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.uns
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
-/** `answer`: a test's own reply for a request (Arsip's list, a refusal), before the defaults below. */
-async function mount(me: Me, { phone = false, tablet = false, answer }: { phone?: boolean; tablet?: boolean; answer?: (path: string, init?: RequestInit) => Response | undefined } = {}) {
+/**
+ * `answer`: a test's own reply for a request (Arsip's list, a refusal), before the defaults below.
+ * `hold`: a promise that keeps a request on its way until the test settles it (a loading state).
+ */
+async function mount(me: Me, { phone = false, tablet = false, answer, hold }: {
+  phone?: boolean
+  tablet?: boolean
+  answer?: (path: string, init?: RequestInit) => Response | undefined
+  hold?: (path: string, init?: RequestInit) => Promise<void> | undefined
+} = {}) {
   const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: TASKS }, boards: [{ slug: 'default', name: 'Default', current: true, total: TASKS.length }], fetchedAt: '2026-12-15T03:00:00.000Z' }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
+    const waiting = hold?.(path, init)
+    if (waiting) await waiting
     const own = answer?.(path, init)
     if (own) return own
     if (init?.method === 'POST') {
@@ -785,5 +795,122 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
     await mount(STAFF_EMPLOYEE, { answer: archiveAnswers() })
     await openCard('Proposal Toko Maju Jaya')
     expect(drawer()!.querySelector('.ny-archive-card')).toBeNull()
+  })
+})
+
+// Loading states: skeletons shaped like the sections, one spinner on the control that was used (Button `loading`),
+// a saving dropdown that waits on its own (SelectField), and actions that hold until the card shows their result.
+describe('TaskDetailDrawer: loading states', () => {
+  /** A request kept on its way until the test opens it. */
+  const gate = () => { let open!: () => void; const ready = new Promise<void>((resolve) => { open = resolve }); return { ready, open } }
+  const release = async (held: { open: () => void }) => { await act(async () => { held.open() }); await settle() }
+  const postTo = (target: string, held: { ready: Promise<void> }) => (path: string, init?: RequestInit) => (init?.method === 'POST' && path === target ? held.ready : undefined)
+  const spinning = () => [...drawer()!.querySelectorAll<HTMLButtonElement>('button[data-loading]')]
+  const rows = () => [...drawer()!.querySelectorAll<HTMLElement>('.ny-checklist .ny-item')]
+  const ARCHIVER = (() => { const can = { ...OWNER.can, archive: true, delete: true }; return { ...OWNER, can } as Me })()
+
+  it('shows a two-column skeleton while the card loads, then holds a skeleton only where a part still loads', async () => {
+    const detail = gate()
+    const rest = gate()
+    await mount(OWNER, { hold: (path, init) => (init?.method === 'POST' ? undefined : path === 'tasks/t_rev' ? detail.ready : path.startsWith('tasks/t_rev/') ? rest.ready : undefined) })
+    await openCard('Proposal Toko Maju Jaya')
+    const sheet = drawer()!
+    // The header keeps what the board already knows; both columns are skeletons shaped like their sections.
+    expect(sheet.querySelector('.ny-modal-title')?.textContent).toBe('Proposal Toko Maju Jaya')
+    const main = () => sheet.querySelector('.ny-drawer-main')!
+    expect(main().getAttribute('aria-busy')).toBe('true')
+    expect(main().querySelector('[role="status"]')?.textContent).toBe('Memuat detail tugas…')
+    const checklist = main().querySelector('[data-skeleton="main"] [data-skeleton="checklist"]')!
+    expect(checklist.textContent).toBe('Checklist Tim')
+    expect(checklist.querySelectorAll('.ny-item')).toHaveLength(3)
+    expect(checklist.getAttribute('aria-hidden')).toBe('true')
+    const rail = sheet.querySelector('.ny-drawer-rail')!
+    expect(rail.getAttribute('aria-busy')).toBe('true')
+    expect([...rail.querySelectorAll('[data-skeleton="rail"] .ny-rail-title')].map((node) => node.textContent)).toEqual(['Status', 'PIC', 'Langkah Berikutnya', 'Ringkasan'])
+    expect(sheet.querySelector('.ny-checklist, [role="tablist"], .ny-steps')).toBeNull()
+
+    // The detail answers: the drawer is usable; the checklist, the plan and the comments still wait in their place.
+    await release(detail)
+    expect(main().hasAttribute('aria-busy')).toBe(false)
+    expect(sheet.querySelector('[data-skeleton="main"], [data-skeleton="rail"]')).toBeNull()
+    expect(sheet.querySelector('.ny-steps [aria-current="step"]')?.textContent).toContain('Review')
+    expect(main().querySelector('[data-skeleton="checklist"]')).not.toBeNull()
+    expect(rail.querySelector('[data-skeleton="next"]')).not.toBeNull()
+    const panel = sheet.querySelector('[role="tabpanel"]')!
+    expect(panel.querySelector('[data-skeleton="comments"]')).not.toBeNull()
+    expect(panel.textContent).not.toContain('Belum ada komentar.')
+    expect(sheet.querySelector('[role="tab"] .ny-tab-badge[data-loading]')?.getAttribute('aria-hidden')).toBe('true')
+
+    await release(rest)
+    expect(sheet.querySelector('[data-skeleton]')).toBeNull()
+    expect(rows()).toHaveLength(3)
+    expect(sheet.querySelector('[role="tabpanel"]')!.textContent).toContain('Tolong cek harga di slide 3')
+  })
+
+  it('shows a placeholder title (and header slot) for a card the board does not know, until it answers', async () => {
+    const detail = gate()
+    await mount(ARCHIVER, { hold: (path, init) => (!init?.method && path === 'tasks/t_missing' ? detail.ready : undefined) })
+    await openCard('Proposal Toko Maju Jaya')
+    await click(buttonIn(drawer()!.querySelector('#ny-rail-related')!.closest('section')!, '#t_missing'))
+    const title = drawer()!.querySelector('.ny-modal-title')!
+    expect(title.textContent).toBe('Memuat detail tugas…')
+    expect(title.querySelector('.ny-skeleton')).not.toBeNull()
+    expect(drawer()!.querySelector('.ny-modal-actions .ny-skel-header-action')).not.toBeNull()
+    expect(drawer()!.querySelector('.ny-archive-card')).toBeNull() // never "Arsipkan" on a card whose status is unknown
+    await release(detail)
+    expect(drawer()!.querySelector('.ny-modal-title')?.textContent).toBe('t_missing')
+    expect(drawer()!.querySelector('.ny-skel-header-action')).toBeNull()
+  })
+
+  it('archiving a card in review: the confirm button turns, Batal and the header button wait', async () => {
+    const save = gate()
+    await mount(ARCHIVER, { hold: postTo('tasks/t_rev/archive', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    await click(drawer()!.querySelector('.ny-archive-card')!)
+    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('Arsipkan kartu yang sedang direview?'))!
+    const confirm = buttonIn(dialog, 'Arsipkan')!
+    await click(confirm)
+    expect(confirm.getAttribute('aria-busy')).toBe('true')
+    expect(confirm.getAttribute('data-loading')).toBe('overlay')
+    expect(confirm.textContent).toBe('ArsipkanMemproses…')
+    expect(buttonIn(dialog, 'Batal')!.disabled).toBe(true)
+    const header = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!
+    expect(header.disabled).toBe(true)
+    expect(header.hasAttribute('aria-busy')).toBe(false) // only the button that was pressed turns
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_rev/archive', body: { board: 'default' } }])
+    expect(dialog.isConnected).toBe(false)
+  })
+
+  it('archiving from the header turns the header button itself, its label unchanged', async () => {
+    const save = gate()
+    await mount(ARCHIVER, { hold: postTo('tasks/t_done/archive', save) })
+    await openCard('Laporan mingguan')
+    const header = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!
+    await click(header)
+    expect(header.getAttribute('aria-busy')).toBe('true')
+    expect(header.getAttribute('data-loading')).toBe('icon')
+    expect(header.textContent).toBe('Arsipkan')
+    expect(header.getAttribute('aria-label')).toBe('Arsipkan kartu')
+    await release(save)
+    expect(posts).toEqual([{ path: 'tasks/t_done/archive', body: { board: 'default' } }])
+  })
+
+  it('sends a team comment with the spinner on "Kirim komentar" and the text locked until it is sent', async () => {
+    const save = gate()
+    await mount(OWNER, { hold: postTo('tasks/t_rev/team-comments', save) })
+    await openCard('Proposal Toko Maju Jaya')
+    const panel = drawer()!.querySelector('[role="tabpanel"]')!
+    const text = panel.querySelector('textarea')!
+    await type(text, 'Siap, saya cek')
+    const send = buttonIn(panel, 'Kirim komentar')!
+    await click(send)
+    expect(spinning()).toEqual([send])
+    expect(send.getAttribute('data-loading')).toBe('icon')
+    expect(text.readOnly).toBe(true)
+    await release(save)
+    expect(text.value).toBe('')
+    expect(text.readOnly).toBe(false)
+    expect(send.hasAttribute('aria-busy')).toBe(false)
   })
 })

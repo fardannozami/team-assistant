@@ -6,12 +6,19 @@ import type { Checklist, Task, TaskDetail, TaskDetailSnapshot, TeamComment } fro
 interface Held<T> { key: string; value: T }
 const read = <T>(held: Held<T>, key: string, fallback: T): T => (held.key === key ? held.value : fallback)
 
+/** The team's comments: `loaded` once the first answer came (a failure too, which keeps what was there). */
+interface Comments { list: TeamComment[]; loaded: boolean; failed?: string }
+const NO_COMMENTS: Comments = { list: [], loaded: false }
+
 /**
  * Everything the drawer reads about one card (NAYA_REDESIGN_RULES.md §4.7): its detail, the team's
  * comments and the human checklist, all with `?board=`. They load again when `version` goes up (after an
  * action), keeping what is on screen meanwhile; a refresh that fails keeps the last good data (stale)
  * instead of blanking the panel. Opening a related card swaps the task under the same drawer: the data of
  * the previous card is never shown for the new one (it starts again from "pending").
+ *
+ * Each part says whether it is still waiting for its first answer, so the drawer can hold a skeleton in that
+ * part only.
  */
 export function useTaskDetail(task: Pick<Task, 'id' | 'board'>, version: number) {
   const id = task.id
@@ -20,20 +27,27 @@ export function useTaskDetail(task: Pick<Task, 'id' | 'board'>, version: number)
   const base = `/api/tasks/${encodeURIComponent(id ?? '')}`
   const pending = { status: 'pending' } as const
   const [detail, setDetail] = useState<Held<RequestState<TaskDetailSnapshot>>>({ key, value: pending })
-  const [comments, setComments] = useState<Held<TeamComment[]>>({ key, value: [] })
+  const [comments, setComments] = useState<Held<Comments>>({ key, value: NO_COMMENTS })
   const [checklist, setChecklist] = useState<Held<RequestState<Checklist>>>({ key, value: pending })
 
   useEffect(() => {
     if (!id) return
     let active = true
     void loadSnapshot<TaskDetailSnapshot>(`${base}${query}`).then((next) => { if (active) setDetail((held) => ({ key, value: held.key === key ? mergeRefresh(held.value, next) : next })) })
-    void loadSnapshot<TeamComment[]>(`${base}/team-comments${query}`).then((next) => { if (active && next.status === 'ready') setComments({ key, value: next.data }) })
+    void loadSnapshot<TeamComment[]>(`${base}/team-comments${query}`).then((next) => {
+      if (!active || next.status === 'pending') return
+      setComments((held) => {
+        const last = read(held, key, NO_COMMENTS)
+        return { key, value: next.status === 'ready' ? { list: next.data, loaded: true } : { list: last.list, loaded: true, failed: last.loaded ? undefined : next.message ?? '' } }
+      })
+    })
     void loadSnapshot<Checklist>(`${base}/checklist${query}`).then((next) => { if (active) setChecklist((held) => ({ key, value: held.key === key ? mergeRefresh(held.value, next) : next })) })
     return () => { active = false }
   }, [id, key, base, query, version])
 
   const detailState = read(detail, key, pending)
   const checklistState = read(checklist, key, pending)
+  const commentState = read(comments, key, NO_COMMENTS)
   const data: TaskDetail | null = detailState.status === 'ready' && detailState.data.task.availability === 'available' ? detailState.data.task.data : null
   return {
     /** The loaded detail, or null while it loads or when it cannot be read. */
@@ -42,8 +56,14 @@ export function useTaskDetail(task: Pick<Task, 'id' | 'board'>, version: number)
     loading: Boolean(id) && detailState.status === 'pending',
     /** No detail to show: no id, a failed request, or an unavailable source. */
     unavailable: !id || detailState.status === 'failed' || (detailState.status === 'ready' && !data),
-    teamComments: read(comments, key, []),
+    teamComments: commentState.list,
+    /** The team's comments have not answered yet (a card with an id). */
+    commentsLoading: Boolean(id) && !commentState.loaded,
+    /** The first read of the comments failed (nothing to show but the reason). */
+    commentsFailed: commentState.failed,
     checklist: checklistState.status === 'ready' ? checklistState.data : null,
+    /** The checklist has not answered yet (a card with an id). */
+    checklistLoading: Boolean(id) && checklistState.status === 'pending',
     checklistFailed: checklistState.status === 'failed' ? checklistState.message : undefined,
   }
 }

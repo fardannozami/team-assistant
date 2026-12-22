@@ -1,6 +1,6 @@
 import { Info, Lock } from 'lucide-react'
 import type { AgentName } from '../../../agent-name.ts'
-import { Accordion, Avatar, Badge, CARD_ICON, IconButton, Tooltip, type BadgeTone } from '../../../components/ny-ui/index.ts'
+import { Accordion, Avatar, Badge, CARD_ICON, IconButton, Skeleton, Tooltip, type BadgeTone } from '../../../components/ny-ui/index.ts'
 import { avatarTone, TEAM_TONE } from '../../../components/ny-ui/avatar-tone.ts'
 import { teamPic } from '../../../checklist-pic.ts'
 import { initialsOf } from '../../../design/shell-model.ts'
@@ -11,6 +11,7 @@ import { statusLabel } from '../../taskboard/task-labels.ts'
 import { priorityLine } from '../board-model.ts'
 import type { Mutate } from './detail-types.ts'
 import { groupLabel, relatedLabel, STATUS_HINT } from './detail-model.ts'
+import { FieldSkeleton, NextStepSkeleton } from './DetailSkeleton.tsx'
 import { NextStepSection } from './NextStepSection.tsx'
 import { PicPicker } from './PicPicker.tsx'
 
@@ -51,6 +52,8 @@ export interface RailProps {
   task: Task
   detail: TaskDetail | null
   checklist: Checklist | null
+  /** The checklist (PIC, plan) has not answered yet: its fields wait as skeletons. */
+  checklistLoading?: boolean
   card: CardSummary | undefined
   people: Member[]
   agentName: AgentName
@@ -75,7 +78,7 @@ function ChangePic({ checklist, people, mutate }: Pick<RailProps, 'people' | 'mu
  * presence with "Ganti PIC", Langkah Berikutnya, Ringkasan, Kartu Terkait, and the closed accordion
  * "Info Agent & Waktu". On a phone the same content sits in an accordion above the main content.
  */
-export function PropertyRail({ task, detail, checklist, card, people, agentName, titleOf, onOpenTask, mutate, canAssign, canPlan, isLead, picInSummary = false }: RailProps) {
+export function PropertyRail({ task, detail, checklist, checklistLoading = false, card, people, agentName, titleOf, onOpenTask, mutate, canAssign, canPlan, isLead, picInSummary = false }: RailProps) {
   const status = detail?.status ?? task.status
   const pill = pillOf(status)
   const priority = detail?.priority ?? task.priority
@@ -103,10 +106,12 @@ export function PropertyRail({ task, detail, checklist, card, people, agentName,
     <section className="ny-rail-section" aria-labelledby="ny-rail-pic">
       <h3 id="ny-rail-pic" className="ny-rail-title">PIC</h3>
       <PicValue pic={pic} group={group} pool={checklist?.pool} card={card} people={people}/>
-      {canAssign && checklist && !picInSummary && <ChangePic checklist={checklist} people={people} mutate={mutate}/>}
+      {canAssign && !picInSummary && (checklist ? <ChangePic checklist={checklist} people={people} mutate={mutate}/> : checklistLoading && <FieldSkeleton/>)}
     </section>
 
-    {checklist && <NextStepSection checklist={checklist} people={people} canPlan={canPlan} isLead={isLead} canAssign={canAssign} mutate={mutate} onOpenTask={onOpenTask}/>}
+    {checklist
+      ? <NextStepSection checklist={checklist} people={people} canPlan={canPlan} isLead={isLead} canAssign={canAssign} mutate={mutate} onOpenTask={onOpenTask}/>
+      : checklistLoading && <NextStepSkeleton/>}
 
     <section className="ny-rail-section" aria-labelledby="ny-rail-summary">
       <h3 id="ny-rail-summary" className="ny-rail-title">Ringkasan</h3>
@@ -141,7 +146,7 @@ export function PropertyRail({ task, detail, checklist, card, people, agentName,
  * Below 1024px (tablet and phone): Status · PIC (with "Ganti PIC" for those who may assign) · Prioritas in a
  * compact bar under the title; the rest of the rail waits in the closed "Properti, Kartu Terkait & Info Agent" accordion.
  */
-export function PropertySummaryBar({ task, detail, checklist, card, people, mutate, canAssign }: Pick<RailProps, 'task' | 'detail' | 'checklist' | 'card' | 'people' | 'mutate' | 'canAssign'>) {
+export function PropertySummaryBar({ task, detail, checklist, checklistLoading = false, card, people, mutate, canAssign }: Pick<RailProps, 'task' | 'detail' | 'checklist' | 'checklistLoading' | 'card' | 'people' | 'mutate' | 'canAssign'>) {
   const status = detail?.status ?? task.status
   return <div className="ny-summary-bar" role="group" aria-label="Ringkasan properti">
     <div className="ny-summary-line">
@@ -149,6 +154,8 @@ export function PropertySummaryBar({ task, detail, checklist, card, people, muta
       <PicValue pic={checklist ? checklist.pic : card?.pic ?? null} group={checklist ? checklist.group : card?.group ?? null} pool={checklist?.pool} card={card} people={people}/>
       <PriorityValue priority={detail?.priority ?? task.priority}/>
     </div>
-    {canAssign && checklist && <ChangePic checklist={checklist} people={people} mutate={mutate}/>}
+    {canAssign && (checklist
+      ? <ChangePic checklist={checklist} people={people} mutate={mutate}/>
+      : checklistLoading && <div className="ny-field ny-skel-inline-field" aria-hidden="true"><Skeleton width="56px" height={12}/><Skeleton shape="control" width="100%"/></div>)}
   </div>
 }

@@ -12,7 +12,8 @@ import type { Mutate, Notice } from './detail-types.ts'
  * Arsipkan, Pulihkan and Hapus in the drawer's header (never per checklist item). A card on the board (Selesai
  * included) gets "Arsipkan" from Owner, Admin and PM; one in review asks first, since its checklist stops waiting.
  * An archived card is read only, with "Pulihkan" (same roles) and the red "Hapus" (Owner, Admin), which asks in a
- * ConfirmDialog naming the card and closes the drawer once it is gone. Every button waits while a request runs;
+ * ConfirmDialog naming the card and closes the drawer once it is gone. Every button waits while a request runs,
+ * and only the one that started it turns (Button `loading`, same width; in a ConfirmDialog its confirm button);
  * a refusal (409: an agent still working, a card still waiting on this one) or a network error is said in the
  * drawer, and the card stays where it was.
  */
@@ -25,7 +26,9 @@ export function CardArchiveActions({ task, status, title, can, mutate, onNotice,
   onNotice: (notice: Notice) => void
   onDeleted: () => void
 }) {
-  const [busy, setBusy] = useState(false)
+  // The request running, if any: only its own button turns, the others wait.
+  const [running, setRunning] = useState<'archive' | 'unarchive' | 'delete'>()
+  const busy = running !== undefined
   const [asking, setAsking] = useState<'archive' | 'delete'>()
   const [error, setError] = useState<string>()
   const archived = status === 'archived'
@@ -33,10 +36,10 @@ export function CardArchiveActions({ task, status, title, can, mutate, onNotice,
 
   const ask = (what: 'archive' | 'delete') => { setError(undefined); setAsking(what) }
   const write = async (path: 'archive' | 'unarchive') => {
-    setBusy(true)
+    setRunning(path)
     setError(undefined)
     const result = await mutate<{ archivedIds?: string[]; restoredIds?: string[] }>(path)
-    setBusy(false)
+    setRunning(undefined)
     if (result.ok) {
       setAsking(undefined)
       onNotice({ ok: true, text: path === 'archive' ? archiveDoneText(result.data.archivedIds?.length ?? 1) : restoreDoneText(result.data.restoredIds?.length ?? 1) })
@@ -44,28 +47,28 @@ export function CardArchiveActions({ task, status, title, can, mutate, onNotice,
     else onNotice({ ok: false, text: result.message })
   }
   const remove = async () => {
-    setBusy(true)
+    setRunning('delete')
     setError(undefined)
     const result = await deleteCard(task.id!, task.board)
-    setBusy(false)
+    setRunning(undefined)
     if (result.ok) { setAsking(undefined); onDeleted() } else setError(result.message)
   }
 
   return <>
     {!archived && <Tooltip content="Arsipkan kartu (bisa dipulihkan)">
-      <Button className="ny-archive-card" aria-label="Arsipkan kartu" icon={<Archive {...CONTROL_ICON}/>} disabled={busy} aria-busy={busy || undefined}
+      <Button className="ny-archive-card" aria-label="Arsipkan kartu" icon={<Archive {...CONTROL_ICON}/>} disabled={busy} loading={running === 'archive' && !asking}
         onClick={() => (status === 'review' ? ask('archive') : void write('archive'))}><span className="ny-archive-label">{ARCHIVE_LABEL}</span></Button>
     </Tooltip>}
-    {archived && can.archive && <Button variant="primary" className="ny-restore-card" aria-label="Pulihkan kartu" icon={<ArchiveRestore {...CONTROL_ICON}/>} disabled={busy} aria-busy={busy || undefined}
+    {archived && can.archive && <Button variant="primary" className="ny-restore-card" aria-label="Pulihkan kartu" icon={<ArchiveRestore {...CONTROL_ICON}/>} disabled={busy} loading={running === 'unarchive'}
       onClick={() => void write('unarchive')}>{RESTORE_LABEL}</Button>}
     {archived && can.delete && <Tooltip content="Hapus permanen">
       <Button variant="danger" className="ny-delete-card" aria-label="Hapus kartu permanen" icon={<Trash2 {...CONTROL_ICON}/>} disabled={busy} onClick={() => ask('delete')}>
         <span className="ny-archive-label">{DELETE_LABEL}</span>
       </Button>
     </Tooltip>}
-    {asking === 'archive' && <ConfirmDialog title={ARCHIVE_REVIEW_TITLE} description={ARCHIVE_REVIEW_DESCRIPTION} confirmLabel={ARCHIVE_LABEL} busy={busy} error={error}
+    {asking === 'archive' && <ConfirmDialog title={ARCHIVE_REVIEW_TITLE} description={ARCHIVE_REVIEW_DESCRIPTION} confirmLabel={ARCHIVE_LABEL} busy={running === 'archive'} error={error}
       onConfirm={() => void write('archive')} onCancel={() => setAsking(undefined)}/>}
-    {asking === 'delete' && <ConfirmDialog title={deleteTitle(title)} description={DELETE_DESCRIPTION} tone="danger" confirmLabel={DELETE_CONFIRM} busy={busy} error={error}
+    {asking === 'delete' && <ConfirmDialog title={deleteTitle(title)} description={DELETE_DESCRIPTION} tone="danger" confirmLabel={DELETE_CONFIRM} busy={running === 'delete'} error={error}
       onConfirm={() => void remove()} onCancel={() => setAsking(undefined)}/>}
   </>
 }

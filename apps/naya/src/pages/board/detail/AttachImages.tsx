@@ -7,15 +7,16 @@ import { IMAGE_TYPES, type ImageAttachments } from '../../../image-attachments.t
 
 /**
  * Photos for a note, an answer or a comment: the same upload (`useImageAttachments`, POST /api/media,
- * paste into the text box) as the legacy ImageAttachField, with lucide icons instead of its glyphs.
+ * paste into the text box) as the legacy ImageAttachField, with lucide icons instead of its glyphs. While a photo
+ * uploads the button turns in place (its label stays, so the row does not move).
  */
 export function AttachImages({ attachments, disabled }: { attachments: ImageAttachments; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const full = attachments.ids.length >= NAYA_IMAGE_MAX
   return <div className="ny-attach">
     <div className="ny-attach-row">
-      <Button disabled={disabled || attachments.busy || full} onClick={() => input.current?.click()} icon={<ImagePlus {...CONTROL_ICON}/>}>
-        {attachments.busy ? 'Mengunggah…' : 'Lampirkan gambar'}
+      <Button disabled={disabled || full} loading={attachments.busy} loadingLabel="Mengunggah…" onClick={() => input.current?.click()} icon={<ImagePlus {...CONTROL_ICON}/>}>
+        Lampirkan gambar
       </Button>
       <span className="ny-hint">{full ? `Maksimal ${NAYA_IMAGE_MAX} gambar.` : 'atau tempel (Ctrl+V) screenshot di kotak teks'}</span>
       <input ref={input} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onChange={(event) => { attachments.add([...(event.target.files ?? [])]); event.target.value = '' }}/>
