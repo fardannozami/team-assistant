@@ -63,6 +63,13 @@ Kolom Arsip (terlipat sampai dibuka; Arsipkan/Pulihkan untuk Owner/Admin/PM, Hap
 | `t_205` | Board Marketing, diarsipkan dari Review |
 | `t_101` | Sedang dikerjakan agent: Arsipkan ditolak (409) |
 
+Hapus langsung dari Selesai (tombol di header drawer, hanya Owner/Admin; kartu tidak masuk Arsip):
+
+| Kartu | Kasus |
+|---|---|
+| `t_105`, `t_123`, `t_203` | Kartu Selesai biasa: Hapus berhasil, papan menampilkan pemberitahuan 8 detik (`t_203` di board Marketing) |
+| `t_110` | Sudah dilanjutkan ke `t_109` (masih Triase): Hapus ditolak (409) dengan nama dan nomor `t_109` di dialog |
+
 Konten contoh untuk review halaman Konten (Owner/Admin; skenario Normal):
 
 | Konten | Kasus |

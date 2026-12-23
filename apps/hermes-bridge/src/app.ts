@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
 import { listAttachments, readAttachment } from './attachments.js'
 import { hermesHome, type KanbanGraph } from './hermes-files.js'
-import { archive, createInstruction, removeArchived, review, taskId, boardSlug, unarchive, WriteError, type Actor, type ReviewAction } from './kanban-write.js'
+import { archive, createInstruction, removeCard, review, taskId, boardSlug, unarchive, WriteError, type Actor, type ReviewAction } from './kanban-write.js'
 import {
   attachmentCount,
   collectArchivedTasks,
@@ -200,14 +200,15 @@ export function createBridge(options: BridgeOptions): Hono {
       invalidateTasks()
     }
   })
-  // For good, and only an archived card.
+  // For good: an archived card, or a done card straight from Selesai; never one another card still waits on.
   app.delete('/tasks/:id', async (c) => {
     const id = taskId(c.req.param('id'))
     const slug = boardSlug(c.req.query('board'))
     const graph = await graphOf(id, slug)
-    const attachments = graph.cards.get(id)?.status === 'archived' ? await attachmentCount(id, slug, home, run).catch(() => null) : 0
+    const status = graph.cards.get(id)?.status
+    const attachments = status === 'archived' || status === 'done' ? await attachmentCount(id, slug, home, run).catch(() => null) : 0
     try {
-      return c.json({ ok: true, ...(await removeArchived(id, slug, graph, attachments, run)) })
+      return c.json({ ok: true, ...(await removeCard(id, slug, graph, attachments, run)) })
     } finally {
       invalidateTasks()
     }

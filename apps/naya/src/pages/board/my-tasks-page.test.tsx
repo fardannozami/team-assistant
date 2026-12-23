@@ -44,10 +44,15 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.uns
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 
-async function mount(me: Me, { tasks = TASKS, inbox = INBOX, boards = BOARDS, fail = false }: { tasks?: Task[]; inbox?: InboxEntry[]; boards?: TaskBoardSnapshot['boards']; fail?: boolean } = {}) {
+/** `answer`: a test's own reply for a request (a deletion and what the lists say after it), before the defaults. */
+async function mount(me: Me, { tasks = TASKS, inbox = INBOX, boards = BOARDS, fail = false, answer }: {
+  tasks?: Task[]; inbox?: InboxEntry[]; boards?: TaskBoardSnapshot['boards']; fail?: boolean; answer?: (path: string, init?: RequestInit) => Response | undefined
+} = {}) {
   const snapshot: TaskBoardSnapshot = { tasks: { availability: 'available', data: tasks }, boards, fetchedAt: '2026-12-15T03:00:00.000Z' }
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.split('/naya/')[1]?.split('?')[0] ?? ''
+    const own = answer?.(path, init)
+    if (own) return own
     if (fail && path === 'tasks') return json({ error: 'Hermes sedang sibuk.' }, 503)
     if (path === 'tasks') return json(snapshot)
     if (path === 'cards') return json(CARDS)
@@ -262,6 +267,74 @@ describe('Tugas Saya: keyboard and the detail drawer', () => {
     window.history.replaceState(null, '', '#/my-tasks/default/t_gone')
     await mount(OWNER)
     expect(drawer()?.textContent).toContain('#t_gone')
+  })
+
+  it('deletes a done card from the drawer (Owner, Admin): closes it, says so, reads the lists again, focus on a row still there', async () => {
+    const ADMIN = { ...OWNER, can: { ...OWNER.can, archive: true, delete: true } } as Me
+    const deletes: string[] = []
+    const reads = { tasks: 0, cards: 0, inbox: 0 }
+    await mount(ADMIN, { answer: (path, init) => {
+      if (init?.method === 'DELETE') { deletes.push(path); return json({ ok: true }) }
+      if (path === 'tasks' || path === 'cards' || path === 'inbox') reads[path] += 1
+      if (path === 'tasks' && deletes.length) return json({ tasks: { availability: 'available', data: TASKS.filter((task) => task.id !== 't_done') }, boards: BOARDS, fetchedAt: '2026-12-15T03:05:00.000Z' })
+      return undefined
+    } })
+    await act(async () => { doneToggle().click() })
+    const row = rowOf('Laporan mingguan')
+    await act(async () => { row.focus() })
+    await act(async () => { row.click() })
+    await settle()
+    expect(window.location.hash).toBe('#/my-tasks/default/t_done')
+    const remove = drawer()!.querySelector<HTMLButtonElement>('.ny-delete-card')!
+    expect(remove.getAttribute('aria-label')).toBe('Hapus kartu permanen')
+    await act(async () => { remove.click() })
+    await settle()
+    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"].ny-confirm')].find((node) => node.textContent?.includes('Hapus kartu ini permanen?'))!
+    expect(dialog.querySelector('.ny-confirm-card-title')?.textContent).toBe('Laporan mingguan')
+    expect(dialog.textContent).toContain('tanpa masuk ke kolom Arsip')
+    const before = { ...reads }
+    await act(async () => { [...dialog.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Hapus permanen')!.click() })
+    await settle()
+    await settle()
+    expect(deletes).toEqual(['tasks/t_done'])
+    expect(drawer()).toBeNull()
+    expect(window.location.hash).toBe('#/my-tasks')
+    expect(document.querySelector('.ny-mytasks > .ny-board-notice')?.textContent).toBe('Kartu "Laporan mingguan" dihapus permanen.')
+    expect(document.querySelector('.ny-mytasks [role="status"]')?.textContent).toBe('Kartu "Laporan mingguan" dihapus permanen.')
+    expect([reads.tasks > before.tasks, reads.cards > before.cards, reads.inbox > before.inbox]).toEqual([true, true, true])
+    expect(titlesIn('done')).toEqual([])
+    // It was the last row: focus goes to the one before it, never to a row that is gone.
+    expect(document.activeElement).toBe(rowOf('Riset prospek'))
+  })
+
+  it('after a deletion from a link, focuses the first row on screen, else the search box', async () => {
+    const ADMIN = { ...OWNER, can: { ...OWNER.can, archive: true, delete: true } } as Me
+    const deleteFromLink = async (tasks: Task[]) => {
+      let deleted = false
+      await mount(ADMIN, { tasks, inbox: [], answer: (path, init) => {
+        if (init?.method === 'DELETE') { deleted = true; return json({ ok: true }) }
+        if (path === 'tasks' && deleted) return json({ tasks: { availability: 'available', data: tasks.filter((task) => task.id !== 't_done') }, boards: BOARDS, fetchedAt: '2026-12-15T03:05:00.000Z' })
+        return undefined
+      } })
+      // Opened from its WhatsApp link, with Selesai folded: no row of it is on screen.
+      window.history.replaceState(null, '', '#/my-tasks/default/t_done')
+      await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')) })
+      await settle()
+      await act(async () => { drawer()!.querySelector<HTMLButtonElement>('.ny-delete-card')!.click() })
+      await settle()
+      const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes('permanen?'))!
+      await act(async () => { [...dialog.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Hapus permanen')!.click() })
+      await settle()
+      expect(deleted).toBe(true)
+      expect(drawer()).toBeNull()
+    }
+    await deleteFromLink(TASKS.filter((task) => task.id === 't_done' || task.id === 't_b1'))
+    expect(document.activeElement).toBe(rowOf('Crawler tertahan'))
+    act(() => root!.unmount()); root = undefined
+    document.body.replaceChildren()
+    await deleteFromLink(TASKS.filter((task) => task.id === 't_done'))
+    expect(document.querySelector('.ny-row')).toBeNull()
+    expect(document.activeElement?.id).toBe('ny-my-search')
   })
 })
 

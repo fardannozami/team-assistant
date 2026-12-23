@@ -36,9 +36,9 @@ export const DETAIL_LOADING = 'Memuat detail tugas…'
  * swaps the content under the same panel (a checklist item opens its own sub-card the same way); the header
  * then offers "Kembali ke …" to the card it came from, so a person never loses the parent card.
  *
- * Arsip: the header also holds "Arsipkan" (CardArchiveActions). An archived card reads as it was left, with no
- * PIC, plan, decision or comment changes, and offers "Pulihkan" and "Hapus" instead; once deleted, the drawer
- * closes (`onDeleted`).
+ * Arsip: the header also holds "Arsipkan" (CardArchiveActions), and on a done card "Hapus" for Owner and Admin.
+ * An archived card reads as it was left, with no PIC, plan, decision or comment changes, and offers "Pulihkan" and
+ * "Hapus" instead; once deleted, the drawer closes (`onDeleted`).
  *
  * Loading: until the card has answered, both columns are skeletons shaped like their sections (the header keeps
  * what the board already knows; only a card the board does not know shows a placeholder title). After that, a
@@ -56,7 +56,7 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
   onClose: () => void
   /** The board should read its list again (an action changed the card). */
   onChanged: () => void
-  /** The card was deleted for good: the board closes the drawer and says so (without it, the drawer just closes). */
+  /** The card was deleted for good (with the status it had): the page closes the drawer and says so (without it, the drawer just closes). */
   onDeleted?: (task: Task) => void
   /** Where focus goes on close: the card that opened the drawer. */
   returnFocus: () => HTMLElement | null | undefined
@@ -149,13 +149,16 @@ export function TaskDetailDrawer({ task, card, agentName, titleOf, onOpenTask, o
     title={untitled ? <><span className="ny-sr-only">{DETAIL_LOADING}</span><Skeleton className="ny-skel-title" width="min(420px, 70%)" height={20}/></> : title}
     dismissible={!dirty} returnFocus={returnFocus}
     eyebrow={<>
-      {back && <button type="button" className="ny-link-button ny-back" onClick={goBack}><ArrowLeft {...CARD_ICON}/>Kembali ke {back.title}</button>}
+      {/* Phones show just "Kembali" (the card's name stays its accessible name and tooltip), so the crumb still fits. */}
+      {back && <button type="button" className="ny-link-button ny-back" onClick={goBack} aria-label={`Kembali ke ${back.title}`} title={`Kembali ke ${back.title}`}>
+        <ArrowLeft {...CARD_ICON}/>Kembali<span className="ny-back-to"> ke {back.title}</span>
+      </button>}
       <span className="ny-crumb" title={breadcrumbOf(task)}>{breadcrumbOf(task)}</span>
     </>}
     meta={task.private ? <Badge icon={<Lock {...CARD_ICON}/>} className="ny-private">Privat</Badge> : undefined}
     actions={untitled
       ? (archiveCanMe.archive || archiveCanMe.delete) && <Skeleton className="ny-skel-header-action" shape="control"/>
-      : <CardArchiveActions task={task} status={status} title={title} can={archiveCanMe} mutate={mutate} onNotice={(value) => setNotice({ key, value })} onDeleted={() => (onDeleted ? onDeleted({ ...task, title }) : onClose())}/>}>
+      : <CardArchiveActions task={task} status={status} title={title} can={archiveCanMe} mutate={mutate} onNotice={(value) => setNotice({ key, value })} onDeleted={() => (onDeleted ? onDeleted({ ...task, title, status }) : onClose())}/>}>
     <DraftGuard key={key} onChange={setDirty}>
       <div className="ny-drawer-body">
         {compact

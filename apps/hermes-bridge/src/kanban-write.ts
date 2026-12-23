@@ -1,4 +1,4 @@
-import type { KanbanGraph } from './hermes-files.js'
+import type { KanbanCard, KanbanGraph } from './hermes-files.js'
 import { BOARD_SLUG, PROFILE_NAME, TASK_ID, redactLogLine, systemRun, type Run } from './mission-control.js'
 
 // Adapted from Ruang (MIT, © yugienugraha) for Naya.
@@ -15,7 +15,9 @@ import { BOARD_SLUG, PROFILE_NAME, TASK_ID, redactLogLine, systemRun, type Run }
 //   Re-review    done -> review through Hermes' own Python (its CLI cannot take a card out of done)
 //   Arsipkan     comment + archive (a split card's unfinished subtasks go with it)
 //   Pulihkan     archived -> the status it had, through Hermes' own Python (its CLI cannot)
-//   Hapus        archive --rm of an archived card, then the attachments Hermes leaves behind
+//   Hapus        archive --rm of an archived or done card (a done card is archived first, and put back in
+//                done if Hermes then fails to delete it), then the attachments Hermes leaves behind;
+//                refused while another card still waits on it
 // Every argument is passed to execFile (no shell); ids are validated, free text is bounded.
 
 export const WRITE_TIMEOUT_MS = 30_000
@@ -362,20 +364,85 @@ if found:
 print(json.dumps({"rows": rows, "folder": found}))
 `
 
+/** Statuses in the words of Naya's board (apps/naya src/pages/taskboard/task-labels.ts). */
+const STATUS_WORDS: Record<string, string> = {
+  triage: 'Triase', todo: 'Antri', scheduled: 'Terjadwal', ready: 'Siap', running: 'Dikerjakan',
+  blocked: 'Ditolak / tertahan', review: 'Menunggu review', done: 'Selesai', archived: 'Diarsipkan',
+}
+/** A refusal names this many cards, then says how many more there are. */
+const NAMED = 3
+const MAX_NAMED_TITLE = 80
+
 /**
- * Deletes an archived card for good (`kanban archive --rm`: Hermes refuses anything not archived, so
- * losing a card takes two deliberate steps), then the attachments Hermes leaves behind. A failed
- * clean-up does not undo the delete: it is logged for whoever looks after the server.
+ * The cards still waiting on this one: its Hermes children that are neither done nor archived (a card
+ * continuing it, or the split card a subtask belongs to). Deleting it would cut them off from its
+ * result without a word: Hermes v0.23.3 drops the link and leaves their status as it was.
  */
-export async function removeArchived(id: string, board: string | undefined, graph: KanbanGraph, attachments: number | null, run: Run = systemRun): Promise<{ title: string; attachments: number | null }> {
+export function activeChildren(id: string, graph: KanbanGraph): KanbanCard[] {
+  return (graph.children.get(id) ?? []).flatMap((child) => {
+    const card = child === id ? undefined : graph.cards.get(child)
+    return card && !['done', 'archived'].includes(card.status) ? [card] : []
+  })
+}
+
+function cardName(card: KanbanCard): string {
+  const title = card.title.split(/\s+/).join(' ').trim()
+  return `"${title.length > MAX_NAMED_TITLE ? `${title.slice(0, MAX_NAMED_TITLE - 1).trimEnd()}…` : title || card.id}"`
+}
+
+/** Why a card cannot be deleted yet, naming the cards that still use it. */
+export function stillUsedText(cards: KanbanCard[]): string {
+  const advice = 'Selesaikan atau arsipkan kartu tersebut terlebih dulu.'
+  if (cards.length === 1) {
+    const [card] = cards as [KanbanCard]
+    return `Kartu tidak bisa dihapus karena masih dipakai oleh kartu aktif ${cardName(card)} (#${card.id}, ${STATUS_WORDS[card.status] ?? card.status}). ${advice}`
+  }
+  const named = cards.slice(0, NAMED).map((card) => `${cardName(card)} #${card.id}`)
+  const more = cards.length > NAMED ? ` dan ${cards.length - NAMED} lainnya` : ''
+  return `Kartu tidak bisa dihapus karena masih dipakai oleh ${cards.length} kartu aktif (${named.join(', ')}${more}). ${advice}`
+}
+
+/** The comment a done card keeps when Hermes failed to delete it and it was put back. */
+export const DELETE_UNDONE_NOTE = '[Hapus dibatalkan] Hermes gagal menghapus kartu ini, jadi kartu dikembalikan ke Selesai.'
+
+export interface RemoveResult { title: string; attachments: number | null; previousStatus: 'archived' | 'done' }
+
+/**
+ * Deletes a card for good, then the attachments Hermes leaves behind. An archived card goes with
+ * `kanban archive --rm`. A done card has to be archived first (Hermes v0.23.3 deletes archived cards
+ * only, and takes one or the other in a call); if the delete then fails it is put back in done
+ * (Naya's restore script, which keeps its result and completion time), so it never sits in Arsip
+ * unnoticed. Refused (409) while another card still waits on it, and for any other status. A failed
+ * clean-up of the attachments does not undo the delete: it is logged for whoever looks after the server.
+ */
+export async function removeCard(id: string, board: string | undefined, graph: KanbanGraph, attachments: number | null, run: Run = systemRun): Promise<RemoveResult> {
   const card = graph.cards.get(id)
   if (!card) throw new WriteError('Kartu sudah tidak ada.', 404)
-  if (card.status !== 'archived') throw new WriteError('Arsipkan kartu ini dulu sebelum menghapusnya.', 409)
-  await write(run, board, ['archive', '--rm', id], `archive --rm ${id}`)
+  if (card.status !== 'archived' && card.status !== 'done') throw new WriteError('Arsipkan kartu ini dulu sebelum menghapusnya.', 409)
+  const waiting = activeChildren(id, graph)
+  if (waiting.length) throw new WriteError(stillUsedText(waiting), 409)
+  const scope = `hermes kanban ${board ? `--board ${board} ` : ''}`
+  if (card.status === 'done') {
+    await write(run, board, ['archive', id], `archive ${id}`)
+    try {
+      await write(run, board, ['archive', '--rm', id], `archive --rm ${id}`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      try {
+        await script(run, [UNARCHIVE_SCRIPT, id, board ?? '', 'Naya', DELETE_UNDONE_NOTE, JSON.stringify({ [id]: 'done' })], `${scope}unarchive ${id}`)
+      } catch (undo) {
+        console.error(`hermes-bridge: ${id} was archived to be deleted, but Hermes could neither delete nor restore it: ${undo instanceof Error ? undo.message : String(undo)}`)
+        throw new WriteError(`Kartu belum terhapus dan sekarang ada di kolom Arsip (${reason}). Hapus lagi dari kolom Arsip, atau pulihkan.`, 502)
+      }
+      throw new WriteError(`Kartu belum terhapus dan tetap di kolom Selesai (${reason}). Coba lagi sebentar lagi.`, 502)
+    }
+  } else {
+    await write(run, board, ['archive', '--rm', id], `archive --rm ${id}`)
+  }
   // null: the count could not be read, so it is cleaned up anyway (nothing to clean is fine).
   if (attachments !== 0) {
-    await script(run, [ATTACHMENTS_CLEANUP_SCRIPT, id, board ?? ''], `hermes kanban ${board ? `--board ${board} ` : ''}attachments-cleanup ${id}`)
+    await script(run, [ATTACHMENTS_CLEANUP_SCRIPT, id, board ?? ''], `${scope}attachments-cleanup ${id}`)
       .catch((error: unknown) => console.warn(`hermes-bridge: attachments of deleted ${id} were left behind: ${error instanceof Error ? error.message : String(error)}`))
   }
-  return { title: card.title, attachments }
+  return { title: card.title, attachments, previousStatus: card.status }
 }

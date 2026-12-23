@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { KanbanGraph } from './hermes-files.js'
-import { archive, archivedFrom, archiveOrder, ATTACHMENTS_CLEANUP_SCRIPT, createInstruction, HERMES_PYTHON, removeArchived, REREVIEW_SCRIPT, review, REVIEW_NOTE, unarchive, UNARCHIVE_SCRIPT, WRITE_TIMEOUT_MS, WriteError, type Actor } from './kanban-write.js'
+import { archive, archivedFrom, archiveOrder, ATTACHMENTS_CLEANUP_SCRIPT, createInstruction, DELETE_UNDONE_NOTE, HERMES_PYTHON, removeCard, REREVIEW_SCRIPT, review, REVIEW_NOTE, unarchive, UNARCHIVE_SCRIPT, WRITE_TIMEOUT_MS, WriteError, type Actor } from './kanban-write.js'
 import type { Run, RunOptions } from './mission-control.js'
 
 const actor: Actor = { id: 'u1', name: 'Fardan', role: 'PM' }
@@ -234,10 +234,21 @@ describe('unarchive', () => {
 
 describe('delete', () => {
   const archived = () => board([['t_old', 'archived'], ['t_live', 'review']])
+  /** Hermes' run that fails `archive --rm` (and the restore when `restore` fails too), recording every call. */
+  const failingDelete = (restore: 'works' | 'fails') => {
+    const calls: { file: string; args: string[] }[] = []
+    const run: Run = async (file, args) => {
+      calls.push({ file, args })
+      if (args.includes('--rm')) throw Object.assign(new Error('exit 1'), { stderr: 'database is locked\n' })
+      if (file === HERMES_PYTHON && restore === 'fails') throw Object.assign(new Error('exit 1'), { stderr: 'sqlite3.OperationalError: disk I/O error' })
+      return file === HERMES_PYTHON ? '{"restored": [{"id": "t_fin", "status": "done"}]}' : ''
+    }
+    return { calls, run }
+  }
 
   it('deletes an archived card for good, then the attachments Hermes leaves behind', async () => {
     const { calls, run } = recorder()
-    expect(await removeArchived('t_old', 'sales', archived(), 2, run)).toEqual({ title: 'Kartu t_old', attachments: 2 })
+    expect(await removeCard('t_old', 'sales', archived(), 2, run)).toEqual({ title: 'Kartu t_old', attachments: 2, previousStatus: 'archived' })
     expect(calls.map((call) => [call.file, ...call.args])).toEqual([
       ['hermes', 'kanban', '--board', 'sales', 'archive', '--rm', 't_old'],
       [HERMES_PYTHON, '-I', '-c', ATTACHMENTS_CLEANUP_SCRIPT, 't_old', 'sales'],
@@ -247,25 +258,109 @@ describe('delete', () => {
 
   it('skips the clean-up without attachments, runs it when the count is unknown, and survives it failing', async () => {
     const none = recorder()
-    await removeArchived('t_old', undefined, archived(), 0, none.run)
+    await removeCard('t_old', undefined, archived(), 0, none.run)
     expect(none.calls.map((call) => call.args)).toEqual([['kanban', 'archive', '--rm', 't_old']])
     const unknown = recorder()
-    await removeArchived('t_old', undefined, archived(), null, unknown.run)
+    await removeCard('t_old', undefined, archived(), null, unknown.run)
     expect(unknown.calls).toHaveLength(2)
     const warn = console.warn
     console.warn = () => undefined
     try {
       const run: Run = async (file) => { if (file === HERMES_PYTHON) throw Object.assign(new Error('exit 1'), { stderr: 'PermissionError' }); return '' }
-      await expect(removeArchived('t_old', undefined, archived(), 1, run)).resolves.toMatchObject({ title: 'Kartu t_old' })
+      await expect(removeCard('t_old', undefined, archived(), 1, run)).resolves.toMatchObject({ title: 'Kartu t_old' })
     } finally {
       console.warn = warn
     }
   })
 
-  it('only deletes archived cards', async () => {
+  it('deletes a done card straight from Selesai: archived first (Hermes deletes archived cards only), then deleted and cleaned up', async () => {
     const { calls, run } = recorder()
-    await expect(removeArchived('t_live', 'sales', archived(), 0, run)).rejects.toMatchObject({ status: 409, message: 'Arsipkan kartu ini dulu sebelum menghapusnya.' })
-    await expect(removeArchived('t_gone', 'sales', archived(), 0, run)).rejects.toMatchObject({ status: 404, message: 'Kartu sudah tidak ada.' })
+    const finished = board([['t_fin', 'done']])
+    expect(await removeCard('t_fin', 'sales', finished, 1, run)).toEqual({ title: 'Kartu t_fin', attachments: 1, previousStatus: 'done' })
+    expect(calls.map((call) => [call.file, ...call.args])).toEqual([
+      ['hermes', 'kanban', '--board', 'sales', 'archive', 't_fin'],
+      ['hermes', 'kanban', '--board', 'sales', 'archive', '--rm', 't_fin'],
+      [HERMES_PYTHON, '-I', '-c', ATTACHMENTS_CLEANUP_SCRIPT, 't_fin', 'sales'],
+    ])
+    expect(calls.map((call) => call.options?.logAs)).toEqual(['hermes kanban --board sales archive t_fin', 'hermes kanban --board sales archive --rm t_fin', 'hermes kanban --board sales attachments-cleanup t_fin'])
+  })
+
+  it('deletes a done card whose cards that used it are done or archived too', async () => {
+    const { calls, run } = recorder()
+    // t_fin was continued by t_next (done) and is a subtask of t_root (archived).
+    const finished = board([['t_fin', 'done'], ['t_next', 'done'], ['t_root', 'archived']], [['t_fin', 't_next'], ['t_fin', 't_root']])
+    await expect(removeCard('t_fin', undefined, finished, 0, run)).resolves.toMatchObject({ previousStatus: 'done' })
+    expect(calls.map((call) => call.args)).toEqual([['kanban', 'archive', 't_fin'], ['kanban', 'archive', '--rm', 't_fin']])
+  })
+
+  it('refuses a card another card still uses, naming that card and its status', async () => {
+    const { calls, run } = recorder()
+    // A finished card continued to design, whose requirement card is still with the agent.
+    const continued = board([['t_fin', 'done'], ['t_next', 'ready']], [['t_fin', 't_next']])
+    continued.cards.get('t_next')!.title = 'Design requirement:   Dashboard\nadmin'
+    const error = await removeCard('t_fin', 'sales', continued, 0, run).catch((caught: unknown) => caught) as WriteError
+    expect(error).toBeInstanceOf(WriteError)
+    expect(error.status).toBe(409)
+    expect(error.message).toBe('Kartu tidak bisa dihapus karena masih dipakai oleh kartu aktif "Design requirement: Dashboard admin" (#t_next, Siap). Selesaikan atau arsipkan kartu tersebut terlebih dulu.')
+    // A done subtask its split card still waits on, and an archived card that something still uses.
+    const split = board([['t_s1', 'done'], ['t_root', 'todo']], [['t_s1', 't_root']])
+    await expect(removeCard('t_s1', 'sales', split, 0, run)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('"Kartu t_root" (#t_root, Antri)') })
+    const old = board([['t_old', 'archived'], ['t_next', 'review']], [['t_old', 't_next']])
+    await expect(removeCard('t_old', 'sales', old, 0, run)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('(#t_next, Menunggu review)') })
+    expect(calls).toEqual([])
+  })
+
+  it('names up to three of the cards that still use it, then says how many more', async () => {
+    const { calls, run } = recorder()
+    const busy = board(
+      [['t_fin', 'done'], ['t_a', 'todo'], ['t_b', 'ready'], ['t_c', 'running'], ['t_d', 'review'], ['t_e', 'done']],
+      [['t_fin', 't_a'], ['t_fin', 't_b'], ['t_fin', 't_c'], ['t_fin', 't_d'], ['t_fin', 't_e']],
+    )
+    await expect(removeCard('t_fin', 'sales', busy, 0, run)).rejects.toMatchObject({
+      status: 409,
+      message: 'Kartu tidak bisa dihapus karena masih dipakai oleh 4 kartu aktif ("Kartu t_a" #t_a, "Kartu t_b" #t_b, "Kartu t_c" #t_c dan 1 lainnya). Selesaikan atau arsipkan kartu tersebut terlebih dulu.',
+    })
+    const two = board([['t_fin', 'done'], ['t_a', 'todo'], ['t_b', 'blocked']], [['t_fin', 't_a'], ['t_fin', 't_b']])
+    two.cards.get('t_b')!.title = 'x'.repeat(120)
+    const error = await removeCard('t_fin', 'sales', two, 0, run).catch((caught: unknown) => caught) as WriteError
+    expect(error.message).toBe(`Kartu tidak bisa dihapus karena masih dipakai oleh 2 kartu aktif ("Kartu t_a" #t_a, "${'x'.repeat(79)}…" #t_b). Selesaikan atau arsipkan kartu tersebut terlebih dulu.`)
+    expect(calls).toEqual([])
+  })
+
+  it('puts a done card back in done when Hermes archives it but cannot delete it', async () => {
+    const { calls, run } = failingDelete('works')
+    const error = await removeCard('t_fin', 'sales', board([['t_fin', 'done']]), 2, run).catch((caught: unknown) => caught) as WriteError
+    expect(error).toBeInstanceOf(WriteError)
+    expect(error.status).toBe(502)
+    expect(error.message).toBe('Kartu belum terhapus dan tetap di kolom Selesai (Hermes menolak: database is locked). Coba lagi sebentar lagi.')
+    expect(calls.map((call) => [call.file, ...call.args])).toEqual([
+      ['hermes', 'kanban', '--board', 'sales', 'archive', 't_fin'],
+      ['hermes', 'kanban', '--board', 'sales', 'archive', '--rm', 't_fin'],
+      [HERMES_PYTHON, '-I', '-c', UNARCHIVE_SCRIPT, 't_fin', 'sales', 'Naya', DELETE_UNDONE_NOTE, '{"t_fin":"done"}'],
+    ])
+  })
+
+  it('says the card waits in Arsip when it can be neither deleted nor put back', async () => {
+    const { calls, run } = failingDelete('fails')
+    const log = console.error
+    console.error = () => undefined
+    try {
+      await expect(removeCard('t_fin', undefined, board([['t_fin', 'done']]), 0, run)).rejects.toMatchObject({
+        status: 502,
+        message: 'Kartu belum terhapus dan sekarang ada di kolom Arsip (Hermes menolak: database is locked). Hapus lagi dari kolom Arsip, atau pulihkan.',
+      })
+    } finally {
+      console.error = log
+    }
+    expect(calls).toHaveLength(3)
+  })
+
+  it('only deletes archived and done cards', async () => {
+    const { calls, run } = recorder()
+    for (const status of ['triage', 'todo', 'ready', 'running', 'review', 'blocked', 'scheduled']) {
+      await expect(removeCard('t_live', 'sales', board([['t_live', status]]), 0, run)).rejects.toMatchObject({ status: 409, message: 'Arsipkan kartu ini dulu sebelum menghapusnya.' })
+    }
+    await expect(removeCard('t_gone', 'sales', archived(), 0, run)).rejects.toMatchObject({ status: 404, message: 'Kartu sudah tidak ada.' })
     expect(calls).toEqual([])
   })
 })

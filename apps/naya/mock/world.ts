@@ -426,9 +426,35 @@ export function unarchive(task: TaskRecord, note: string | undefined, persona: F
   return { ok: true as const, restoredIds: restored.map((card) => card.id), restored }
 }
 
-/** Hapus: only an archived card, for good; cards that continued from it or waited on it forget it. */
+// The bridge's words (apps/hermes-bridge kanban-write.ts), so a refusal reads the same against the mock.
+const STATUS_WORDS: Record<string, string> = {
+  triage: 'Triase', todo: 'Antri', scheduled: 'Terjadwal', ready: 'Siap', running: 'Dikerjakan',
+  blocked: 'Ditolak / tertahan', review: 'Menunggu review', done: 'Selesai', archived: 'Diarsipkan',
+}
+const NAMED = 3
+const MAX_NAMED_TITLE = 80
+function cardName(card: TaskRecord): string {
+  const title = card.title.split(/\s+/).join(' ').trim()
+  return `"${title.length > MAX_NAMED_TITLE ? `${title.slice(0, MAX_NAMED_TITLE - 1).trimEnd()}…` : title || card.id}"`
+}
+function stillUsedText(cards: TaskRecord[]): string {
+  const advice = 'Selesaikan atau arsipkan kartu tersebut terlebih dulu.'
+  if (cards.length === 1) return `Kartu tidak bisa dihapus karena masih dipakai oleh kartu aktif ${cardName(cards[0]!)} (#${cards[0]!.id}, ${STATUS_WORDS[cards[0]!.status] ?? cards[0]!.status}). ${advice}`
+  const named = cards.slice(0, NAMED).map((card) => `${cardName(card)} #${card.id}`)
+  const more = cards.length > NAMED ? ` dan ${cards.length - NAMED} lainnya` : ''
+  return `Kartu tidak bisa dihapus karena masih dipakai oleh ${cards.length} kartu aktif (${named.join(', ')}${more}). ${advice}`
+}
+
+/**
+ * Hapus, for good: an archived card, or a done one straight from Selesai (the bridge archives it first). Refused
+ * (409, naming them) while a card that is not done or archived still waits on it: its continuation, or the split
+ * card its result goes into. Cards that waited on it forget it; a continuation keeps `continuesFrom`, as daily does.
+ */
 export function removeCard(task: TaskRecord) {
-  if (task.status !== 'archived') throw new HttpError(409, 'Arsipkan kartu ini dulu sebelum menghapusnya.')
+  if (task.status !== 'archived' && task.status !== 'done') throw new HttpError(409, 'Arsipkan kartu ini dulu sebelum menghapusnya.')
+  const waiting = world.tasks.filter((other) => other !== task && other.board === task.board && other.status !== 'done' && other.status !== 'archived'
+    && (other.parents.includes(task.id) || other.id === task.continuedTo))
+  if (waiting.length) throw new HttpError(409, stillUsedText(waiting))
   world.tasks.splice(world.tasks.indexOf(task), 1)
   world.approvals.delete(task.id)
   for (const other of world.tasks) {

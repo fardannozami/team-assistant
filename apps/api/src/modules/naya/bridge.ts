@@ -74,8 +74,9 @@ export const bridge = {
   /** Restores an archived card; `from` is the status each card had when archived, as daily kept it. */
   unarchive: (id: string, input: { board?: string; note?: string; from: Record<string, string> }, actor: Actor) =>
     call<{ ok: true; restoredIds: string[]; restored: { id: string; status: string }[] }>("POST", `/tasks/${encodeURIComponent(id)}/unarchive`, { ...input, actor }),
-  /** Deletes an archived card for good. */
-  remove: (id: string, board?: string) => call<{ ok: true; title: string; attachments: number | null }>("DELETE", `/tasks/${encodeURIComponent(id)}${query({ board })}`),
+  /** Deletes an archived or done card for good (409, with the cards still using it, while one does). */
+  remove: (id: string, board?: string) =>
+    call<{ ok: true; title: string; attachments: number | null; previousStatus?: "archived" | "done" }>("DELETE", `/tasks/${encodeURIComponent(id)}${query({ board })}`),
 };
 
 export interface ArchivedTask { id?: string; title: string; status: string; assignee?: string; priority?: number; board?: string; archivedAt?: string }

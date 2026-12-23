@@ -230,17 +230,25 @@
   .ny-task-sheet .ny-modal-top { flex-wrap: nowrap; grid-column: 1; grid-row: 1; min-width: 0; }
   .ny-task-sheet .ny-modal-eyebrow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ny-task-sheet .ny-crumb { overflow-wrap: normal; }
+  /* "Kembali" alone (not cut mid-word), so "board / #id" stays readable next to Arsipkan and Hapus. */
+  .ny-task-sheet .ny-back-to { display: none; }
   .ny-task-sheet .ny-modal-top > .ny-badge { flex: none; }
   .ny-task-sheet .ny-modal-actions { gap: var(--ny-space-1); grid-column: 2; grid-row: 1; margin: 0; }
-  /* Arsipkan and Hapus shrink to their icon (their words stay their accessible names); Pulihkan keeps its word. */
-  .ny-task-sheet .ny-archive-card, .ny-task-sheet .ny-delete-card { height: 36px; justify-content: center; padding: 0; width: 36px; }
+  /* Arsipkan and Hapus shrink to their icon (their words stay their accessible names), drawn like the close button
+     next to them: no frame, 40px, a soft background on hover; Hapus keeps its red icon. Pulihkan keeps its word. */
+  .ny-task-sheet .ny-archive-card, .ny-task-sheet .ny-delete-card { background: transparent; border-color: transparent; height: 40px; justify-content: center; padding: 0; width: 40px; }
+  /* Beats `.ny-btn:has(> svg:first-child) { padding-left: 10px }`, which would push the icon right of center. */
+  .ny-task-sheet :is(.ny-archive-card, .ny-delete-card):has(> svg:first-child) { padding-left: 0; }
+  .ny-task-sheet .ny-archive-card { color: var(--ny-text-muted); }
+  .ny-task-sheet .ny-archive-card:hover:not(:disabled) { background: var(--ny-surface-3); color: var(--ny-text); }
+  .ny-task-sheet .ny-delete-card:hover:not(:disabled) { background: var(--ny-danger-soft); }
   .ny-task-sheet .ny-restore-card { height: 36px; padding: 0 10px; }
   .ny-task-sheet .ny-archive-label { display: none; }
   .ny-task-sheet .ny-modal-close { height: 40px; min-height: 36px; min-width: 36px; width: 40px; }
   .ny-task-sheet .ny-modal-title { font-size: 16px; grid-column: 1 / -1; grid-row: 2; line-height: 1.35; overflow-wrap: anywhere; }
   .ny-drawer-compact { padding: var(--ny-space-3) var(--ny-space-4) var(--ny-space-7); }
   .ny-summary-bar > .ny-field > :is(.ny-field-select, .ny-skeleton[data-shape="control"]) { max-width: none; }
-  .ny-task-sheet .ny-skel-header-action { height: 36px; width: 36px; }
+  .ny-task-sheet .ny-skel-header-action { height: 40px; width: 40px; }
   .ny-attach-remove { height: 28px; width: 28px; }
   /* Activity tabs share the row by their content, on one line each. */
   .ny-activity .ny-tabs-list { gap: var(--ny-space-1); overflow-x: visible; }
