@@ -141,6 +141,32 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
     expect((await card("t_dash")).creatorNotice).toBe("review");
   });
 
+  test("claude-worker's alert reaches active Owners and Admins only", async () => {
+    const { eq } = await import("drizzle-orm");
+    const roles = await db.select().from(schema.roles);
+    const roleId = (name: string) => roles.find((role: { name: string }) => role.name === name)!.id;
+    const ids: string[] = [];
+    for (const [phone, role, isActive] of [["6281400000091", "Owner", true], ["6281400000092", "Admin", true], ["6281400000093", "Admin", false], ["6281400000094", "Employee", true]] as const) {
+      const row = await member(phone, null);
+      ids.push(row.id);
+      await db.update(schema.employees).set({ roleId: roleId(role), isActive }).where(eq(schema.employees.id, row.id));
+    }
+    const alert = (body: unknown, token = process.env.INTERNAL_API_TOKEN ?? "dev-internal-token") =>
+      app.request("/naya/worker-alert", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-internal-token": token, "x-workspace-id": workspaceId } });
+    const before = sent.length;
+
+    expect((await alert({ kind: "auth", message: "x" }, "wrong")).status).toBe(401);
+    expect((await alert({ kind: "other", message: "x" })).status).toBe(400);
+    expect(sent).toHaveLength(before);
+
+    const response = await alert({ kind: "limit", message: "You've hit your weekly limit" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sent: 2 });
+    expect(sent.slice(before).map((message) => message.jid).sort()).toEqual(["6281400000091@s.whatsapp.net", "6281400000092@s.whatsapp.net"]);
+    expect(sent.at(-1)!.text).toContain("Pesan Claude: You've hit your weekly limit");
+    for (const id of ids) await db.delete(schema.employees).where(eq(schema.employees.id, id));
+  });
+
   describe("talked through with Naya first", () => {
     const daemon = (path: string, init: RequestInit = {}) =>
       app.request(`/naya/discussions${path}`, { ...init, headers: { "content-type": "application/json", "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": workspaceId } });

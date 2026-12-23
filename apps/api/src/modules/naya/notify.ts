@@ -5,6 +5,7 @@ import { appUrl, createLoginLink, HANDOVER_LINK_TTL_MS } from "../auth/login-lin
 import { ensureEmployeeAccount, employeeRef } from "./accounts.js";
 import { boardOf, boardSnapshot, seedChecklist, STALE_MS } from "./checklist.js";
 import { memberPools } from "./members.js";
+import { listEmployees } from "../employees/service.js";
 import { grantRepo } from "../github/repos.js";
 
 // WhatsApp for the hybrid flow (run by the worker every 10 minutes): when the AI hands a card
@@ -264,4 +265,33 @@ export async function notifyCreators(workspaceId: string) {
     await sendText(workspaceId, jid, creatorNoticeText(entry.state, title, reviewers, link)).then(() => { sent += 1; }, () => undefined);
   }
   return { creatorNotices: sent };
+}
+
+export function workerDownText(kind: "auth" | "limit", message: string): string {
+  const [what, action] = kind === "auth"
+    ? ["Claude Code di server sudah logout", "Login ulang di server: claude auth login"]
+    : ["Claude Code di server kena batas pemakaian", "Tunggu sampai batasnya reset, atau login dengan akun lain."];
+  return [
+    `Naya: ${what}. Task AI dijeda; Konten dan Job Analyzer juga gagal sampai ini beres.`,
+    ...(message ? ["", `Pesan Claude: ${message}`] : []),
+    "",
+    action,
+    "Task di antrean dilanjutkan otomatis setelahnya.",
+  ].join("\n");
+}
+
+/** Tells every Owner and Admin with a WhatsApp number that the AI cannot work. */
+export async function notifyWorkerDown(workspaceId: string, kind: "auth" | "limit", message: string) {
+  const admins = (await listEmployees(workspaceId, { active: true })).filter((employee) => employee.roleName === "Owner" || employee.roleName === "Admin");
+  const text = workerDownText(kind, message);
+  let sent = 0;
+  for (const admin of admins) {
+    try {
+      await sendText(workspaceId, `${normalizePhoneNumber(admin.phone)}@s.whatsapp.net`, text);
+      sent += 1;
+    } catch {
+      // One unreachable admin must not keep the others from hearing it.
+    }
+  }
+  return { sent };
 }

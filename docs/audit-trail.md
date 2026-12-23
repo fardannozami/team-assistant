@@ -62,7 +62,7 @@ These are mostly called by the scheduler (`requireInternalOrRole`), where an aud
 
 ### P3: fine to leave out
 
-- Worker callbacks (`/naya/videos/claim`, `/:id/file`, `/naya/jobs/claim`, `/naya/discussions/:id/answer`, `/naya/notify`): the outcome is already logged (`naya.video.done`, `naya.job.failed`, …).
+- Worker callbacks (`/naya/videos/claim`, `/:id/file`, `/naya/jobs/claim`, `/naya/discussions/:id/answer`, `/naya/notify`, `/naya/worker-alert`): the outcome is already logged (`naya.video.done`, `naya.job.failed`, …).
 - `POST /auth/link` (creating a sign-in link): the redemption is logged as `auth.login`.
 - `POST /ai/chat`: the mutating tools it calls are logged by the services.
 - Webhooks: only the GitHub uninstall matters, and it is logged.

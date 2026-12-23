@@ -670,6 +670,12 @@ export const nayaChecklistDecisionSchema = z
   });
 
 /** Hand a card, or one item of it, to someone else on the team (an employee id), or a card to a whole team. */
+/** claude-worker reporting that Claude Code on the host cannot run: logged out, or over its limit. */
+export const nayaWorkerAlertSchema = z.object({
+  kind: z.enum(["auth", "limit"]),
+  message: z.string().trim().max(500),
+});
+
 export const nayaPicSchema = z.object({
   pic: z.union([z.enum(NAYA_PIC_GROUPS), z.guid()]).nullable(),
   board: z.string().max(64).optional(),

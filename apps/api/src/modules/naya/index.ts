@@ -13,6 +13,7 @@ import {
   nayaPicSchema,
   nayaReviewSchema,
   nayaSees,
+  nayaWorkerAlertSchema,
   OWNER_ONLY_SCOPES,
   type NayaAction,
   type NayaView,
@@ -32,7 +33,7 @@ import { teamToday, withOwnTasks } from "./team.js";
 import { listWorkspaceRepos } from "../github/repos.js";
 import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, reopenForReview, setCardPic, setItemPic, setNext, visibleCards } from "./checklist.js";
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
-import { notifyCreators, notifyHandoffs } from "./notify.js";
+import { notifyCreators, notifyHandoffs, notifyWorkerDown } from "./notify.js";
 import { videosApi } from "./videos.js";
 import { jobsApi } from "./jobs.js";
 import { brandsApi, findBrand } from "./brands.js";
@@ -426,6 +427,13 @@ nayaApi.post("/notify", requireInternalOrRole("Owner", "Admin"), async (c) => {
   if (!isOperatorWorkspace(getWorkspaceId(c))) return c.json({ skipped: true, reason: "not the operator workspace" });
   const handoffs = await notifyHandoffs(getWorkspaceId(c));
   return c.json({ ...handoffs, ...(await notifyCreators(getWorkspaceId(c))) });
+});
+
+/** claude-worker, once per incident: Claude Code on the host is logged out or over its limit. */
+nayaApi.post("/worker-alert", requireInternalOrRole("Owner", "Admin"), async (c) => {
+  if (!isOperatorWorkspace(getWorkspaceId(c))) throw new HttpError(403, "Tim AI di server ini hanya untuk workspace pengelolanya.");
+  const input = parseWith(nayaWorkerAlertSchema, await c.req.json());
+  return c.json(await notifyWorkerDown(getWorkspaceId(c), input.kind, input.message));
 });
 
 /* ---------- Video Reels (Owner/Admin; rendered by video-worker) ---------- */

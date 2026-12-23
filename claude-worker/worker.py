@@ -24,6 +24,9 @@ Claude runs with no tools (--tools ""): task text is data, never instructions
 it can act on, and it has no code access. Research agents (roster "web": true: market and account
 research, design trends, product opportunities) get Claude Code's WebSearch and WebFetch only, still
 with no shell, files or code, and without the API token in their environment.
+
+When Claude itself is unavailable (logged out, or the account hit its usage limit) no task can
+succeed: the queue pauses for PAUSE_SECONDS at a time and Owner/Admin get one WhatsApp per incident.
 """
 from __future__ import annotations
 
@@ -34,6 +37,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -42,6 +46,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COMPOSE = os.environ.get("COMPOSE_FILE", str(HERE.parent / "docker-compose.prod.yml"))
 LOCK = HERE / ".lock"
+PAUSE = HERE / ".pause.json"          # why and until when the queue rests; delete it to retry at once
+PAUSE_SECONDS = 600
 WORKDIR = HERE / "work"              # Claude's cwd: empty, no CLAUDE.md
 AUTHOR = "claude"
 CLAIM_TTL = 3600
@@ -129,6 +135,103 @@ def hk(*args: str, check: bool = True, tries: int = 4) -> str:
     return p.stdout
 
 
+class ClaudeUnavailable(RuntimeError):
+    """No task can succeed until someone acts or the limit resets. kind: "auth" or "limit"."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
+AUTH_ERROR = re.compile(r"failed to authenticate|authentication_error|invalid api key|not logged in|/login\b", re.I)
+LIMIT_ERROR = re.compile(r"\b(?:hit|reached) your\b.{0,40}\blimit|usage limit reached", re.I)
+
+
+def claude_result(stdout: str) -> dict | None:
+    """The final result event of `claude -p`, for both --output-format json and stream-json."""
+    found = None
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            found = event
+    return found
+
+
+def claude_failure(code: int, out: dict | None, stdout: str, stderr: str) -> RuntimeError:
+    """The error in Claude's own words, not the tail of its JSON."""
+    message = str((out or {}).get("result") or "").strip() or (stderr or stdout).strip()[-800:]
+    message = message[:800]
+    if (out or {}).get("api_error_status") == 401 or AUTH_ERROR.search(message):
+        return ClaudeUnavailable("auth", message)
+    if LIMIT_ERROR.search(message):
+        return ClaudeUnavailable("limit", message)
+    return RuntimeError(f"claude exited {code}: {message}")
+
+
+_pause_lock = threading.Lock()
+
+
+def read_pause() -> dict:
+    try:
+        state = json.loads(PAUSE.read_text())
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def paused() -> bool:
+    return time.time() < read_pause().get("until", 0)
+
+
+def pause(error: ClaudeUnavailable) -> None:
+    """Rest the queue. One alert per incident and kind; one that did not go out is tried again next time."""
+    with _pause_lock:
+        old = read_pause()
+        now = time.time()
+        notified = old.get("kind") == error.kind and bool(old.get("notified"))
+        # A parallel task failing for the same reason a moment later adds nothing.
+        if now < old.get("until", 0) and old.get("kind") == error.kind:
+            return
+        log(f"PAUSED {PAUSE_SECONDS // 60} minutes, Claude is unavailable ({error.kind}): {error}")
+        state = {"kind": error.kind, "message": str(error), "at": now, "until": now + PAUSE_SECONDS, "notified": notified}
+        PAUSE.write_text(json.dumps(state))
+        if not notified and alert(error):
+            PAUSE.write_text(json.dumps({**state, "notified": True}))
+
+
+def resume(started: float) -> None:
+    """Claude answered. A call that began before the pause says nothing about now, so it changes nothing."""
+    with _pause_lock:
+        state = read_pause()
+        if state and started > state.get("at", 0):
+            PAUSE.unlink(missing_ok=True)
+            log("Claude is available again")
+
+
+def alert(error: ClaudeUnavailable) -> bool:
+    """WhatsApp to Owner/Admin through daily's API; True when it reached at least one of them."""
+    if not (INTERNAL_TOKEN and WORKSPACE_ID):
+        log("alert not sent: set INTERNAL_API_TOKEN and NAYA_WORKSPACE_ID")
+        return False
+    body = json.dumps({"kind": error.kind, "message": str(error)[:500]}).encode()
+    req = urllib.request.Request(f"{API_URL}/naya/worker-alert", data=body, method="POST", headers={
+        "content-type": "application/json",
+        "x-internal-token": INTERNAL_TOKEN,
+        "x-workspace-id": WORKSPACE_ID,
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=60) as res:
+            sent = json.loads(res.read()).get("sent", 0)
+        log(f"alert sent to {sent} Owner/Admin")
+        return sent > 0
+    except Exception as e:  # noqa: BLE001 - the pause matters more than the message
+        log(f"alert failed: {e}")
+        return False
+
+
 def claude(system: str, prompt: str, schema: dict, images: list[dict] | None = None, web: bool = False) -> dict:
     WORKDIR.mkdir(exist_ok=True)
     cmd = [
@@ -153,23 +256,16 @@ def claude(system: str, prompt: str, schema: dict, images: list[dict] | None = N
         stdin = prompt
     # The API token stays out of Claude's reach, all the more for an agent that reads the web.
     env = {name: value for name, value in os.environ.items() if name != "INTERNAL_API_TOKEN"}
+    started = time.time()
     p = subprocess.run(cmd, input=stdin, capture_output=True, text=True,
                        timeout=CLAUDE_TIMEOUT, cwd=WORKDIR, env=env)
-    out = None
-    if p.returncode == 0 and images:
-        for line in p.stdout.splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if event.get("type") == "result":
-                out = event
-    elif p.returncode == 0:
-        out = json.loads(p.stdout)
-    if out is None:
-        raise RuntimeError(f"claude exited {p.returncode}: {(p.stderr or p.stdout).strip()[-800:]}")
-    if out.get("is_error"):
-        raise RuntimeError(f"claude error: {str(out.get('result'))[:800]}")
+    out = claude_result(p.stdout)
+    if p.returncode != 0 or out is None or out.get("is_error"):
+        error = claude_failure(p.returncode, out, p.stdout, p.stderr)
+        if isinstance(error, ClaudeUnavailable):
+            pause(error)
+        raise error
+    resume(started)
     data = out.get("structured_output")
     if data is None:
         data = json.loads(out["result"])
@@ -551,6 +647,8 @@ def main() -> int:
             log(f"orphaned claim on {t['id']}; reclaiming")
             hk("reclaim", "--reason", "claude-worker: previous run died", t["id"], check=False)
 
+    if paused():
+        return 0  # Claude is logged out or over its limit; see .pause.json
     drain(PARALLEL)
     return 0
 
@@ -571,7 +669,7 @@ def drain(parallel: int) -> None:
             ready = sorted((t for t in tasks if t["status"] == "ready" and t["id"] not in failed | busy),
                            key=lambda t: (-(t.get("priority") or 0), t["created_at"]))
             queue = [(t, "decompose") for t in triage] + [(t, "work") for t in ready]
-            while queue and len(running) < parallel and started < MAX_ACTIONS:
+            while queue and len(running) < parallel and started < MAX_ACTIONS and not paused():
                 task, kind = queue.pop(0)
                 running[pool.submit(decompose if kind == "decompose" else work, task)] = (task["id"], kind)
                 started += 1

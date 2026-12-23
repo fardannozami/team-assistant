@@ -19,6 +19,21 @@ Begitu sebuah kartu masuk review, worker langsung meminta API daily mengirim Wha
 serah terima ke PIC (lihat env di bawah). Tanpa env itu, WhatsApp tetap terkirim lewat
 pengecekan 10 menit di worker daily.
 
+## Saat Claude logout atau kena limit
+
+Kalau Claude Code di host logout atau akunnya kena batas pemakaian, tidak ada tugas yang bisa
+berhasil. Worker lalu menjeda antrean 10 menit, mencoba lagi, dan seterusnya sampai Claude menjawab.
+Owner dan Admin mendapat satu WhatsApp per kejadian lewat `POST /naya/worker-alert` (butuh
+`INTERNAL_API_TOKEN` dan `NAYA_WORKSPACE_ID`); yang gagal terkirim dicoba lagi pada percobaan berikutnya.
+Alasannya tercatat di `worker.log` (`PAUSED …`) dan `.pause.json`.
+
+- Logout: jalankan `claude auth login` di host sebagai user cron.
+- Limit: tunggu sampai reset.
+
+Hapus `.pause.json` untuk mencoba lagi pada menit berikutnya tanpa menunggu jeda habis.
+
+Tes: `python3 -m unittest discover -s claude-worker`.
+
 ## Subtugas paralel
 
 Saat memecah, Naya Core menentukan untuk tiap subtugas subtugas sebelumnya mana yang hasilnya
@@ -82,7 +97,7 @@ env itu, tugas tetap dikerjakan tanpa Panduan Brand.
 - `INTERNAL_API_TOKEN`: sama dengan yang dipakai API.
 - `NAYA_WORKSPACE_ID`: id workspace Naya.
 
-File yang dibuat saat berjalan (tidak masuk git): `worker.log`, `.lock`, dan `work/`
+File yang dibuat saat berjalan (tidak masuk git): `worker.log`, `.lock`, `.pause.json`, dan `work/`
 (direktori kerja Claude yang sengaja kosong). Tugas yang masih `running` saat run baru
 mulai adalah klaim dari run yang mati (deploy, crash) dan dikembalikan ke antrean;
 `hermes kanban` dicoba ulang beberapa kali saat container Hermes sedang di-restart.
