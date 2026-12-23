@@ -70,11 +70,22 @@ How:
   - yes: required. Write the narration in Indonesian, sized to the length, then voice it as the
     request says, and show synced captions on screen:
     - "Voice: tts.py": save the narration to ./narration.txt and run `python3 {TTS} narration.txt`
-      (the one script outside this folder you may run). It writes ./voice.mp3 and ./words.json
-      (a list of {{"text", "start", "end"}} in seconds, one per spoken word) for the captions. Do
-      not use /media-use, heygen or any other TTS. If it fails, answer ok: false with its error.
+      (the one script outside this folder you may run; allow it 6 minutes). It writes ./voice.mp3,
+      ./words.json (a list of {{"text", "start", "end"}} in seconds, one per spoken word) for the
+      captions and ./sentences.json (the same per sentence) for the scenes. Do not use /media-use, heygen or any other TTS. If it fails, answer ok: false with its error.
     - "Voice: heygen": generate it with TTS through /media-use (the heygen CLI).
     Use the voice the request names (female or male).
+    Voice, captions and pictures must stay in step. The voice sets the timing, everything else follows:
+    - Make the voiceover before the composition, and take every time from its measured timings
+      (words.json and sentences.json), never from a guess or an even split. A scene starts when its
+      sentence starts (at most 0.2 s early) and shows what that sentence says; an illustration for
+      a word or number appears when that word is spoken. A caption is on screen while its words are.
+    - Play voice.mp3 whole, from 0 s at normal speed. If you start it later, shift every caption and
+      scene by the same amount. Never cut, speed up or slow down the audio: when it does not fit the
+      length, change the narration and run the TTS again, then use the new timings.
+    - Before you finish, extract a frame of final.mp4 from the middle of every sentence with ffmpeg
+      and look at each: its caption and picture must belong to that sentence. Fix and render again
+      if not.
   - no: no narration and no TTS. Kinetic on-screen text carries the whole message, paced so it can
     be read; the video may be silent.
 - Keep text and key content inside the Reels safe zones (not under the top bar, the bottom caption

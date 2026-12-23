@@ -62,15 +62,20 @@ Prasyarat di host (bukan di container):
    ```
 4. **TTS** (Reels saja). Penyedia suara dipilih Owner/Admin di Naya › Konten › Reels › Suara, beserta suara
    perempuan atau laki-laki.
-   - **Edge TTS** (default, gratis, tanpa key) butuh paket Python `edge-tts`. Ubuntu tidak
+   - **Edge TTS** (default, gratis, tanpa key) butuh paket Python `edge-tts`, dan **Gemini TTS** butuh
+     `faster-whisper` (lihat di bawah). Ubuntu tidak
      mengizinkan `pip` global, jadi pasang di venv di folder ini. `tts.py` otomatis memakainya:
      ```sh
      apt install -y python3-venv
-     python3 -m venv .venv && .venv/bin/pip install edge-tts
+     python3 -m venv .venv && .venv/bin/pip install edge-tts faster-whisper
+     .venv/bin/python -c 'from faster_whisper import WhisperModel; WhisperModel("small", device="cpu", compute_type="int8")'  # unduh model sekali, ±500 MB
      ```
    - **Gemini TTS** memakai API key Gemini workspace dari Pengaturan › AI di dashboard (penyedia AI harus
      Gemini). Tidak ada key baru, tetapi kuota gratisnya dipakai bersama fitur AI lain. Gemini tidak
-     memberi waktu tiap kata, jadi `tts.py` memperkirakannya dari panjang kata untuk caption. Modelnya
+     memberi waktu tiap kata, jadi `tts.py` mendengarkan hasil suaranya dengan Whisper (lokal, gratis) lalu
+     mencocokkannya dengan naskah. Tanpa `faster-whisper` atau bila naskahnya tidak dikenali, job gagal
+     dengan alasannya, bukan menghasilkan video yang tidak sinkron. Model Whisper bisa diganti dengan
+     `NAYA_WHISPER_MODEL` (default `small`). Model Gemini-nya
      bisa diganti dengan `NAYA_GEMINI_TTS_MODEL` (default `gemini-3.8-flash-tts`).
    - **Google Cloud TTS** dan **ElevenLabs** hanya butuh API key, yang diisi di Naya. Untuk Google,
      aktifkan *Cloud Text-to-Speech API* di project-nya.
@@ -82,8 +87,8 @@ Prasyarat di host (bukan di container):
    Key Google, ElevenLabs, dan HeyGen dibawa sendiri oleh tiap workspace (*bring your own key*). Key
    disimpan terenkripsi (`naya_video_settings`) dan dikirim ke worker saat klaim:
    - Untuk Edge, Gemini, Google, dan ElevenLabs, Claude menjalankan `python3 tts.py narration.txt`
-     (`NAYA_TTS_PROVIDER`, `NAYA_TTS_VOICE`, `NAYA_TTS_KEY`). Hasilnya `voice.mp3` dan `words.json`
-     (waktu tiap kata untuk caption).
+     (`NAYA_TTS_PROVIDER`, `NAYA_TTS_VOICE`, `NAYA_TTS_KEY`). Hasilnya `voice.mp3`, `words.json`
+     (waktu tiap kata untuk caption), dan `sentences.json` (waktu tiap kalimat untuk adegan).
    - Untuk HeyGen, key diberikan sebagai `HEYGEN_API_KEY`.
 
    Bila penyedia yang dipilih belum punya key, form hanya bisa membuat video **tanpa suara**, dan

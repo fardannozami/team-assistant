@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
 """Indonesian voiceover for a reel, with word timings for synced captions.
 
-    python3 tts.py narration.txt            # writes voice.mp3 and words.json next to it (in the cwd)
+    python3 tts.py narration.txt            # writes voice.mp3, words.json and sentences.json in the cwd
 
-words.json is a list of {"text", "start", "end"} in seconds, one entry per spoken word.
+words.json is a list of {"text", "start", "end"} in seconds, one entry per spoken word (captions);
+sentences.json is the same per sentence (scenes and illustrations).
+
+Gemini reports no word timings, so its audio is listened to with Whisper (faster-whisper in .venv, on
+this machine, no key) and what it hears is matched to the script. Guessing the timings from word
+lengths was up to 1.5 s off, which showed as captions and pictures out of step with the voice.
 
 The provider comes from the worker (the workspace's choice in Naya), through the environment:
   NAYA_TTS_PROVIDER  edge (Microsoft Edge's online voices: free, no key) | gemini | google | elevenlabs
   NAYA_TTS_VOICE     female | male
   NAYA_TTS_KEY       the workspace's API key for gemini (its AI settings' key), google or elevenlabs
 Only the standard library is used, except edge-tts for Edge: installed in the system Python or in
-.venv next to this file (python3 -m venv .venv && .venv/bin/pip install edge-tts), which this
-script then switches to.
+.venv next to this file (python3 -m venv .venv && .venv/bin/pip install edge-tts faster-whisper),
+which this script then switches to, and faster-whisper for Gemini.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import difflib
 import tempfile
 import json
 import os
@@ -41,6 +47,9 @@ GEMINI_MODEL = os.environ.get("NAYA_GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 # Read as direction, not spoken.
 GEMINI_STYLE = "Bacakan dengan santai, hangat, dan bersemangat, seperti kreator konten Instagram Reels:"
 VENV_PYTHON = Path(__file__).resolve().parent / ".venv" / "bin" / "python"
+WHISPER_MODEL = os.environ.get("NAYA_WHISPER_MODEL", "small")
+HEAR_TIMEOUT = 300                    # seconds; the first run also downloads the model
+MIN_MATCH = 0.5                       # fewer script words heard than this: the match is not to be trusted
 MIN_SECONDS = 0.3                     # shorter than this is no voiceover, whatever the provider said
 
 Word = dict  # {"text": str, "start": float, "end": float}
@@ -154,8 +163,8 @@ def speech_span(audio: Path) -> tuple[float, float]:
 
 
 def estimated_words(tokens: list[str], begin: float, end: float) -> list[Word]:
-    """Gemini gives no word timings: spread the words over the speech by length, with room for the pause
-    after a comma or a sentence. Close enough for captions shown a phrase at a time."""
+    """Spread words over a stretch of speech by length, with room for the pause after a comma or a
+    sentence. Only good for the few words between two known ones: over a whole narration it drifts."""
     if not tokens or end <= begin:
         return []
     weights = [len(t) + 2 + (6 if t[-1] in ".!?" else 3 if t[-1] in ",;:" else 0) for t in tokens]
@@ -167,6 +176,70 @@ def estimated_words(tokens: list[str], begin: float, end: float) -> list[Word]:
         words.append({"text": token, "start": round(at, 3), "end": round(at + weight * scale - pause, 3)})
         at += weight * scale
     return words
+
+
+def hear(audio: str) -> None:
+    """`tts.py --hear voice.mp3`, run with .venv's Python: the words Whisper hears, as JSON on stdout."""
+    from faster_whisper import WhisperModel
+    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    segments, _ = model.transcribe(audio, language="id", word_timestamps=True, condition_on_previous_text=False)
+    print(json.dumps([{"text": w.word.strip(), "start": round(float(w.start), 3), "end": round(float(w.end), 3)}
+                      for segment in segments for w in segment.words or []]))
+
+
+def heard_words(audio: Path) -> list[Word]:
+    if not VENV_PYTHON.is_file():
+        fail("faster-whisper is not installed on the server, so captions cannot be synced (see video-worker/README.md).")
+    # The voice's API key is of no use to it.
+    env = {name: value for name, value in os.environ.items() if name != "NAYA_TTS_KEY"}
+    try:
+        p = subprocess.run([str(VENV_PYTHON), str(Path(__file__).resolve()), "--hear", str(audio)],
+                           capture_output=True, text=True, timeout=HEAR_TIMEOUT, env=env)
+    except subprocess.TimeoutExpired:
+        fail(f"Whisper did not finish listening to the voiceover within {HEAR_TIMEOUT} s.")
+    if p.returncode != 0:
+        fail(f"Whisper could not time the voiceover (see video-worker/README.md): {p.stderr.strip()[-300:]}")
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def plain(token: str) -> str:
+    return re.sub(r"[^\w%]", "", token.lower())
+
+
+def aligned_words(tokens: list[str], heard: list[Word], begin: float, end: float) -> tuple[list[Word], float]:
+    """The script's words at the times they were heard, and the share of them that was matched. Words
+    heard differently (numbers, brand names) are spread between their matched neighbours."""
+    match = difflib.SequenceMatcher(None, [plain(t) for t in tokens], [plain(w["text"]) for w in heard], autojunk=False)
+    at = {block.a + i: heard[block.b + i] for block in match.get_matching_blocks() for i in range(block.size)}
+    words: list[Word] = []
+    i = 0
+    while i < len(tokens):
+        if i in at:
+            words.append({"text": tokens[i], "start": at[i]["start"], "end": at[i]["end"]})
+            i += 1
+            continue
+        stop = next((j for j in range(i, len(tokens)) if j in at), len(tokens))
+        left = words[-1]["end"] if words else begin
+        right = at[stop]["start"] if stop < len(tokens) else end
+        right = max(right, left)
+        words += estimated_words(tokens[i:stop], left, right) or [{"text": t, "start": left, "end": left} for t in tokens[i:stop]]
+        i = stop
+    return words, len(at) / len(tokens) if tokens else 0.0
+
+
+def sentences(text: str, words: list[Word], total: float) -> list[Word]:
+    """When each sentence of the script is spoken."""
+    timed, _ = aligned_words(text.split(), words, words[0]["start"] if words else 0.0, words[-1]["end"] if words else total)
+    out: list[Word] = []
+    fresh = True
+    for word in timed:
+        if fresh:
+            out.append(dict(word))
+        else:
+            out[-1]["text"] += f" {word['text']}"
+            out[-1]["end"] = word["end"]
+        fresh = bool(re.search(r"[.!?…][\"'”’)]*$", word["text"]))
+    return out
 
 
 def gemini(text: str, gender: str, key: str, out: Path) -> list[Word]:
@@ -184,7 +257,10 @@ def gemini(text: str, gender: str, key: str, out: Path) -> list[Word]:
     to_mp3(base64.b64decode(audio.get("data") or ""), audio.get("mimeType", ""), out)
     if duration(out) < MIN_SECONDS:
         fail("Gemini returned no usable audio (empty or too short).")
-    return estimated_words(text.split(), *speech_span(out))
+    words, matched = aligned_words(text.split(), heard_words(out), *speech_span(out))
+    if matched < MIN_MATCH:
+        fail(f"only {matched:.0%} of the narration was recognised in Gemini's audio, so captions cannot be synced; run this again.")
+    return words
 
 
 def elevenlabs(text: str, gender: str, key: str, out: Path) -> list[Word]:
@@ -210,6 +286,8 @@ def elevenlabs(text: str, gender: str, key: str, out: Path) -> list[Word]:
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == "--hear":
+        return hear(sys.argv[2])
     if len(sys.argv) != 2:
         fail("usage: python3 tts.py narration.txt")
     text = re.sub(r"\s+", " ", Path(sys.argv[1]).read_text()).strip()
@@ -230,7 +308,9 @@ def main() -> None:
         out.unlink(missing_ok=True)
         fail(f"{provider} returned no usable audio ({seconds:.2f} s).")
     Path("words.json").write_text(json.dumps(words, ensure_ascii=False, indent=1))
-    print(f"voice.mp3: {seconds:.2f} s, {len(words)} words in words.json ({provider}, {gender})")
+    spoken = sentences(text, words, seconds)
+    Path("sentences.json").write_text(json.dumps(spoken, ensure_ascii=False, indent=1))
+    print(f"voice.mp3: {seconds:.2f} s, {len(words)} words in words.json, {len(spoken)} sentences in sentences.json ({provider}, {gender})")
 
 
 if __name__ == "__main__":
