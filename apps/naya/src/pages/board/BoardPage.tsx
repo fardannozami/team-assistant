@@ -15,7 +15,7 @@ import { PHONE, REDUCED_MOTION, useMediaQuery } from '../../design/use-media-que
 import { useRovingGrid } from '../../design/use-roving-grid.ts'
 import { ActiveFilterChips } from './ActiveFilterChips.tsx'
 import { ArchiveColumn, ArchivedCard } from './ArchiveColumn.tsx'
-import { ARCHIVE_COLUMN, archiveCount, archiveView, deleteDoneText, readArchiveOpen, writeArchiveOpen, type ArchiveBoard } from './archive-model.ts'
+import { ARCHIVE_COLUMN, archiveCount, archiveView, deleteDoneText, keyAfterDelete, readArchiveOpen, writeArchiveOpen, type ArchiveBoard } from './archive-model.ts'
 import { BoardColumn } from './BoardColumn.tsx'
 import { BoardToolbar } from './BoardToolbar.tsx'
 import { FilterPopover } from './FilterPopover.tsx'
@@ -29,6 +29,8 @@ import {
 } from './board-model.ts'
 
 const NO_CARDS: CardSummary[] = []
+/** Selesai: a done card deleted from the drawer leaves focus here. */
+const DONE_STAGE = STAGES.find((stage) => stage.statuses.includes('done'))?.id ?? 'done'
 
 /**
  * Papan Tugas (NAYA_REDESIGN_RULES.md §4): four flow columns of Hermes cards with their human side, then Arsip
@@ -57,8 +59,9 @@ export function BoardPage() {
   const [boardNotice, setBoardNotice] = useState<string>()
   const archived = useArchived(archiveOpen, archiveReload)
   const archiveToggle = useRef<HTMLButtonElement>(null)
-  // The card shown in the drawer was deleted: focus goes to Arsip's header instead of a card that is gone.
-  const deleted = useRef(false)
+  // The card shown in the drawer was deleted: focus goes to the column it left instead of a card that is gone.
+  // Arsip's toggle for an archived card; Selesai for a done one (the card next to it there, else the heading).
+  const deleted = useRef<{ from: 'archived' } | { from: 'done'; next?: string }>(undefined)
   const trigger = useRef<HTMLElement | null>(null)
   const triggerKey = useRef<string>(undefined)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -125,10 +128,16 @@ export function BoardPage() {
     ...(canInstruct ? { n: () => setInstructing(true) } : {}),
   })
 
-  const openCard = (task: Task, element: HTMLElement) => { trigger.current = element; triggerKey.current = taskKey(task); deleted.current = false; setOpenTask(task) }
+  const openCard = (task: Task, element: HTMLElement) => { trigger.current = element; triggerKey.current = taskKey(task); deleted.current = undefined; setOpenTask(task) }
   const closeCard = () => setOpenTask(undefined)
   const onDeleted = (task: Task) => {
-    deleted.current = true
+    if (task.status === 'archived') deleted.current = { from: 'archived' }
+    else {
+      const at = view.columns.findIndex((column) => column.id === DONE_STAGE)
+      deleted.current = { from: 'done', next: keyAfterDelete((view.columns[at]?.tasks ?? []).map(taskKey), taskKey(task)) }
+      // On phones only the selected tab's column shows: Selesai comes forward so its card (or heading) can hold focus.
+      if (phone && at >= 0) setTab(at)
+    }
     if (task.id) archived.drop(task.board, task.id)
     setOpenTask(undefined)
     setBoardNotice(deleteDoneText(task.title))
@@ -137,7 +146,12 @@ export function BoardPage() {
   }
   // Focus goes back to the card that opened the drawer (Escape, the X or the backdrop), even when a refresh
   // has drawn that card again as a new element, and wherever the person went on inside the drawer.
-  const cardToFocus = () => (deleted.current ? archiveToggle.current : undefined) ?? [...document.querySelectorAll<HTMLElement>('.ny-card[data-task-key]')].find((element) => element.dataset.taskKey === triggerKey.current) ?? trigger.current
+  const cardWith = (key: string | undefined) => (key ? [...document.querySelectorAll<HTMLElement>('.ny-card[data-task-key]')].find((element) => element.dataset.taskKey === key) : undefined)
+  const cardToFocus = () => {
+    const gone = deleted.current
+    if (gone?.from === 'done') return cardWith(gone.next) ?? document.getElementById(`${columnDomId(DONE_STAGE)}-title`)
+    return (gone ? archiveToggle.current : undefined) ?? cardWith(triggerKey.current) ?? trigger.current
+  }
   // The open card follows the list as it refreshes (the board's, else Arsip's: archiving or restoring moves it
   // between them); one neither has (a related card) stays as it was opened.
   const known = (key: string) => all.find((task) => taskKey(task) === key) ?? archived.cards.find((task) => taskKey(task) === key)

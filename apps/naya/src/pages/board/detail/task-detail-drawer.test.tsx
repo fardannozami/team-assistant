@@ -643,6 +643,11 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
       return json({ error: refuse.error }, 409)
     }
     if (path === 'tasks/archived') return json({ tasks: { availability: 'available', data: archive }, fetchedAt: '2026-12-15T03:00:00.000Z' })
+    // A done card deleted from Selesai leaves the board's list too.
+    if (path === 'tasks' && deletes.length) {
+      const left = TASKS.filter((task) => !deletes.includes(`tasks/${task.id}`))
+      return json({ tasks: { availability: 'available', data: left }, boards: [{ slug: 'default', name: 'Default', current: true, total: left.length }], fetchedAt: '2026-12-15T03:05:00.000Z' })
+    }
     if (init?.method === 'DELETE') {
       deletes.push(path)
       archive = archive.filter((card) => `tasks/${card.id}` !== path)
@@ -653,6 +658,9 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
     return undefined
   }
   const confirmDialog = (title: string) => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((node) => node.textContent?.includes(title))
+  // The red Hapus confirmation: a short title, the card itself (status + title) in the body.
+  const deleteDialog = (card: string) => [...document.querySelectorAll<HTMLElement>('[role="dialog"].ny-confirm')]
+    .find((node) => node.querySelector('.ny-modal-title')?.textContent === 'Hapus kartu ini permanen?' && node.querySelector('.ny-confirm-card-title')?.textContent === card)
   const openArchived = async (me: Me, refuse?: { path: string; error: string }) => {
     archive = [OLD]
     localStorage.setItem(ARCHIVE_OPEN_KEY, '1')
@@ -760,8 +768,10 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
   it('deletes for good after a red confirmation naming the card, then closes the drawer and says so', async () => {
     await openArchived(ADMIN)
     await click(drawer()!.querySelector('.ny-delete-card')!)
-    const dialog = confirmDialog('Hapus "Riset harga lama" permanen?')!
-    expect(dialog.textContent).toContain('Tindakan ini tidak bisa dibatalkan.')
+    const dialog = deleteDialog('Riset harga lama')!
+    expect(dialog.textContent).toContain('Kartu ini dihapus permanen dan tidak bisa dipulihkan.')
+    expect(dialog.textContent).not.toContain('tanpa masuk ke kolom Arsip') // it is in Arsip already
+    expect(dialog.querySelector('.ny-confirm-card .ny-badge')?.textContent).toBe('Diarsipkan')
     expect(buttonIn(dialog, 'Hapus permanen')?.getAttribute('data-variant') ?? buttonIn(dialog, 'Hapus permanen')?.className).toMatch(/danger/)
     expect(deletes).toEqual([])
     await click(buttonIn(dialog, 'Hapus permanen'))
@@ -776,7 +786,7 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
   it('keeps the drawer open with the reason when Hapus is refused', async () => {
     await openArchived(ADMIN, { path: 'tasks/t_old', error: 'Arsipkan kartu ini dulu sebelum menghapusnya.' })
     await click(drawer()!.querySelector('.ny-delete-card')!)
-    const dialog = confirmDialog('Hapus "Riset harga lama" permanen?')!
+    const dialog = deleteDialog('Riset harga lama')!
     await click(buttonIn(dialog, 'Hapus permanen'))
     expect(dialog.textContent).toContain('Arsipkan kartu ini dulu sebelum menghapusnya.')
     expect(drawer()).not.toBeNull()
@@ -795,6 +805,126 @@ describe('TaskDetailDrawer: Arsipkan, Pulihkan, Hapus', () => {
     await mount(STAFF_EMPLOYEE, { answer: archiveAnswers() })
     await openCard('Proposal Toko Maju Jaya')
     expect(drawer()!.querySelector('.ny-archive-card')).toBeNull()
+  })
+
+  /* ---------- Hapus straight from Selesai (a done card, Owner and Admin) ---------- */
+
+  const STILL_USED = 'Kartu tidak bisa dihapus karena masih dipakai oleh kartu aktif "Requirement desain dashboard admin Toko Maju" (#t_109, Triase). Selesaikan atau arsipkan kartu tersebut terlebih dulu.'
+  const headerActions = () => [...drawer()!.querySelectorAll<HTMLButtonElement>('.ny-modal-actions button:not(.ny-modal-close)')].map((button) => button.getAttribute('aria-label'))
+
+  it('puts Hapus next to Arsipkan in the header of a done card, for Owner and Admin only', async () => {
+    await mount(ADMIN, { answer: archiveAnswers() })
+    await openCard('Laporan mingguan')
+    expect(headerActions()).toEqual(['Arsipkan kartu', 'Hapus kartu permanen'])
+    const remove = drawer()!.querySelector<HTMLButtonElement>('.ny-delete-card')!
+    expect(remove.textContent?.trim()).toBe('Hapus')
+    expect(remove.className).toContain('ny-btn--danger')
+    expect(remove.querySelector('svg')).not.toBeNull() // Trash2, at the control size
+    expect(cardOf('Laporan mingguan').querySelector('.ny-delete-card, button')).toBeNull() // never on the card itself
+    // Not on a card still in the flow: Arsipkan only.
+    for (const title of ['Proposal Toko Maju Jaya', 'Riset prospek FMCG', 'Perbaiki crawler']) {
+      act(() => root!.unmount()); root = undefined
+      document.body.replaceChildren()
+      await mount(ADMIN, { answer: archiveAnswers() })
+      await openCard(title)
+      expect(headerActions(), title).toEqual(['Arsipkan kartu'])
+    }
+  })
+
+  it('gives a PM only Arsipkan on a done card, and an Employee nothing', async () => {
+    await mount(PM, { answer: archiveAnswers() })
+    await openCard('Laporan mingguan')
+    expect(headerActions()).toEqual(['Arsipkan kartu'])
+    act(() => root!.unmount()); root = undefined
+    document.body.replaceChildren()
+    await mount(STAFF_EMPLOYEE, { answer: archiveAnswers() })
+    expect(cardOf('Laporan mingguan')).toBeDefined()
+    await openCard('Laporan mingguan')
+    expect(drawer()!.querySelector('.ny-archive-card, .ny-delete-card, .ny-restore-card')).toBeNull()
+  })
+
+  it('deletes a done card straight from Selesai after a confirmation that it skips Arsip, then focuses Selesai', async () => {
+    await mount(ADMIN, { answer: archiveAnswers() })
+    await openCard('Laporan mingguan')
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    const dialog = deleteDialog('Laporan mingguan')!
+    expect(dialog.textContent).toContain('Kartu Selesai ini langsung dihapus tanpa masuk ke kolom Arsip, jadi tidak bisa dipulihkan.')
+    // The card that goes (status + title) and what goes with it, each item once.
+    expect(dialog.querySelector('.ny-confirm-card .ny-badge')?.textContent).toBe('Selesai')
+    expect(dialog.querySelector('.ny-confirm-gone-label')?.textContent).toBe('Ikut terhapus dari Hermes dan Naya')
+    expect([...dialog.querySelectorAll('.ny-confirm-gone-list > li')].map((item) => item.textContent)).toEqual(['Hasil kerja agent', 'Catatan', 'Checklist', 'Komentar tim', 'Lampiran'])
+    expect(dialog.querySelector('.ny-confirm-icon[data-tone="danger"]')).not.toBeNull()
+    expect(buttonIn(dialog, 'Hapus permanen')!.className).toContain('ny-btn--danger')
+    expect(deletes).toEqual([])
+    await click(buttonIn(dialog, 'Hapus permanen'))
+    await settle()
+    expect(deletes).toEqual(['tasks/t_done'])
+    expect(posts).toEqual([]) // no Arsipkan first: the bridge does both
+    expect(drawer()).toBeNull()
+    expect(document.querySelector('.ny-board-notice')?.textContent).toBe('Kartu "Laporan mingguan" dihapus permanen.')
+    expect(document.querySelector('[role="status"]')?.textContent).toBe('Kartu "Laporan mingguan" dihapus permanen.')
+    expect(cardOf('Laporan mingguan')).toBeUndefined()
+    // Focus stays in Selesai: on the card that took its place, not on Arsip's toggle.
+    expect(document.activeElement).toBe(cardOf('Riset kompetitor'))
+    expect(document.activeElement?.closest('.ny-col')?.getAttribute('data-stage')).toBe('done')
+    // The last card of Selesai: focus goes to the column's heading.
+    await openCard('Riset kompetitor')
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    await click(buttonIn(deleteDialog('Riset kompetitor')!, 'Hapus permanen'))
+    await settle()
+    expect(deletes).toEqual(['tasks/t_done', 'tasks/t_parent'])
+    expect(document.activeElement?.tagName).toBe('H2')
+    expect(document.activeElement?.textContent).toBe('Selesai')
+    expect(document.activeElement?.closest('.ny-col')?.getAttribute('data-stage')).toBe('done')
+  })
+
+  it('brings the Selesai tab forward on a phone and focuses the card that took its place', async () => {
+    await mount(ADMIN, { phone: true, answer: archiveAnswers() })
+    await openCard('Laporan mingguan')
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    await click(buttonIn(deleteDialog('Laporan mingguan')!, 'Hapus permanen'))
+    await settle()
+    const tab = document.querySelector<HTMLElement>('[role="tab"][data-stage="done"]')!
+    expect(tab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(cardOf('Riset kompetitor'))
+  })
+
+  it('turns only the confirm button while Hapus runs, and keeps the rest waiting', async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await mount(ADMIN, { answer: archiveAnswers(), hold: (_path, init) => (init?.method === 'DELETE' ? held : undefined) })
+    await openCard('Laporan mingguan')
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    const dialog = deleteDialog('Laporan mingguan')!
+    await click(buttonIn(dialog, 'Hapus permanen'))
+    const confirm = buttonIn(dialog, 'Hapus permanenMemproses…') ?? buttonIn(dialog, /^Hapus permanen/)!
+    expect(confirm.getAttribute('aria-busy')).toBe('true')
+    expect(confirm.disabled).toBe(true)
+    expect(confirm.querySelector('.ny-btn-spinner')).not.toBeNull()
+    expect(buttonIn(dialog, 'Batal')!.disabled).toBe(true)
+    const header = drawer()!.querySelector<HTMLButtonElement>('.ny-delete-card')!
+    expect(header.disabled).toBe(true)
+    expect(header.getAttribute('aria-busy')).toBeNull() // only the button that started it turns
+    expect(drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!.disabled).toBe(true)
+    await act(async () => { release() })
+    await settle()
+    expect(drawer()).toBeNull()
+    expect(deletes).toEqual(['tasks/t_done'])
+  })
+
+  it('says in full which active card still uses it when the API refuses (409), and deletes nothing', async () => {
+    await mount(ADMIN, { answer: archiveAnswers({ path: 'tasks/t_done', error: STILL_USED }) })
+    await openCard('Laporan mingguan')
+    await click(drawer()!.querySelector('.ny-delete-card')!)
+    const dialog = deleteDialog('Laporan mingguan')!
+    await click(buttonIn(dialog, 'Hapus permanen'))
+    const alert = dialog.querySelector('.ny-confirm-error[role="alert"]')!
+    expect(alert.textContent).toBe(STILL_USED)
+    expect(dialog.textContent).not.toContain('Gagal menghapus')
+    expect(buttonIn(dialog, 'Hapus permanen')!.disabled).toBe(false) // can try again once that card is done
+    expect(drawer()).not.toBeNull()
+    expect(cardOf('Laporan mingguan')).toBeDefined()
+    expect(document.querySelector('.ny-board-notice')).toBeNull()
   })
 })
 
@@ -999,7 +1129,9 @@ describe('TaskDetailDrawer: loading states', () => {
     const confirm = buttonIn(dialog, 'Arsipkan')!
     await click(confirm)
     expect(confirm.getAttribute('aria-busy')).toBe('true')
-    expect(confirm.getAttribute('data-loading')).toBe('overlay')
+    // Its Archive icon gives way to the spinner; the label stays where it was.
+    expect(confirm.getAttribute('data-loading')).toBe('icon')
+    expect(confirm.querySelector('.ny-btn-spinner')).not.toBeNull()
     expect(confirm.textContent).toBe('ArsipkanMemproses…')
     expect(buttonIn(dialog, 'Batal')!.disabled).toBe(true)
     const header = drawer()!.querySelector<HTMLButtonElement>('.ny-archive-card')!

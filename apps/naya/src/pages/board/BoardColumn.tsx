@@ -33,7 +33,8 @@ export function BoardColumn({ column, filtered, canInstruct, onInstruct, onReset
   return <section id={columnDomId(column.id)} className={className ? `ny-col ${className}` : 'ny-col'} data-stage={column.id}
     aria-labelledby={tab ? tabDomId(column.id) : titleId} role={tab ? 'tabpanel' : undefined} hidden={tab ? !tab.selected : undefined}>
     <div className="ny-col-head">
-      <h2 id={titleId} className="ny-col-title">{column.label}</h2>
+      {/* tabIndex -1: focus can land here (never by Tab), e.g. on Selesai once its last card was deleted. */}
+      <h2 id={titleId} className="ny-col-title" tabIndex={-1}>{column.label}</h2>
       {/* Screen readers get the words ("2 dari 5 kartu ditampilkan"); aria-label on a plain span is not read reliably. */}
       <span className="ny-col-count" title={filtered ? counter.label : undefined}><span aria-hidden="true">{counter.text}</span><span className="ny-sr-only">{counter.label}</span></span>
       {column.index === 0 && canInstruct && <Tooltip content="Buat instruksi baru (N)">

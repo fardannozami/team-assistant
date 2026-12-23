@@ -51,6 +51,10 @@
   --ny-danger: #ae2a19;
   --ny-danger-soft: #fdecea;
   --ny-danger-line: #d6584c;
+  /* Filled red: only the final "yes" of a destructive ConfirmDialog (white text 5.1:1, hover 6.7:1). */
+  --ny-danger-solid: #c9372c;
+  --ny-danger-solid-hover: #ae2a19;
+  --ny-on-danger: #ffffff;
   --ny-warning: #8a5300;
   --ny-warning-soft: #fdf3e2;
   /* Large status areas (blocked banner, notices) may be quieter than badges; equal in light. */
@@ -185,6 +189,10 @@
   --ny-danger: #ff9e94;
   --ny-danger-soft: #3a2123;
   --ny-danger-line: #e0736a;
+  /* Dark text on the filled red, like --ny-on-primary (6.0:1, hover 7.5:1). */
+  --ny-danger-solid: #e0736a;
+  --ny-danger-solid-hover: #ea8b83;
+  --ny-on-danger: #1a1214;
   --ny-warning: #ecb877;
   --ny-warning-soft: #33291c;
   --ny-danger-surface: #2a1f22;

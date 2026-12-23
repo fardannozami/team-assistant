@@ -10,3 +10,6 @@ export const CARD_ICON: LucideProps = { size: 14, strokeWidth: ICON_STROKE, 'ari
 
 /** Props for an icon inside a button, input or the toolbar. */
 export const CONTROL_ICON: LucideProps = { size: 16, strokeWidth: ICON_STROKE, 'aria-hidden': true, focusable: false }
+
+/** Props for the icon in a ConfirmDialog's tone badge (40px circle). */
+export const CONFIRM_ICON: LucideProps = { size: 20, strokeWidth: ICON_STROKE, 'aria-hidden': true, focusable: false }
