@@ -36,6 +36,10 @@ class AlignTest(unittest.TestCase):
         words, _ = tts.aligned_words(["a", "x", "b"], [word("a", 0, 1), word("b", 1, 2)], 0, 2)
         self.assertEqual(words[1], word("x", 1, 1))
 
+    def test_a_word_does_not_start_in_the_pause_before_it(self):
+        words = [word("satu.", 0.1, 1.0), word("Dua", 1.0, 2.2), word("tiga", 2.2, 2.5)]
+        self.assertEqual([w["start"] for w in tts.out_of_pauses(words, [(1.05, 1.9), (2.6, 3.0)])], [0.1, 1.9, 2.2])
+
     def test_sentences_follow_the_script(self):
         words = [word("Halo", 0.1, 0.4), word("dunia", 0.5, 0.9), word("Coba", 2.0, 2.3), word("sekarang", 2.4, 3.0)]
         self.assertEqual(tts.sentences('Halo dunia! Coba "sekarang."', words, 3.2),

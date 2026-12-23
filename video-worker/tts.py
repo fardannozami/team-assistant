@@ -146,6 +146,24 @@ def to_mp3(raw: bytes, mime: str, out: Path) -> None:
         fail(f"ffmpeg could not convert Gemini's audio: {p.stderr.strip()[-300:]}")
 
 
+def silences(audio: Path) -> list[tuple[float, float]]:
+    """The pauses in the voice, as (start, end)."""
+    p = subprocess.run(["ffmpeg", "-v", "info", "-i", str(audio), "-af", "silencedetect=noise=-40dB:d=0.15", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=60)
+    found = re.findall(r"silence_start: (-?[\d.]+)[\s\S]*?silence_end: ([\d.]+)", p.stderr)
+    return [(max(0.0, float(start)), float(end)) for start, end in found]
+
+
+def out_of_pauses(words: list[Word], pauses: list[tuple[float, float]]) -> list[Word]:
+    """Whisper counts the pause before a word as part of it, so the first word of a sentence would
+    come up to a second early. A word that begins in a pause begins when that pause ends."""
+    moved = []
+    for word in words:
+        start = next((end for begin, end in pauses if begin - 0.1 <= word["start"] < end), word["start"])
+        moved.append({**word, "start": round(start, 3), "end": round(max(start, word["end"]), 3)})
+    return moved
+
+
 def speech_span(audio: Path) -> tuple[float, float]:
     """Where the voice starts and stops, without the silence around it; the whole audio when no
     speech is found (all silence, or too quiet to tell)."""
@@ -180,9 +198,13 @@ def estimated_words(tokens: list[str], begin: float, end: float) -> list[Word]:
 
 def hear(audio: str) -> None:
     """`tts.py --hear voice.mp3`, run with .venv's Python: the words Whisper hears, as JSON on stdout."""
+    import numpy
     from faster_whisper import WhisperModel
+    # Decoded by ffmpeg, not by faster-whisper's PyAV, whose newer releases it cannot call.
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", audio, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
+                         capture_output=True, timeout=60, check=True).stdout
     model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(audio, language="id", word_timestamps=True, condition_on_previous_text=False)
+    segments, _ = model.transcribe(numpy.frombuffer(pcm, dtype=numpy.float32), language="id", word_timestamps=True, condition_on_previous_text=False)
     print(json.dumps([{"text": w.word.strip(), "start": round(float(w.start), 3), "end": round(float(w.end), 3)}
                       for segment in segments for w in segment.words or []]))
 
@@ -260,7 +282,7 @@ def gemini(text: str, gender: str, key: str, out: Path) -> list[Word]:
     words, matched = aligned_words(text.split(), heard_words(out), *speech_span(out))
     if matched < MIN_MATCH:
         fail(f"only {matched:.0%} of the narration was recognised in Gemini's audio, so captions cannot be synced; run this again.")
-    return words
+    return out_of_pauses(words, silences(out))
 
 
 def elevenlabs(text: str, gender: str, key: str, out: Path) -> list[Word]:
