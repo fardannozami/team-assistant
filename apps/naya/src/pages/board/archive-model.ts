@@ -29,6 +29,12 @@ export function archiveCan(me: Pick<Me, 'can'> | null | undefined): ArchiveCan {
   return { archive: can?.archive === true, delete: can?.delete === true }
 }
 
+/**
+ * Hapus: an archived card, or a done one straight from Selesai (it never passes through Arsip). The bridge still
+ * refuses (409, naming the card) while another card waits on it: a continuation or a split card not finished yet.
+ */
+export const mayDelete = (status: string, can: ArchiveCan) => can.delete && (status === 'archived' || status === 'done')
+
 /* ---------- The column ---------- */
 
 export const ARCHIVE_COLUMN = { index: 4, id: 'archived', label: 'Arsip' } as const
@@ -123,11 +129,28 @@ export const archiveDoneText = (archived: number) =>
 export const restoreDoneText = (restored: number) =>
   `Kartu dipulihkan ke papan.${restored > 1 ? ` ${restored - 1} subtugas ikut dipulihkan.` : ''}`
 
-/** The red confirmation names the card and that there is no way back. */
-export const deleteTitle = (title: string) => `Hapus "${title}" permanen?`
-export const DELETE_DESCRIPTION = 'Kartu, hasil kerja agent, catatan, checklist, komentar tim, dan lampirannya dihapus dari Hermes dan Naya. Tindakan ini tidak bisa dibatalkan.'
+/**
+ * The red confirmation: a short question, one sentence on why there is no way back (for a done card, also that
+ * it skips Arsip), then the card itself (status + title) and what goes with it from Hermes and Naya.
+ */
+export const DELETE_TITLE = 'Hapus kartu ini permanen?'
+export const DELETE_DESCRIPTION = 'Kartu ini dihapus permanen dan tidak bisa dipulihkan.'
+export const DELETE_DONE_DESCRIPTION = 'Kartu Selesai ini langsung dihapus tanpa masuk ke kolom Arsip, jadi tidak bisa dipulihkan.'
+export const deleteDescription = (status: string) => (status === 'done' ? DELETE_DONE_DESCRIPTION : DELETE_DESCRIPTION)
+export const DELETE_GONE_LABEL = 'Ikut terhapus dari Hermes dan Naya'
+export const DELETE_GONE = ['Hasil kerja agent', 'Catatan', 'Checklist', 'Komentar tim', 'Lampiran'] as const
 export const DELETE_CONFIRM = 'Hapus permanen'
 export const deleteDoneText = (title: string) => `Kartu "${title}" dihapus permanen.`
+
+/**
+ * Where focus goes once a card is deleted from a list (Selesai, Tugas Saya): the card after it, else the one
+ * before; the first one when it was not in the list. Undefined when nothing is left.
+ */
+export function keyAfterDelete(keys: string[], gone: string): string | undefined {
+  const at = keys.indexOf(gone)
+  const rest = keys.filter((key) => key !== gone)
+  return at === -1 ? rest[0] : rest[at] ?? rest[at - 1]
+}
 
 /** An archived card is read only: no PIC, plan, decision or comment changes until it is restored. */
 export const ARCHIVED_NOTE = 'Kartu ini diarsipkan dan hanya bisa dibaca. Pulihkan untuk mengubahnya lagi.'

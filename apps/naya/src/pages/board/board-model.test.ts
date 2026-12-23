@@ -8,7 +8,8 @@ import {
 import { avatarTone } from '../../components/ny-ui/avatar-tone.ts'
 import {
   ARCHIVE_COLUMN, ARCHIVE_LIMIT, ARCHIVE_OPEN_KEY, archiveCan, archiveCount, archivedAriaLabel, archivedFromText, archivedWhen, archiveDoneText, archiveTitle, archiveView,
-  deleteCard, deleteTitle, readArchiveOpen, restoreDoneText, writeArchiveOpen, type ArchivedTask,
+  DELETE_DESCRIPTION, DELETE_DONE_DESCRIPTION, DELETE_GONE, DELETE_TITLE, deleteCard, deleteDescription, keyAfterDelete, mayDelete, readArchiveOpen, restoreDoneText, writeArchiveOpen,
+  type ArchivedTask,
 } from './archive-model.ts'
 
 const task = (id: string, status: string, extra: Partial<Task> = {}): Task => ({ id, title: `Tugas ${id}`, status, board: 'default', ...extra })
@@ -267,11 +268,38 @@ describe('Arsip, the fifth column', () => {
     expect(archiveCan(null)).toEqual({ archive: false, delete: false })
   })
 
+  it('offers Hapus on an archived card and on a done one, to those who may delete only', () => {
+    const owner = { archive: true, delete: true }
+    const pm = { archive: true, delete: false }
+    expect(mayDelete('archived', owner)).toBe(true)
+    expect(mayDelete('done', owner)).toBe(true)
+    for (const status of ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review', 'unknown']) expect(mayDelete(status, owner), status).toBe(false)
+    expect(mayDelete('done', pm)).toBe(false)
+    expect(mayDelete('archived', pm)).toBe(false)
+    expect(mayDelete('done', { archive: false, delete: false })).toBe(false)
+  })
+
+  it('moves focus after a deletion to the card after it, else the one before, else nothing', () => {
+    expect(keyAfterDelete(['a', 'b', 'c'], 'b')).toBe('c')
+    expect(keyAfterDelete(['a', 'b', 'c'], 'c')).toBe('b')
+    expect(keyAfterDelete(['a', 'b', 'c'], 'a')).toBe('b')
+    expect(keyAfterDelete(['a'], 'a')).toBeUndefined()
+    expect(keyAfterDelete([], 'a')).toBeUndefined()
+    expect(keyAfterDelete(['b', 'c'], 'a')).toBe('b') // not in the list (filtered out): the first one
+  })
+
   it('words the results and the red confirmation', () => {
     expect(archiveDoneText(1)).toBe('Kartu diarsipkan. Pulihkan kapan saja dari kolom Arsip.')
     expect(archiveDoneText(3)).toBe('Kartu diarsipkan. 2 subtugas yang belum selesai ikut diarsipkan. Pulihkan kapan saja dari kolom Arsip.')
     expect(restoreDoneText(2)).toBe('Kartu dipulihkan ke papan. 1 subtugas ikut dipulihkan.')
-    expect(deleteTitle('Riset harga')).toBe('Hapus "Riset harga" permanen?')
+    expect(DELETE_TITLE).toBe('Hapus kartu ini permanen?')
+    expect(DELETE_GONE).toEqual(['Hasil kerja agent', 'Catatan', 'Checklist', 'Komentar tim', 'Lampiran'])
+    // A done card is deleted straight from Selesai: the confirmation says it skips Arsip and cannot be restored.
+    expect(deleteDescription('done')).toBe(DELETE_DONE_DESCRIPTION)
+    expect(DELETE_DONE_DESCRIPTION).toContain('tanpa masuk ke kolom Arsip')
+    expect(DELETE_DONE_DESCRIPTION).toContain('tidak bisa dipulihkan')
+    expect(deleteDescription('archived')).toBe(DELETE_DESCRIPTION)
+    expect(DELETE_DESCRIPTION).not.toContain('Arsip')
   })
 
   it('deletes with DELETE and ?board=, passing on the API\'s refusal', async () => {

@@ -280,7 +280,8 @@ on('POST', 'tasks/:id/unarchive', (context) => {
   allow(context, 'archive')
   return json(W.unarchive(card(context), text(context.body.note), context.persona))
 })
-// Hapus: an archived card, for good. A card that is gone already answers as the API does.
+// Hapus: an archived card, or a done one, for good (409 while another card still waits on it). A card that is gone
+// already answers as the API does.
 on('DELETE', 'tasks/:id', (context) => {
   allow(context, 'delete')
   const board = context.query.get('board')

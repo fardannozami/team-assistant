@@ -18,6 +18,7 @@ import { InstructionModal } from './board/InstructionModal.tsx'
 import { TaskGroup } from './board/TaskGroup.tsx'
 import { TaskListRow, TaskListSkeleton } from './board/TaskListRow.tsx'
 import { TaskDetailDrawer } from './board/detail/TaskDetailDrawer.tsx'
+import { deleteDoneText, keyAfterDelete } from './board/archive-model.ts'
 import { boardOptions, summaryIndex, summaryOf, taskKey, toggle, viewerOf } from './board/board-model.ts'
 import {
   DEFAULT_MY_FILTERS, inboxTask, MY_FILTERED_EMPTY, myFilterChips, myStatusOptions, myTasks, myTasksView, PRIORITY_OPTIONS, resetMyFilters, sameCard,
@@ -38,7 +39,9 @@ const DONE = 3
  * existing data says (inbox + the card's PIC, or everything the server sends an Employee; my-tasks-model.ts).
  *
  * WhatsApp links (`#/my-tasks/<board>/<id>`) open a card straight away, even one no longer waiting on me;
- * closing goes back to `#/my-tasks` and focus to the row that opened it. No drag and drop.
+ * closing goes back to `#/my-tasks` and focus to the row that opened it. A card deleted from the drawer (Owner,
+ * Admin) closes the same way, with a notice for a few seconds and focus on the row that took its place.
+ * No drag and drop.
  */
 export function MyTasks() {
   const me = useMe()
@@ -56,8 +59,12 @@ export function MyTasks() {
   const [loose, setLoose] = useState<Task>()
   const [announcement, setAnnouncement] = useState('')
   const [manualRefresh, setManualRefresh] = useState(false)
+  // What a deleted card leaves behind (the drawer has closed): "Kartu … dihapus permanen."
+  const [notice, setNotice] = useState<string>()
   const trigger = useRef<HTMLElement | null>(null)
   const triggerKey = useRef<string>(undefined)
+  // The card shown in the drawer was deleted: focus goes to the row that took its place, not one that is gone.
+  const deleted = useRef<{ next?: string }>(undefined)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -90,7 +97,8 @@ export function MyTasks() {
   const isOpen = (at: number) => at !== DONE || doneOpen
   // Arrow keys walk the rows that are on screen, top to bottom, across the open groups.
   const groupsShown = view.groups.filter((group) => group.tasks.length > 0)
-  const list = useRovingGrid([groupsShown.filter((group) => isOpen(group.index)).flatMap((group) => group.tasks.map(taskKey))])
+  const rowKeys = groupsShown.filter((group) => isOpen(group.index)).flatMap((group) => group.tasks.map(taskKey))
+  const list = useRovingGrid([rowKeys])
   // The board name next to a title, only while every board is on screen and it is not the default one.
   const boardName = (task: Task) => {
     const slug = task.board ?? 'default'
@@ -111,6 +119,12 @@ export function MyTasks() {
     setManualRefresh(false)
     setAnnouncement(snapshot.status === 'ready' && !stale ? `Tugas Saya diperbarui ${formatTime(snapshot.data.fetchedAt)}.` : 'Gagal memuat ulang Tugas Saya.')
   }, [manualRefresh, busy, snapshot, stale])
+  // The notice of a deletion stays a few seconds (it is also said to screen readers).
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(undefined), 8_000)
+    return () => clearTimeout(timer)
+  }, [notice])
 
   useHotkeys({
     '/': () => searchRef.current?.focus(),
@@ -122,6 +136,7 @@ export function MyTasks() {
   const openCard = (task: Task, element: HTMLElement) => {
     trigger.current = element
     triggerKey.current = taskKey(task)
+    deleted.current = undefined
     if (!task.id) { setLoose(task); return }
     const link = { board: task.board ?? 'default', id: task.id }
     setLinked(link)
@@ -132,8 +147,18 @@ export function MyTasks() {
     setLinked(null)
     setLoose(undefined)
   }
+  // Deleted for good from the drawer (Owner, Admin): it closes, the page says so for a few seconds and reads the
+  // lists again; focus goes to the row after it (else the one before, else the search box).
+  const onDeleted = (task: Task) => {
+    deleted.current = { next: keyAfterDelete(rowKeys, taskKey(task)) }
+    closeCard()
+    setNotice(deleteDoneText(task.title))
+    setAnnouncement(deleteDoneText(task.title))
+    refreshAll()
+  }
   // Focus goes back to the row that opened the drawer, even when a refresh has drawn it again.
-  const rowToFocus = () => [...document.querySelectorAll<HTMLElement>('.ny-row[data-task-key]')].find((element) => element.dataset.taskKey === triggerKey.current) ?? trigger.current
+  const rowWith = (key: string | undefined) => (key ? [...document.querySelectorAll<HTMLElement>('.ny-row[data-task-key]')].find((element) => element.dataset.taskKey === key) : undefined)
+  const rowToFocus = () => (deleted.current ? rowWith(deleted.current.next) ?? searchRef.current : rowWith(triggerKey.current) ?? trigger.current)
   // A link to a card no longer waiting on me still opens it, with whatever the detail shows.
   const linkedEntry = linked ? entries.find((entry) => entry.id === linked.id && entry.board === linked.board) : undefined
   const shownTask: Task | undefined = loose ?? (linked
@@ -194,10 +219,11 @@ export function MyTasks() {
       <button type="button" className="ny-link-button" onClick={refreshNow}>Coba lagi</button>
     </div>}
     {data?.failedBoards && <div className="ny-banner" data-tone="warning" role="status"><span>Board {data.failedBoards.join(', ')} tidak bisa dibaca; menampilkan board lain.</span></div>}
+    {notice && <div className="ny-banner ny-board-notice"><span>{notice}</span></div>}
     {body}
     {canInstruct && ready && <button type="button" className="ny-fab" onClick={() => setInstructing(true)} aria-label="Buat instruksi baru"><Plus size={20} strokeWidth={ICON_STROKE} aria-hidden="true"/>Baru</button>}
     {instructing && <InstructionModal boards={boards} onClose={() => setInstructing(false)} onCreated={() => { refreshAll(); setAnnouncement('Instruksi terkirim ke Naya. Kartunya muncul di kolom Masuk di Papan Tugas.') }}/>}
-    {shownTask && <TaskDetailDrawer task={shownTask} card={summaryOf(index, shownTask)} agentName={agentName} onClose={closeCard} onChanged={refreshAll} returnFocus={rowToFocus}
+    {shownTask && <TaskDetailDrawer task={shownTask} card={summaryOf(index, shownTask)} agentName={agentName} onClose={closeCard} onChanged={refreshAll} onDeleted={onDeleted} returnFocus={rowToFocus}
       titleOf={(id) => all.find((task) => task.id === id && (task.board ?? 'default') === (shownTask.board ?? 'default'))?.title} onOpenTask={openRelated}/>}
   </div>
 }

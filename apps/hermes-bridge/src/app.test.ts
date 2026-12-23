@@ -19,7 +19,8 @@ const board: TaskBoardSnapshot = {
 const actor = { id: 'u1', name: 'Fardan', role: 'PM' }
 
 // Hermes' home with the same cards in kanban.db, plus archived ones: t_old (with a file) and t_root
-// with its unfinished subtask t_sub.
+// with its unfinished subtask t_sub; and done ones: t_fin (with a file) and t_used, which t_review
+// still waits on.
 let home: string
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'naya-bridge-'))
@@ -28,10 +29,10 @@ beforeAll(async () => {
   db.run('create table task_links (parent_id text not null, child_id text not null, primary key (parent_id, child_id))')
   db.run('create table task_events (id integer primary key autoincrement, task_id text not null, run_id integer, kind text not null, payload text, created_at integer not null)')
   db.run('create table task_attachments (id integer primary key autoincrement, task_id text not null, filename text not null, stored_path text not null, created_at integer not null)')
-  db.run("insert into tasks (id, title, assignee, status, created_at) values ('t_review', 'Draft proposal', 'sales', 'review', 1), ('t_run', 'Riset FMCG', 'sales', 'running', 2), ('t_old', 'Brosur 2025', 'design', 'archived', 3), ('t_root', 'Kampanye', 'sales', 'archived', 4), ('t_sub', 'Riset kanal', 'sales', 'archived', 5)")
-  db.run("insert into task_links values ('t_sub', 't_root')")
+  db.run("insert into tasks (id, title, assignee, status, created_at) values ('t_review', 'Draft proposal', 'sales', 'review', 1), ('t_run', 'Riset FMCG', 'sales', 'running', 2), ('t_old', 'Brosur 2025', 'design', 'archived', 3), ('t_root', 'Kampanye', 'sales', 'archived', 4), ('t_sub', 'Riset kanal', 'sales', 'archived', 5), ('t_fin', 'Laporan akhir', 'sales', 'done', 6), ('t_used', 'Riset awal', 'sales', 'done', 7)")
+  db.run("insert into task_links values ('t_sub', 't_root'), ('t_used', 't_review')")
   db.run("insert into task_events (task_id, kind, created_at) values ('t_old', 'archived', 1790000000), ('t_root', 'archived', 1790000100), ('t_sub', 'archived', 1790000100)")
-  db.run("insert into task_attachments (task_id, filename, stored_path, created_at) values ('t_old', 'brosur.pdf', '/opt/data/kanban/attachments/t_old/brosur.pdf', 1)")
+  db.run("insert into task_attachments (task_id, filename, stored_path, created_at) values ('t_old', 'brosur.pdf', '/opt/data/kanban/attachments/t_old/brosur.pdf', 1), ('t_fin', 'laporan.docx', '/opt/data/kanban/attachments/t_fin/laporan.docx', 6)")
   db.close()
 })
 afterAll(async () => { await rm(home, { recursive: true, force: true }) })
@@ -131,16 +132,30 @@ describe('hermes-bridge', () => {
     expect(calls).toEqual([['python', 'unarchive', 't_root', 'default', 'Fardan (PM)', '[Dipulihkan oleh Fardan (PM)]', '{"t_root":"todo","t_sub":"ready"}']])
   })
 
-  it('deletes only archived cards, cleaning up their attachments', async () => {
+  it('deletes archived and done cards, cleaning up their attachments, and nothing else', async () => {
     const { send, calls } = bridge({ python: '{"rows": 1, "folder": true}' })
     const deleted = await send('DELETE', '/tasks/t_old?board=default')
-    expect(await deleted.json()).toEqual({ ok: true, title: 'Brosur 2025', attachments: 1 })
+    expect(await deleted.json()).toEqual({ ok: true, title: 'Brosur 2025', attachments: 1, previousStatus: 'archived' })
+    // A done card straight from Selesai: archived first, its attachment counted and cleaned up too.
+    const finished = await send('DELETE', '/tasks/t_fin?board=default')
+    expect(await finished.json()).toEqual({ ok: true, title: 'Laporan akhir', attachments: 1, previousStatus: 'done' })
     expect((await send('DELETE', '/tasks/t_review?board=default')).status).toBe(409)
     expect((await send('DELETE', '/tasks/t_missing?board=default')).status).toBe(404)
     expect(calls).toEqual([
       ['kanban', '--board', 'default', 'archive', '--rm', 't_old'],
       ['python', 'cleanup', 't_old', 'default'],
+      ['kanban', '--board', 'default', 'archive', 't_fin'],
+      ['kanban', '--board', 'default', 'archive', '--rm', 't_fin'],
+      ['python', 'cleanup', 't_fin', 'default'],
     ])
+  })
+
+  it('refuses a done card another card still waits on, saying which one', async () => {
+    const { send, calls } = bridge()
+    const refused = await send('DELETE', '/tasks/t_used?board=default')
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'Kartu tidak bisa dihapus karena masih dipakai oleh kartu aktif "Draft proposal" (#t_review, Menunggu review). Selesaikan atau arsipkan kartu tersebut terlebih dulu.' })
+    expect(calls).toEqual([])
   })
 
   it('declares presence only for valid profile names', async () => {

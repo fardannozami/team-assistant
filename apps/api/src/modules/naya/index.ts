@@ -281,8 +281,9 @@ nayaApi.post("/tasks/:id/team-comments", ...team, async (c) => {
 });
 
 // Arsip: off the board (Selesai included) without being lost; Pulihkan puts it back where it was,
-// Hapus (an archived card only) removes it for good. Who did it, and the deleted card's title, stay
-// in audit_logs.
+// Hapus (an archived card, or a done one straight from Selesai) removes it for good, unless another
+// card still waits on it (409 naming that card). Who did it, the deleted card's title and the status
+// it had stay in audit_logs.
 nayaApi.post("/tasks/:id/archive", ...team, async (c) => {
   allow(c, "archive");
   const input = parseWith(nayaReviewSchema, await c.req.json().catch(() => ({})));
@@ -317,7 +318,12 @@ nayaApi.delete("/tasks/:id", ...team, async (c) => {
   const board = c.req.query("board") || undefined;
   await assertSeesCard(c, id, board);
   const result = await deleteCard(getWorkspaceId(c), id, board);
-  await audit(getWorkspaceId(c), getActorId(c), "naya.delete", "kanban_task", id, { board, title: result.title, attachments: result.attachments });
+  await audit(getWorkspaceId(c), getActorId(c), "naya.delete", "kanban_task", id, {
+    board,
+    title: result.title,
+    attachments: result.attachments,
+    status: result.previousStatus ?? null,
+  });
   return c.json({ ok: true });
 });
 
