@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import pino from "pino";
-import { auth, isInternalCall } from "./modules/auth/index.js";
+import { auth, isInternalCall, verifyToken } from "./modules/auth/index.js";
+import { resolveApiToken } from "./modules/auth/tokens.js";
 import { employeesApi } from "./modules/employees/index.js";
 import { rolesApi } from "./modules/roles/index.js";
 import { schedulesApi } from "./modules/schedules/index.js";
@@ -53,15 +54,23 @@ app.use(
 // behind the provider's NAT: every visitor arrives from the same address
 // (10.10.0.1), so an IP is the whole company. Signed-in calls are therefore
 // counted per token (generous: the dashboards poll every 5-15 s), and only
-// calls without one per IP. The scheduler and host workers are not limited.
+// calls without a valid one per IP: a made-up token must not buy a fresh
+// allowance. The scheduler and host workers are not limited.
+async function tokenKey(token: string): Promise<string | null> {
+  // A database that is down must not take the limiter with it: then the address counts.
+  const agent = await resolveApiToken(token).catch(() => null);
+  if (agent) return `agent:${agent.id}`;
+  const valid = await verifyToken(token).then(() => true, () => false);
+  return valid ? `token:${Bun.hash(token).toString(36)}` : null;
+}
 const apiLimit = rateLimit({
   name: "api",
   limit: 600,
   windowMs: 60_000,
-  key: (c) => {
+  key: async (c) => {
     if (isInternalCall(c)) return null;
     const token = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
-    return token ? `token:${Bun.hash(token).toString(36)}` : clientIp(c);
+    return (token && (await tokenKey(token))) || clientIp(c);
   },
 });
 // Internal app: also reached directly (API_PUBLIC_URL, signed media links), so every response,

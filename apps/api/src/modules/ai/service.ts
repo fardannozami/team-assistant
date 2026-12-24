@@ -1,3 +1,4 @@
+import { loggableError } from "../../lib/log-error.js";
 import { memberRole, nayaCan } from "@repo/shared";
 import { AiProviderError, type ChatMessage, type ContentPart, type ToolSpec } from "./client.js";
 import { resolveAiConfig } from "./settings.js";
@@ -171,7 +172,7 @@ export async function handleAiMessage(
       if (error.status === 400) return null;
       logger.warn({ err: error }, "AI request rejected");
     } else {
-      logger.error({ err: error }, "AI message handling failed");
+      logger.error({ error: loggableError(error) }, "AI message handling failed");
     }
     if (error instanceof AiProviderError && (error.isKeyRejected || error.status === 429)) {
       return "Asisten AI sedang tidak tersedia: API key workspace ini ditolak atau kuotanya habis. Admin dapat memperbaruinya di Pengaturan → AI.";

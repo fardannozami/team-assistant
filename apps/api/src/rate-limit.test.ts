@@ -59,17 +59,21 @@ describe("rateLimit", () => {
   test("behind one NAT address, each signed-in token has its own allowance; workers have none", async () => {
     const { app } = await import("./index.js");
     const nat = from("198.51.100.60");
-    const call = (headers: Record<string, string>) => app.request("/employees", { headers }, nat);
+    // No such route: the limit is checked first, and nothing behind it needs the database.
+    const call = (headers: Record<string, string>) => app.request("/no-such-route", { headers }, nat);
     const statuses = async (headers: Record<string, string>, n: number) => {
       const seen = new Set<number>();
       for (let i = 0; i < n; i++) seen.add((await call(headers)).status);
       return seen;
     };
 
-    // Not valid tokens (401), but they are counted per token, not per address.
-    expect(await statuses({ authorization: "Bearer person-a" }, 600)).toEqual(new Set([401]));
-    expect((await call({ authorization: "Bearer person-a" })).status).toBe(429);
-    expect((await call({ authorization: "Bearer person-b" })).status).toBe(401);
+    // Properly signed: counted per token, not per address.
+    const { sign } = await import("hono/jwt");
+    const signed = async () => ({ authorization: `Bearer ${await sign({ sub: crypto.randomUUID() }, process.env.JWT_SECRET ?? "dev-secret-change-me")}` });
+    const [a, b] = [await signed(), await signed()];
+    expect(await statuses(a, 600)).toEqual(new Set([404]));
+    expect((await call(a)).status).toBe(429);
+    expect((await call(b)).status).toBe(404);
 
     // A made-up internal token is just another anonymous caller from that address.
     expect(await statuses({ "x-internal-token": "guess" }, 600)).not.toContain(429);
@@ -77,6 +81,16 @@ describe("rateLimit", () => {
     // The real one (the scheduler) is never limited.
     const real = { "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": "not-a-uuid" };
     expect(await statuses(real, 650)).not.toContain(429);
+  });
+});
+
+describe("made-up tokens", () => {
+  test("a new one per request does not escape the address's limit", async () => {
+    const { app } = await import("./index.js");
+    const call = (token: string) => app.request("/no-such-route", { headers: { authorization: `Bearer ${token}` } }, from("198.51.100.70"));
+    for (let i = 0; i < 600; i++) expect((await call(i < 3 ? `ta_agent_x${i}` : `x${i}`)).status).toBe(404);
+    expect((await call("another")).status).toBe(429);
+    expect((await call("ta_agent_another")).status).toBe(429);
   });
 });
 

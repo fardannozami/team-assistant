@@ -54,10 +54,10 @@ export function rateLimit(options: {
   name: string;
   limit: number;
   windowMs: number;
-  key?: (c: Context) => string | null;
+  key?: (c: Context) => string | null | Promise<string | null>;
 }): MiddlewareHandler {
   return async (c, next) => {
-    const ip = (options.key ?? clientIp)(c);
+    const ip = await (options.key ?? clientIp)(c);
     if (!ip) return next();
     const now = Date.now();
     sweep(now);

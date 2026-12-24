@@ -8,6 +8,7 @@ import { discussionMessageReply, diskusiReply, isDiskusiKeyword, isTugasKeyword,
 import { inboundImage } from "./media.js";
 import { replyText } from "./send.js";
 import { withAuditContext } from "../../../lib/audit-context.js";
+import { loggableError } from "../../../lib/log-error.js";
 import { logger, markProcessed, type BotState, type Socket } from "./state.js";
 
 type Employee = NonNullable<Awaited<ReturnType<typeof getEmployeeByPhone>>>;
@@ -61,7 +62,8 @@ async function employeeReply(
   if (aiReply) return aiReply;
 
   logger.info(
-    { workspaceId, phone, body },
+    // Never the text itself: logs are read by the ops agent too.
+    { workspaceId, phone, length: body.length },
     "Employee message had no open standup session and no AI reply",
   );
   // Without AI nothing else understands free text; point to the keywords.
@@ -127,8 +129,8 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
       await socket.sendPresenceUpdate("composing", from).catch(() => undefined);
       return;
     }
-    if (!employee) logger.info({ workspaceId, phone, body }, "Incoming message");
+    if (!employee) logger.info({ workspaceId, phone, length: body.length }, "Incoming message");
   } catch (error) {
-    logger.error({ workspaceId, phone, body, error }, "Failed to handle incoming message");
+    logger.error({ workspaceId, phone, length: body.length, error: loggableError(error) }, "Failed to handle incoming message");
   }
 }
