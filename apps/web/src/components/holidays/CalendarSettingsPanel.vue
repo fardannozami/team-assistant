@@ -5,12 +5,6 @@
     <form class="flex flex-col gap-5" @submit.prevent="emit('save')">
       <fieldset class="flex min-w-0 flex-col gap-5" :disabled="!isAdmin">
         <div>
-          <label class="mb-1.5 block text-sm font-semibold text-text">Negara</label>
-          <input v-model="settings.country" type="text"
-            class="w-full px-4 py-3.5 rounded-xl border text-sm placeholder-text-dim transition-all duration-200 ease-in focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 focus-visible:outline-none bg-panel border-border"
-          />
-        </div>
-        <div>
           <label class="mb-1.5 block text-sm font-semibold text-text">Zona waktu</label>
           <input v-model="settings.timezone" type="text" placeholder="Asia/Jakarta"
             class="w-full px-4 py-3.5 rounded-xl border text-sm placeholder-text-dim transition-all duration-200 ease-in focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 focus-visible:outline-none bg-panel border-border"

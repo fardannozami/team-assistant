@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { isRealIsoDate, updateCalendarSettingsSchema } from "@repo/shared";
+import { isRealIsoDate, updateCalendarSettingsSchema, updateHolidaySchema } from "@repo/shared";
 import { auditByPerson, requireRole } from "../auth/index.js";
 import { getActorId, getWorkspaceId } from "../../lib/tenant.js";
 import { HttpError } from "../../lib/http-error.js";
@@ -8,13 +8,16 @@ import {
   createException,
   deleteException,
   getCalendarSettings,
+  hideHoliday,
   isExcludedDate,
   listExceptions,
   listHolidays,
   listUpcomingHolidays,
   notifyAdminsBeforeHolidays,
+  restoreHoliday,
   syncHolidays,
   updateCalendarSettings,
+  updateHoliday,
 } from "./service.js";
 
 export const holidaysApi = new Hono();
@@ -35,12 +38,12 @@ holidaysApi.get("/", canView, async (c) => {
   const yearParam = c.req.query("year");
   const type = c.req.query("type");
   const year = yearParam ? Number(yearParam) : undefined;
-  return c.json({ holidays: await listHolidays({ year, type }) });
+  return c.json(await listHolidays(getWorkspaceId(c), { year, type }));
 });
 
 holidaysApi.get("/upcoming", canView, async (c) => {
   const limit = Number(c.req.query("limit") ?? 10);
-  return c.json({ holidays: await listUpcomingHolidays(limit) });
+  return c.json({ holidays: await listUpcomingHolidays(getWorkspaceId(c), limit) });
 });
 
 holidaysApi.post("/sync", canManage, async (c) => {
@@ -80,6 +83,21 @@ holidaysApi.post("/exceptions", canManage, async (c) => {
 holidaysApi.delete("/exceptions/:id", canManage, async (c) => {
   await deleteException(getWorkspaceId(c), c.req.param("id"), getActorId(c));
   return c.json({ deleted: true });
+});
+
+// Edits and removals are this workspace's own; the shared holidays stay as synced.
+holidaysApi.patch("/:id", canManage, async (c) => {
+  const input = parseWith(updateHolidaySchema, await c.req.json().catch(() => ({})));
+  return c.json(await updateHoliday(getWorkspaceId(c), c.req.param("id"), input, getActorId(c)));
+});
+
+holidaysApi.delete("/:id", canManage, async (c) => {
+  await hideHoliday(getWorkspaceId(c), c.req.param("id"), getActorId(c));
+  return c.json({ deleted: true });
+});
+
+holidaysApi.post("/:id/restore", canManage, async (c) => {
+  return c.json(await restoreHoliday(getWorkspaceId(c), c.req.param("id"), getActorId(c)));
 });
 
 holidaysApi.post("/notify", canManage, async (c) => {

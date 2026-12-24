@@ -6,7 +6,11 @@ export interface Holiday {
   name: string;
   type: string;
   source: string;
+  /** This workspace changed it; the shared calendar has other values. */
+  edited?: boolean;
 }
+
+export type HolidayInput = { date: string; name: string; type: string };
 
 export interface CalendarSettings {
   id: string;
@@ -47,10 +51,17 @@ export const holidaysApi = {
   list: (year?: number) => {
     const params = new URLSearchParams();
     if (year) params.set("year", String(year));
-    return request<{ holidays: Holiday[] }>(
+    return request<{ holidays: Holiday[]; hidden: Holiday[] }>(
       `/holidays${params.toString() ? `?${params.toString()}` : ""}`
-    ).then((r) => r.holidays);
+    );
   },
+
+  update: (id: string, input: HolidayInput) =>
+    request<Holiday>(`/holidays/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+
+  remove: (id: string) => request<{ deleted: boolean }>(`/holidays/${id}`, { method: "DELETE" }),
+
+  restore: (id: string) => request<Holiday>(`/holidays/${id}/restore`, { method: "POST" }),
 
   upcoming: (limit?: number) => {
     const params = new URLSearchParams();

@@ -28,12 +28,17 @@
     :error="error"
     :loading-holidays="loadingHolidays"
     :holidays="holidays"
+    :hidden-holidays="hiddenHolidays"
+    :saving="savingHoliday"
+    :update="updateHoliday"
     :syncing="syncing"
     :sync-year-min="syncYearMin"
     :sync-year-max="syncYearMax"
     :sync-result="syncResult"
     @load="loadHolidays"
     @sync="syncHolidays"
+    @delete="removeHoliday"
+    @restore="restoreHoliday"
   />
 
   <!-- Exceptions -->
@@ -79,6 +84,11 @@ const {
   loadingHolidays,
   holidayYear,
   holidays,
+  hiddenHolidays,
+  savingHoliday,
+  updateHoliday,
+  removeHoliday,
+  restoreHoliday,
   loadHolidays,
   syncing,
   syncYear,

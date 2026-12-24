@@ -173,6 +173,16 @@ export const updateCalendarSettingsSchema = z.object({
   config: z.unknown().optional(),
 });
 
+export const HOLIDAY_TYPES = ["national", "joint"] as const;
+
+/** A workspace's own version of a public holiday. */
+export const updateHolidaySchema = z.object({
+  date: standupDateSchema,
+  name: z.string().trim().min(1, "Nama hari libur wajib diisi").max(200),
+  type: z.enum(HOLIDAY_TYPES),
+});
+export type UpdateHolidayInput = z.infer<typeof updateHolidaySchema>;
+
 /** "siang 12:00, sore 15:00" for the standup reminders that are set, or null. */
 export function describeStandupReminders(s: {
   reminderMiddayTime: string | null;

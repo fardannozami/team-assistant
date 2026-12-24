@@ -32,7 +32,6 @@ export function useCalendarSettings(error: Ref<string>) {
     savingSettings.value = true;
     try {
       await holidaysApi.updateSettings({
-        country: settings.value.country,
         timezone: settings.value.timezone,
         skipWeekends: settings.value.skipWeekends,
         skipNationalHolidays: settings.value.skipNationalHolidays,

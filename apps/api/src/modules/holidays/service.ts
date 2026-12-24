@@ -1,6 +1,7 @@
 import {
   createDbClient,
   holidays,
+  holidayOverrides,
   calendarSettings,
   calendarExceptions,
 } from "@repo/database";
@@ -11,6 +12,7 @@ import {
   dateInTimezone,
   DEFAULT_TIMEZONE,
   normalizePhoneNumber,
+  type UpdateHolidayInput,
 } from "@repo/shared";
 
 const db = createDbClient(
@@ -91,28 +93,107 @@ export async function updateCalendarSettings(
   return updated!;
 }
 
-export async function listHolidays(filters: { year?: number; type?: string } = {}) {
-  const conditions = [];
-  if (filters.type) conditions.push(eq(holidays.type, filters.type));
-  if (filters.year) {
-    conditions.push(gte(holidays.date, `${filters.year}-01-01`));
-    conditions.push(lte(holidays.date, `${filters.year}-12-31`));
+const originKey = (date: string, name: string) => `${date}|${name}`;
+
+/**
+ * The public holidays as this workspace sees them: its own edits applied, the
+ * ones it removed in `hidden`. Every reader goes through here, so an edited
+ * holiday counts the same for standups, check-ins, reminders and the assistant.
+ */
+async function workspaceHolidays(workspaceId: string) {
+  const [rows, overrides] = await Promise.all([
+    db.select().from(holidays),
+    db.select().from(holidayOverrides).where(eq(holidayOverrides.workspaceId, workspaceId)),
+  ]);
+  const byOrigin = new Map(overrides.map((o) => [originKey(o.originDate, o.originName), o]));
+  const visible: (typeof holidays.$inferSelect & { edited: boolean })[] = [];
+  const hidden: (typeof holidays.$inferSelect)[] = [];
+  for (const row of rows) {
+    const own = byOrigin.get(originKey(row.date, row.name));
+    if (!own) visible.push({ ...row, edited: false });
+    else if (own.hidden) hidden.push(row);
+    else visible.push({ ...row, date: own.date, name: own.name, type: own.type, edited: true });
   }
-  return db
-    .select()
-    .from(holidays)
-    .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(asc(holidays.date));
+  const byDate = (x: { date: string }, y: { date: string }) => x.date.localeCompare(y.date);
+  return { visible: visible.sort(byDate), hidden: hidden.sort(byDate) };
 }
 
-export async function listUpcomingHolidays(limit = 10, from?: string) {
+export async function listHolidays(workspaceId: string, filters: { year?: number; type?: string } = {}) {
+  const { visible, hidden } = await workspaceHolidays(workspaceId);
+  const matches = (h: { date: string; type: string }) =>
+    (!filters.type || h.type === filters.type) && (!filters.year || h.date.startsWith(`${filters.year}-`));
+  return { holidays: visible.filter(matches), hidden: hidden.filter(matches) };
+}
+
+export async function listUpcomingHolidays(workspaceId: string, limit = 10, from?: string) {
   const start = from ?? dateInTimezone();
-  return db
-    .select()
-    .from(holidays)
-    .where(gte(holidays.date, start))
-    .orderBy(asc(holidays.date))
-    .limit(limit);
+  const { visible } = await workspaceHolidays(workspaceId);
+  return visible.filter((h) => h.date >= start).slice(0, limit);
+}
+
+async function getPublicHoliday(id: string) {
+  const [holiday] = await db.select().from(holidays).where(eq(holidays.id, id)).limit(1);
+  // A sync gives every holiday a new id, so a page opened before it holds stale ones.
+  if (!holiday) throw new HttpError(404, "Hari libur tidak ditemukan. Muat ulang daftarnya lalu coba lagi.");
+  return holiday;
+}
+
+const overrideOf = (workspaceId: string, origin: { date: string; name: string }) =>
+  and(
+    eq(holidayOverrides.workspaceId, workspaceId),
+    eq(holidayOverrides.originDate, origin.date),
+    eq(holidayOverrides.originName, origin.name),
+  );
+
+const holidayFields = (h: UpdateHolidayInput | typeof holidays.$inferSelect) => ({ date: h.date, name: h.name, type: h.type });
+
+/** Changes a public holiday for this workspace only; syncs keep the change. */
+export async function updateHoliday(
+  workspaceId: string,
+  id: string,
+  input: UpdateHolidayInput,
+  actorId?: string | null,
+) {
+  const origin = await getPublicHoliday(id);
+  const values = { ...holidayFields(input), hidden: false, updatedAt: new Date() };
+  await db
+    .insert(holidayOverrides)
+    .values({ workspaceId, originDate: origin.date, originName: origin.name, ...values })
+    .onConflictDoUpdate({
+      target: [holidayOverrides.workspaceId, holidayOverrides.originDate, holidayOverrides.originName],
+      set: values,
+    });
+  await audit(workspaceId, actorId ?? null, "holiday.update", "holidays", id, {
+    from: holidayFields(origin),
+    to: holidayFields(input),
+  });
+  return { ...origin, ...holidayFields(input), edited: true };
+}
+
+/** Removes a public holiday for this workspace only: that day is a workday again. */
+export async function hideHoliday(workspaceId: string, id: string, actorId?: string | null) {
+  const origin = await getPublicHoliday(id);
+  await db
+    .insert(holidayOverrides)
+    .values({ workspaceId, originDate: origin.date, originName: origin.name, ...holidayFields(origin), hidden: true })
+    .onConflictDoUpdate({
+      target: [holidayOverrides.workspaceId, holidayOverrides.originDate, holidayOverrides.originName],
+      set: { hidden: true, updatedAt: new Date() },
+    });
+  await audit(workspaceId, actorId ?? null, "holiday.delete", "holidays", id, holidayFields(origin));
+}
+
+/** Drops this workspace's edit or removal, back to the public holiday. */
+export async function restoreHoliday(workspaceId: string, id: string, actorId?: string | null) {
+  const origin = await getPublicHoliday(id);
+  const dropped = await db
+    .delete(holidayOverrides)
+    .where(overrideOf(workspaceId, origin))
+    .returning({ id: holidayOverrides.id });
+  if (dropped.length) {
+    await audit(workspaceId, actorId ?? null, "holiday.restore", "holidays", id, holidayFields(origin));
+  }
+  return { ...origin, edited: false };
 }
 
 /**
@@ -277,12 +358,8 @@ export async function isExcludedDate(
     return { excluded: true, reason: "weekend" };
   }
 
-  // Holidays (global)
-  const holidayRows = await db
-    .select()
-    .from(holidays)
-    .where(eq(holidays.date, date));
-  for (const h of holidayRows) {
+  const { visible } = await workspaceHolidays(workspaceId);
+  for (const h of visible.filter((h) => h.date === date)) {
     if (h.type === "national" && s.skipNationalHolidays) {
       return { excluded: true, reason: `national holiday: ${h.name}` };
     }
@@ -308,11 +385,7 @@ export async function notifyAdminsBeforeHolidays(
   const startStr = dateInTimezone();
   const endStr = dateInTimezone(DEFAULT_TIMEZONE, end);
 
-  const upcoming = await db
-    .select()
-    .from(holidays)
-    .where(and(gte(holidays.date, startStr), lte(holidays.date, endStr)))
-    .orderBy(asc(holidays.date));
+  const upcoming = (await workspaceHolidays(workspaceId)).visible.filter((h) => h.date >= startStr && h.date <= endStr);
 
   if (upcoming.length === 0) return { sent: 0, holidays: [] };
 

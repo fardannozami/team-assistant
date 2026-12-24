@@ -112,7 +112,7 @@ export async function buildAgentContext(args: AgentArgs): Promise<string> {
     );
   }
 
-  const holidays = await listUpcomingHolidays(5);
+  const holidays = await listUpcomingHolidays(workspaceId, 5);
   if (holidays.length > 0) {
     lines.push(
       "",

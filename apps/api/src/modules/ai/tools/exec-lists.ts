@@ -77,7 +77,7 @@ export const LIST_TOOLS: Record<string, ToolHandler> = {
 
   async list_holidays(_args, ctx) {
     const [upcoming, exceptions] = await Promise.all([
-      listUpcomingHolidays(8),
+      listUpcomingHolidays(ctx.workspaceId, 8),
       listExceptions(ctx.workspaceId),
     ]);
     const today = dateInTimezone();
