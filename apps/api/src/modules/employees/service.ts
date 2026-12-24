@@ -8,6 +8,8 @@ import {
   standupSessions,
   standups,
   teams,
+  users,
+  workspaces,
 } from "@repo/database";
 import { and, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import type {
@@ -238,6 +240,34 @@ export async function updateEmployee(
   return getEmployee(workspaceId, id);
 }
 
+/** The role of a web account in this workspace ("Owner" for the workspace's owner), or null. */
+async function accountRole(workspaceId: string, userId: string | null | undefined) {
+  if (!userId) return null;
+  const [user] = await db
+    .select({ role: roles.name, ownerUserId: workspaces.ownerUserId })
+    .from(users)
+    .innerJoin(workspaces, eq(workspaces.id, users.workspaceId))
+    .leftJoin(roles, eq(roles.id, users.roleId))
+    .where(and(eq(users.id, userId), eq(users.workspaceId, workspaceId)))
+    .limit(1);
+  return user?.ownerUserId === userId ? "Owner" : (user?.role ?? null);
+}
+
+/**
+ * A member's number signs in to their linked web account (the NAYA keyword), so whoever sets it can
+ * become them. Only the Owner may change the number of a member linked to an Owner or Admin account;
+ * an Admin may still change their own. The actor counts by their web account, not by their member
+ * role, which an Admin can set.
+ */
+async function assertMayChangePhone(workspaceId: string, targetUserId: string | null, actorId: string | null | undefined) {
+  if (!targetUserId || targetUserId === actorId) return;
+  const target = await accountRole(workspaceId, targetUserId);
+  if (target !== "Owner" && target !== "Admin") return;
+  if ((await accountRole(workspaceId, actorId)) !== "Owner") {
+    throw new HttpError(403, "Hanya Owner yang bisa mengganti nomor WhatsApp Owner atau Admin lain.");
+  }
+}
+
 export async function updateEmployeePhone(
   workspaceId: string,
   id: string,
@@ -246,6 +276,7 @@ export async function updateEmployeePhone(
 ) {
   const existing = await getEmployee(workspaceId, id);
   if (!existing) throw new HttpError(404, "Employee not found");
+  await assertMayChangePhone(workspaceId, existing.userId, actorId);
 
   try {
     await db

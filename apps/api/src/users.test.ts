@@ -126,4 +126,43 @@ describe.skipIf(!url)("web users & invites", () => {
     await req(ws.a.token, `/users/${maya.id}`, { method: "PATCH", body: JSON.stringify({ isActive: false }) });
     expect((await req(adminToken, "/employees")).status).toBe(401);
   });
+
+  test("only the Owner changes the WhatsApp number that signs in to an Owner or Admin account", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { updateEmployeePhone } = await import("./modules/employees/service.js");
+    const { executeTool } = await import("./modules/ai/tools.js");
+    const role = async (name: string) => (await db.select().from(schema.roles).where(eq(schema.roles.name, name)))[0].id;
+    const [adminRole, ownerRole] = [await role("Admin"), await role("Owner")];
+    let next = 6281300000000;
+    const phone = () => String(next++);
+    const member = async (name: string, userId: string | null, roleId = adminRole) =>
+      (await db.insert(schema.employees).values({ workspaceId: ws.a.id, name, phone: phone(), roleId, userId }).returning())[0];
+    const account = async (name: string) =>
+      (await db.insert(schema.users).values({ workspaceId: ws.a.id, email: email(name), name, roleId: adminRole }).returning())[0];
+
+    const [admin, other] = [await account("adi"), await account("budi")];
+    const adminToken = await tokenFor(admin, "Admin");
+    const owner = await member("Owner", ws.a.ownerId);
+    // The admin made their own member an "Owner": that gives no say over the real Owner's number.
+    const self = await member("Adi", admin.id, ownerRole);
+    const peer = await member("Budi", other.id);
+    const plain = await member("Cici", null);
+    const change = async (token: string, id: string) =>
+      (await req(token, `/employees/${id}/phone`, { method: "PATCH", body: JSON.stringify({ phone: phone() }) })).status;
+
+    expect(await change(adminToken, owner.id)).toBe(403);
+    expect(await change(adminToken, peer.id)).toBe(403);
+    expect(await change(adminToken, self.id)).toBe(200);
+    expect(await change(adminToken, plain.id)).toBe(200);
+
+    // WhatsApp admins without a web account, and the assistant acting for an admin.
+    await expect(updateEmployeePhone(ws.a.id, owner.id, phone(), null)).rejects.toThrow("Hanya Owner");
+    const viaAi = await executeTool("update_employee_phone", { employeeId: owner.id, phone: phone() }, { workspaceId: ws.a.id, employee: self, roleName: "Owner", actorId: admin.id });
+    expect(viaAi).toMatchObject({ ok: false, error: expect.stringContaining("Hanya Owner") });
+    const [unchanged] = await db.select().from(schema.employees).where(eq(schema.employees.id, owner.id));
+    expect(unchanged.phone).toBe(owner.phone);
+
+    expect(await change(ws.a.token, peer.id)).toBe(200);
+    expect(await change(ws.a.token, owner.id)).toBe(200);
+  });
 });
