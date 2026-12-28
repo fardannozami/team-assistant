@@ -745,9 +745,11 @@ export const initialJobs = () => JOB_SEEDS.map(jobFromSeed)
 // the radar never reads it, as a source or as a link.
 export const RADAR_SOURCES = [
   { id: 'greenhouse', label: 'Greenhouse', homepage: 'https://www.greenhouse.com' },
+  { id: 'ashby', label: 'Ashby', homepage: 'https://www.ashbyhq.com' },
   { id: 'himalayas', label: 'Himalayas', homepage: 'https://himalayas.app' },
   { id: 'weworkremotely', label: 'We Work Remotely', homepage: 'https://weworkremotely.com' },
   { id: 'jobicy', label: 'Jobicy', homepage: 'https://jobicy.com' },
+  { id: 'dribbble', label: 'Dribbble', homepage: 'https://dribbble.com/jobs' },
   { id: 'remoteok', label: 'Remote OK', homepage: 'https://remoteok.com' },
   { id: 'remotive', label: 'Remotive', homepage: 'https://remotive.com' },
 ] as const
@@ -774,9 +776,11 @@ export interface RadarMarkFixture { saved: boolean; applied: boolean; note: stri
 
 const RADAR_HOST: Record<RadarSourceId, string> = {
   greenhouse: 'https://job-boards.greenhouse.io/demo',
+  ashby: 'https://jobs.ashbyhq.com/demo',
   himalayas: 'https://himalayas.app/companies/demo/jobs',
   weworkremotely: 'https://weworkremotely.com/remote-jobs/demo',
   jobicy: 'https://jobicy.com/jobs/demo',
+  dribbble: 'https://dribbble.com/jobs/demo',
   remoteok: 'https://remoteok.com/remote-jobs/demo',
   remotive: 'https://remotive.com/remote-jobs/demo',
 }
@@ -812,6 +816,10 @@ const RADAR_SEEDS: RadarSeed[] = [
   { n: 907, source: 'himalayas', category: 'uiux', title: 'Junior UI Designer', company: 'Paperkite', location: 'Remote', salary: 'USD 2.000–2.800 per bulan', jobType: 'part-time', tags: ['UI', 'Web', 'Landing page'], postedHours: 110, summary: null },
   { n: 908, source: 'remotive', category: 'uiux', title: 'Design Lead, Mobile', company: 'Brightquay', location: 'Remote · Indonesia', salary: null, jobType: 'full-time', tags: ['Leadership', 'Mobile', 'iOS', 'Android'], postedHours: 160,
     summary: 'Memimpin tiga desainer untuk aplikasi logistik. Bertanggung jawab atas kualitas desain dan ritme rilis.' },
+  { n: 909, source: 'ashby', category: 'uiux', title: 'Product Designer, Billing', company: 'Ledgerline', location: 'Remote · Americas, Europe', salary: 'USD 150.000–190.000 per tahun', jobType: 'full-time', tags: ['Product', 'Design'], postedHours: 12,
+    summary: 'Mendesain alur penagihan dan langganan untuk produk B2B, dari riset pengguna sampai spesifikasi siap dibangun.' },
+  { n: 910, source: 'dribbble', category: 'uiux', title: 'UX UI Design Lead', company: 'Petalpost', location: 'Remote', salary: null, jobType: null, tags: [], postedHours: 36, summary: null },
+  { n: 911, source: 'dribbble', category: 'uiux', title: 'Senior Product Designer, Remote EU', company: 'Outfold Studio', location: 'Eropa', salary: null, jobType: null, tags: [], postedHours: 90, summary: null },
   { n: 921, source: 'greenhouse', category: 'developer', title: 'Senior Frontend Engineer (React)', company: 'Lumenfield', location: 'Remote · Asia Pasifik', salary: 'USD 110.000–140.000 per tahun', jobType: 'full-time', tags: ['React', 'TypeScript', 'Vite', 'Testing'], postedHours: 2,
     summary: 'Membangun dashboard analitik real-time dengan React dan TypeScript. Bekerja dekat dengan tim design system.\n• 5+ tahun front-end\n• Pengalaman performa dan aksesibilitas' },
   { n: 922, source: 'weworkremotely', category: 'developer', title: 'Full-Stack Developer (Node.js + Postgres)', company: 'Kasa Ledger', location: 'Anywhere in the World', salary: 'USD 5.000–7.500 per bulan', jobType: 'full-time', tags: ['Node.js', 'PostgreSQL', 'TypeScript'], postedHours: 6,
@@ -827,6 +835,9 @@ const RADAR_SEEDS: RadarSeed[] = [
   { n: 929, source: 'weworkremotely', category: 'developer', title: 'Senior iOS Engineer', company: 'Brightquay', location: 'Anywhere in the World', salary: 'USD 120.000–150.000 per tahun', jobType: 'full-time', tags: ['Swift', 'SwiftUI'], postedHours: 130,
     summary: 'Membangun fitur pelacakan pengiriman di aplikasi iOS dengan SwiftUI.' },
   { n: 930, source: 'jobicy', category: 'developer', title: 'QA Automation Engineer', company: 'Saltmarsh Cloud', location: 'Remote · Asia', salary: null, jobType: 'full-time', tags: ['Playwright', 'TypeScript'], postedHours: null, summary: null },
+  { n: 933, source: 'ashby', category: 'developer', title: 'Senior Fullstack Engineer', company: 'Ledgerline', location: 'Remote · Europe', salary: null, jobType: 'full-time', tags: ['Engineering'], postedHours: 18,
+    summary: 'Membangun fitur sinkronisasi real-time dengan TypeScript dan Postgres, dari API sampai UI.' },
+  { n: 934, source: 'ashby', category: 'developer', title: 'Staff Backend Engineer, Sync', company: 'Quillmark', location: 'Remote - North America', salary: 'USD 190.000–240.000 per tahun', jobType: 'full-time', tags: ['Engineering', 'Infrastructure'], postedHours: 70, summary: null },
   // Gone from its source, but the team applied to it: it stays under Ditandai / Dilamar, never in Semua.
   { n: 931, source: 'remoteok', category: 'developer', title: 'Laravel Developer (Contract)', company: 'Marrow & Finch', location: 'Worldwide', salary: 'USD 3.500 per bulan', jobType: 'contract', tags: ['Laravel', 'PHP', 'Vue'], postedHours: 400, isActive: false,
     summary: 'Kontrak tiga bulan untuk memigrasikan panel admin ke Laravel 11.' },

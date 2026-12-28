@@ -73,10 +73,23 @@ const NOT_UIUX = words([
   "print designer", "video editor", "illustrator", "3d artist", "animator", "landscape", "architect designer", "jewelry", "textile",
 ]);
 
+/**
+ * Design disciplines that are not UI/UX. When one shares the role with a UI/UX word ("Brand & Product
+ * Designer", "3D Product Designer", "Graphic & Web Designer"), the opening is not UI/UX. The check only reads
+ * the role, so a team named after the role ("Product Designer, Growth Marketing") does not count.
+ */
+const OTHER_DESIGN_DISCIPLINE = words([
+  "graphic", "graphics", "brand", "branding", "motion", "illustrator", "illustration", "illustrations", "3d", "marketing", "packaging",
+]);
+
+/** The role part of a title, before its team or place: "Product Designer, Growth Marketing" -> "Product Designer". */
+const roleOf = (title: string) => title.split(/\s*(?:[,([|]|\s[-–—]\s)/)[0] ?? title;
+
 /** A title that names a design role without saying which kind: then the tags decide. */
 const DESIGN_ROLE = words(["designer", "researcher", "design lead", "design manager", "head of design"]);
 
 const isDeveloperTitle = (text: string) => DEV_TITLES.test(text) || (DEV_TECH.test(text) && DEV_ROLE.test(text));
+const isOtherDesign = (text: string) => NOT_UIUX.test(text) || OTHER_DESIGN_DISCIPLINE.test(roleOf(text));
 
 /**
  * The category of an opening, or null when it is neither (or explicitly something else). The title decides;
@@ -86,12 +99,15 @@ const isDeveloperTitle = (text: string) => DEV_TITLES.test(text) || (DEV_TECH.te
 export function classifyRadarJob(title: string, tags: readonly string[] = []): NayaRadarCategory | null {
   const name = title.replace(/\s+/g, " ").trim();
   if (!name || NOT_ROLES.test(name)) return null;
-  const uiux = UIUX.test(name) && !NOT_UIUX.test(name);
+  const uiux = UIUX.test(name) && !isOtherDesign(name);
   const developer = isDeveloperTitle(name);
   const namesRole = (uiux && DESIGN_ROLE.test(name)) || (developer && DEV_ROLE.test(name));
   if (NOT_UNLESS_ROLE.test(name) && !namesRole) return null;
   if (UIUX.test(name)) return uiux ? "uiux" : null;
   if (NOT_UIUX.test(name)) return null;
+  // "3D Designer", "Motion & Visual Designer": no UI/UX word, and a role the tags must not turn into one.
+  // A software title stays a developer one ("Graphics Engineer (C++)").
+  if (OTHER_DESIGN_DISCIPLINE.test(roleOf(name)) && !developer) return null;
   if (developer) return "developer";
   const tagText = tags.join(" · ");
   if (DESIGN_ROLE.test(name) && UIUX.test(tagText) && !NOT_UIUX.test(tagText)) return "uiux";

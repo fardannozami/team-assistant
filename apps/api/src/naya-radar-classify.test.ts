@@ -19,7 +19,7 @@ import {
   salaryText,
   type RadarCandidate,
 } from "./modules/naya/radar-classify.js";
-import { RADAR_SOURCES, greenhouse, wwrCandidates, type RadarFetchContext } from "./modules/naya/radar-sources.js";
+import { ASHBY_BOARDS, RADAR_SOURCES, ashby, ashbyCandidates, dribbble, dribbbleCandidates, dribbbleHeading, greenhouse, isAshbyRemote, wwrCandidates, type RadarFetchContext } from "./modules/naya/radar-sources.js";
 
 const candidate = (over: Partial<RadarCandidate> & Pick<RadarCandidate, "externalId" | "title">): RadarCandidate => ({
   company: "Acme",
@@ -59,6 +59,20 @@ describe("categories", () => {
     for (const title of ["Graphic Designer", "Senior Graphic Designer (UI/UX a plus)", "Motion Designer", "Interior Designer", "Brand Designer", "Instructional Designer", "Video Editor", "Account Executive", "Sales Development Representative", "Technical Recruiter - Python", "Product Manager, Android", "Customer Success Manager", "Support Engineer", "Solutions Engineer", "Developer Advocate", "Technical Writer", "Data Analyst (Python, SQL)", "Python Instructor", "SWIFT Payments Analyst", "Marketing Designer", "Electrical Engineer"]) {
       expect([title, classifyRadarJob(title)]).toEqual([title, null]);
     }
+  });
+
+  test("a UI/UX word next to another design discipline is not UI/UX (Dribbble titles)", () => {
+    for (const title of ["Brand & Product Designer", "Brand / UI Designer", "3D Product Designer", "3D Designer", "Motion & UI Designer", "UI/Motion Designer", "Graphic & Web Designer", "AI Graphic and Video Designer", "Brand & Performance Designer", "Marketing Product Designer", "Packaging Designer", "UI Illustrator", "Illustrator and Designer (apparel)", "Animator & Motion Graphics Designer"]) {
+      expect([title, classifyRadarJob(title)]).toEqual([title, null]);
+    }
+    // Tags never turn such a role into UI/UX.
+    expect(classifyRadarJob("Motion & Visual Designer", ["UI design", "Figma"])).toBeNull();
+    // Only the role counts: a team or a place after it does not, and software titles stay developer.
+    expect(classifyRadarJob("Product Designer (Brand)")).toBe("uiux");
+    expect(classifyRadarJob("UX UI Design Lead - HeartStamp")).toBe("uiux");
+    expect(classifyRadarJob("Graphics Engineer (C++)")).toBe("developer");
+    expect(classifyRadarJob("Software Engineer, Brand Safety")).toBe("developer");
+    expect(classifyRadarJob("Senior Backend Engineer - Marketing Platform")).toBe("developer");
   });
 
   test("a software role in a sales or finance team stays", () => {
@@ -195,6 +209,99 @@ describe("source formats", () => {
     expect(requests.filter((url) => /\/jobs\/\d+$/.test(url))).toEqual(["https://boards-api.greenhouse.io/v1/boards/gitlab/jobs/1"]);
   });
 
+  test("Ashby: Remote only (Hybrid and OnSite refused even with isRemote), categories only, fields mapped", () => {
+    expect(isAshbyRemote({ workplaceType: "Remote", isRemote: true, location: "Europe", title: "Product Designer" })).toBe(true);
+    expect(isAshbyRemote({ workplaceType: null, isRemote: true, location: "Remote - US", title: "Product Designer" })).toBe(true);
+    expect(isAshbyRemote({ workplaceType: "Hybrid", isRemote: true, location: "London", title: "Product Designer" })).toBe(false);
+    expect(isAshbyRemote({ workplaceType: "OnSite", isRemote: true, location: "New York", title: "Product Designer" })).toBe(false);
+    expect(isAshbyRemote({ workplaceType: "", isRemote: false, location: "Remote", title: "Product Designer" })).toBe(false);
+    expect(isAshbyRemote({ workplaceType: "Remote", isRemote: true, location: "Amsterdam (Hybrid)", title: "Product Designer" })).toBe(false);
+
+    const job = (over: Record<string, unknown>) => ({
+      id: "a1", title: "Senior Product Designer", department: "Product", team: "Design", employmentType: "FullTime", location: "Europe",
+      secondaryLocations: [{ location: "UK" }], publishedAt: "2026-12-20T10:00:00.000+00:00", isListed: true, isRemote: true, workplaceType: "Remote",
+      jobUrl: "https://jobs.ashbyhq.com/acme/a1", descriptionHtml: "<p>Design</p>", shouldDisplayCompensationOnJobPostings: true,
+      compensation: { compensationTierSummary: "$150K – $190K • Offers Equity", scrapeableCompensationSalarySummary: "$150K - $190K" }, ...over,
+    });
+    const candidates = ashbyCandidates("acme", "Acme", { jobs: [
+      job({}),
+      job({ id: "a2", title: "Backend Engineer", workplaceType: "Hybrid", location: "London" }),
+      job({ id: "a3", title: "Frontend Engineer", workplaceType: "OnSite", location: "San Francisco" }),
+      job({ id: "a4", title: "Account Executive" }),
+      job({ id: "a5", title: "Brand Designer" }),
+      job({ id: "a6", title: "Staff Fullstack Engineer", workplaceType: null, location: "Remote - North America", secondaryLocations: [], shouldDisplayCompensationOnJobPostings: false, department: "Engineering", team: "Engineering", employmentType: "Contract" }),
+      job({ id: "a7", title: "Product Designer", isListed: false }),
+    ] });
+    // Remote only (Hybrid, OnSite and unlisted are out); the category is left to keepRadarJobs.
+    expect(candidates.map((item) => item.externalId)).toEqual(["acme:a1", "acme:a4", "acme:a5", "acme:a6"]);
+    expect(candidates[0]).toMatchObject({ title: "Senior Product Designer", company: "Acme", location: "Remote · Europe, UK", salary: "$150K - $190K", jobType: "full-time", tags: ["Product", "Design"], url: "https://jobs.ashbyhq.com/acme/a1", summary: "<p>Design</p>" });
+    expect(candidates[0]!.postedAt?.toISOString()).toBe("2026-12-20T10:00:00.000Z");
+    expect(candidates[3]).toMatchObject({ location: "Remote - North America", salary: null, jobType: "contract", tags: ["Engineering"] });
+    const kept = keepRadarJobs("ashby", candidates, { now: new Date("2026-12-28T00:00:00Z") });
+    expect(kept.map((item) => [item.externalId, item.category])).toEqual([["acme:a1", "uiux"], ["acme:a6", "developer"]]);
+  });
+
+  test("Ashby: every board is read once, a failing board makes the read partial", async () => {
+    const requests: string[] = [];
+    const context: RadarFetchContext = {
+      signal: new AbortController().signal,
+      userAgent: "test",
+      hasSummary: () => false,
+      fetch: (async (input: string) => {
+        requests.push(input);
+        const board = decodeURIComponent(input.match(/job-board\/([^?]+)/)![1]!);
+        if (board === "linear") return Object.defineProperty(new Response("{}", { status: 500 }), "url", { value: input });
+        const jobs = board === "notion" ? [{ id: "n1", title: "Product Designer", isRemote: true, workplaceType: "Remote", location: "Remote", jobUrl: "https://jobs.ashbyhq.com/notion/n1", publishedAt: new Date().toISOString() }] : [];
+        return Object.defineProperty(new Response(JSON.stringify({ jobs }), { status: 200 }), "url", { value: input });
+      }) as unknown as typeof fetch,
+    };
+    const result = await ashby.read(context);
+    expect(requests).toHaveLength(ASHBY_BOARDS.length);
+    expect(requests).toContain("https://api.ashbyhq.com/posting-api/job-board/kraken.com?includeCompensation=true");
+    expect(result.partial).toBe(true);
+    expect(result.candidates.map((item) => [item.externalId, item.company])).toEqual([["notion:n1", "Notion"]]);
+  });
+
+  test("Dribbble RSS: explicit remote only, design outside UI/UX refused by the classifier", () => {
+    expect(dribbbleHeading("Outframe is hiring for a position of Senior Product Designer, Remote EU in Europe")).toEqual({ company: "Outframe", role: "Senior Product Designer, Remote EU", place: "Europe" });
+    expect(dribbbleHeading("KAP STRATEGIES is hiring for a position of Graphic Designer anywhere")).toEqual({ company: "KAP STRATEGIES", role: "Graphic Designer", place: "anywhere" });
+    const item = (id: number, heading: string, creator: string) => `<item>
+      <title>${heading}</title><description><![CDATA[]]></description><dc:creator>${creator}</dc:creator>
+      <pubDate>Mon, 21 Dec 2026 14:14:16 -0400</pubDate><link>https://dribbble.com/jobs/${id}-Some-Role?source=feed</link>
+      <guid>https://dribbble.com/jobs/${id}-Some-Role?1790619256</guid></item>`;
+    const xml = `<rss><channel><title>Dribbble / Jobs</title>
+      ${item(1, "HeartStamp is hiring for a position of UX UI Design Lead - HeartStamp in Remote", "HeartStamp")}
+      ${item(2, "Outframe is hiring for a position of Senior Product Designer, Remote EU in Europe", "Outframe")}
+      ${item(3, "Pika is hiring for a position of Senior Product Designer in Palo Alto, CA", "Pika")}
+      ${item(4, "Acme is hiring for a position of Product Designer (Hybrid) in Remote", "Acme")}
+      ${item(5, "Acme is hiring for a position of UI Designer in Onsite, Berlin", "Acme")}
+      ${item(6, "Superark is hiring for a position of Brand &amp; Performance Designer in Remote", "Superark")}
+      ${item(7, "CRAE GROUP is hiring for a position of Graphics Designer in Remote", "CRAE GROUP")}
+      ${item(8, "KAP STRATEGIES is hiring for a position of Graphic Designer anywhere", "KAP STRATEGIES")}
+      ${item(9, "Studio is hiring for a position of Brand Designer in Remote (EST)", "Studio")}
+    </channel></rss>`;
+    const candidates = dribbbleCandidates(xml);
+    // Remote by place or role; a city alone, hybrid and on-site are out before classification.
+    expect(candidates.map((job) => job.externalId)).toEqual(["1", "2", "6", "7", "8", "9"]);
+    expect(candidates[0]).toMatchObject({ title: "UX UI Design Lead - HeartStamp", company: "HeartStamp", location: "Remote", url: "https://dribbble.com/jobs/1-Some-Role", summary: null, tags: [] });
+    expect(candidates[1]).toMatchObject({ title: "Senior Product Designer, Remote EU", location: "Europe" });
+    expect(candidates[2]!.title).toBe("Brand & Performance Designer");
+    expect(candidates[0]!.postedAt?.toISOString()).toBe("2026-12-21T18:14:16.000Z");
+    // Graphic, graphics and brand design are not UI/UX: only the two UI/UX openings are kept.
+    const kept = keepRadarJobs("dribbble", candidates, { now: new Date("2026-12-28T00:00:00Z") });
+    expect(kept.map((job) => [job.externalId, job.category])).toEqual([["1", "uiux"], ["2", "uiux"]]);
+  });
+
+  test("Dribbble: answers only from dribbble.com", async () => {
+    const context: RadarFetchContext = {
+      signal: new AbortController().signal,
+      userAgent: "test",
+      hasSummary: () => false,
+      fetch: (async () => Object.defineProperty(new Response("<rss></rss>", { status: 200 }), "url", { value: "https://evil.example.com/jobs.rss" })) as unknown as typeof fetch,
+    };
+    await expect(dribbble.read(context)).rejects.toThrow(/answered from evil\.example\.com/);
+  });
+
   test("a source answering from another host (a redirect elsewhere) fails", async () => {
     const context: RadarFetchContext = {
       signal: new AbortController().signal,
@@ -207,7 +314,7 @@ describe("source formats", () => {
   });
 
   test("no Upwork source, and every source links over https", () => {
-    expect(RADAR_SOURCES.map((source) => source.id)).toEqual(["greenhouse", "himalayas", "weworkremotely", "jobicy", "remoteok", "remotive"]);
+    expect(RADAR_SOURCES.map((source) => source.id)).toEqual(["greenhouse", "ashby", "himalayas", "weworkremotely", "jobicy", "dribbble", "remoteok", "remotive"]);
     for (const source of RADAR_SOURCES) {
       expect(source.homepage.startsWith("https://")).toBe(true);
       expect(isUpwork(source.id, source.homepage)).toBe(false);

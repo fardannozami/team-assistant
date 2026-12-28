@@ -38,6 +38,9 @@ const feed = {
     { id: "21", position: "React Native Developer", company: "Mobile Co", tags: ["react native", "ios"], location: "Worldwide", salary_min: 60000, salary_max: 90000, url: "https://remoteok.com/remote-jobs/21", date: recent(6), description: "<p>Ship apps</p>" },
     { id: "22", position: "Frontend Developer", company: "Agency", url: "https://www.upwork.com/freelance-jobs/apply/22", date: recent(1) },
   ] as Record<string, unknown>[] | null,
+  /** Ashby's "notion" board (every other board answers empty); empty until the Ashby and Dribbble test. */
+  ashby: [] as Record<string, unknown>[],
+  dribbble: "<rss><channel></channel></rss>",
   remotive: [
     { id: 31, url: "https://remotive.com/remote-jobs/software-dev/senior-python-31", title: "Senior Python Developer", company_name: "Snake Inc", tags: ["python"], job_type: "full_time", publication_date: recent(2).slice(0, 19), candidate_required_location: "Worldwide", description: "<p>Python</p>" },
   ],
@@ -63,6 +66,9 @@ async function mockFetch(input: string | URL | Request): Promise<Response> {
   if (target.startsWith("https://weworkremotely.com/categories/")) return respond(target, "<rss><channel></channel></rss>", 200, "application/rss+xml");
   if (target === "https://remoteok.com/api") return feed.remoteok ? respond(target, feed.remoteok) : respond(target, "<html>Just a moment...</html>", 503, "text/html");
   if (target === "https://remotive.com/api/remote-jobs") return respond(target, { jobs: feed.remotive });
+  const ashbyBoard = target.match(/^https:\/\/api\.ashbyhq\.com\/posting-api\/job-board\/([^?]+)\?includeCompensation=true$/);
+  if (ashbyBoard) return respond(target, { apiVersion: "1", jobs: ashbyBoard[1] === "notion" ? feed.ashby : [] });
+  if (target === "https://dribbble.com/jobs.rss") return respond(target, feed.dribbble, 200, "application/rss+xml");
   return respond(target, { error: "unexpected" }, 404);
 }
 
@@ -140,7 +146,7 @@ describe.skipIf(!url)("job radar", () => {
   test("before the first sync the list is empty and nothing has synced", async () => {
     const data = await list("pm");
     expect(data).toMatchObject({ jobs: [], total: 0, lastSyncedAt: null, refreshAvailableAt: null, counts: { category: { all: 0, uiux: 0, developer: 0 }, mark: { all: 0, saved: 0, applied: 0 } } });
-    expect(data.sources.map((source: { id: string }) => source.id)).toEqual(["greenhouse", "himalayas", "weworkremotely", "jobicy", "remoteok", "remotive"]);
+    expect(data.sources.map((source: { id: string }) => source.id)).toEqual(["greenhouse", "ashby", "himalayas", "weworkremotely", "jobicy", "dribbble", "remoteok", "remotive"]);
   });
 
   test("the sync keeps remote UI/UX and developer openings once each: no sales, graphic design, hybrid or Upwork", async () => {
@@ -326,5 +332,48 @@ describe.skipIf(!url)("job radar", () => {
     // The Remote OK opening left its feed in the last test's reset: it is inactive now, and unmarked.
     expect((await list("pm", "source=remoteok")).total).toBe(0);
     expect((await req("pm", "/refresh", { method: "POST" })).status).toBe(429);
+  });
+  test("Ashby and Dribbble: Remote only, UI/UX and developer only, one copy of a twin (the company board's)", async () => {
+    const ashbyJob = (id: string, title: string, workplaceType: string | null, location: string, isRemote = true) => ({
+      id, title, workplaceType, isRemote, location, secondaryLocations: [], isListed: true, employmentType: "FullTime", department: "Product", team: "Design",
+      publishedAt: recent(2), jobUrl: `https://jobs.ashbyhq.com/notion/${id}`, descriptionHtml: `<p>${title} at Notion</p>`,
+      shouldDisplayCompensationOnJobPostings: true, compensation: { compensationTierSummary: "$160K – $200K", scrapeableCompensationSalarySummary: null },
+    });
+    feed.ashby = [
+      ashbyJob("n1", "Product Designer, Mobile", "Remote", "Americas"),
+      ashbyJob("n2", "Senior Frontend Engineer", "Hybrid", "New York"),
+      ashbyJob("n3", "Backend Engineer", "OnSite", "San Francisco"),
+      ashbyJob("n4", "Staff Fullstack Engineer", null, "Remote - Europe"),
+      ashbyJob("n5", "Brand Designer", "Remote", "Remote"),
+      ashbyJob("n6", "Account Executive", "Remote", "Remote"),
+    ];
+    const item = (id: number, heading: string, creator: string) => `<item><title>${heading}</title><description><![CDATA[]]></description><dc:creator>${creator}</dc:creator><pubDate>${new Date(Date.now() - 86_400_000).toUTCString()}</pubDate><link>https://dribbble.com/jobs/${id}-Role?source=feed</link><guid>https://dribbble.com/jobs/${id}-Role?1</guid></item>`;
+    feed.dribbble = `<rss><channel>${[
+      item(501, "HeartStamp is hiring for a position of UX UI Design Lead in Remote", "HeartStamp"),
+      item(502, "Pika is hiring for a position of Senior Product Designer in Palo Alto, CA", "Pika"),
+      item(503, "Superark is hiring for a position of Brand &amp; Performance Designer in Remote", "Superark"),
+      item(504, "CRAE GROUP is hiring for a position of Graphic Designer in Remote", "CRAE GROUP"),
+      item(505, "Notion is hiring for a position of Product Designer, Mobile in Remote", "Notion"),
+    ].join("")}</channel></rss>`;
+    await age(180);
+    const report = await (await sync()).json();
+    // listed: what the adapter hands over (remote only); kept: what the classifier keeps of it.
+    expect(report.sources.find((source: { id: string }) => source.id === "ashby")).toMatchObject({ status: "ok", listed: 4, kept: 2 });
+    expect(report.sources.find((source: { id: string }) => source.id === "dribbble")).toMatchObject({ status: "ok", listed: 4, kept: 2 });
+
+    const fromAshby = await list("pm", "source=ashby");
+    expect(fromAshby.jobs.map((job: { title: string }) => job.title).sort()).toEqual(["Product Designer, Mobile", "Staff Fullstack Engineer"]);
+    expect(fromAshby.jobs.find((job: { title: string }) => job.title === "Product Designer, Mobile")).toMatchObject({
+      category: "uiux", company: "Notion", sourceLabel: "Ashby", location: "Remote · Americas", salary: "$160K – $200K", jobType: "full-time",
+      url: "https://jobs.ashbyhq.com/notion/n1", summary: "Product Designer, Mobile at Notion",
+    });
+    expect(fromAshby.jobs.find((job: { title: string }) => job.title === "Staff Fullstack Engineer")).toMatchObject({ category: "developer", location: "Remote - Europe" });
+    // Dribbble: the remote UI/UX opening only; Notion's twin is kept from Ashby, the board listed first.
+    const fromDribbble = await list("pm", "source=dribbble");
+    expect(fromDribbble.jobs).toMatchObject([{ title: "UX UI Design Lead", company: "HeartStamp", category: "uiux", location: "Remote", sourceLabel: "Dribbble", url: "https://dribbble.com/jobs/501-Role" }]);
+    expect(fromDribbble.sources.find((source: { id: string }) => source.id === "ashby").count).toBe(2);
+    const titles = (await list("pm", "limit=100")).jobs.map((job: { title: string }) => job.title);
+    for (const gone of ["Senior Frontend Engineer", "Backend Engineer", "Brand Designer", "Account Executive", "Senior Product Designer", "Brand & Performance Designer", "Graphic Designer"]) expect(titles).not.toContain(gone);
+    expect(titles.filter((title: string) => title === "Product Designer, Mobile")).toHaveLength(1);
   });
 });

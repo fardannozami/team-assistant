@@ -182,6 +182,95 @@ export const greenhouse: RadarSource = {
   },
 };
 
+/* ---------- Ashby: companies' own job boards (public Job Postings API) ---------- */
+
+/**
+ * Boards that were live with remote UI/UX or developer openings when checked (2026-12-28). The API sends no
+ * company name, so each board carries its own. Left out: boards that answered 404 (moved to another ATS:
+ * retool, raycast, deel, hashicorp, figma, tailscale, ...), live boards without such an opening, and boards
+ * whose answer is bigger than MAX_BYTES (openai about 15 MB, airwallex about 9 MB).
+ */
+export const ASHBY_BOARDS = [
+  { board: "ramp", company: "Ramp" }, { board: "temporal", company: "Temporal" }, { board: "notion", company: "Notion" },
+  { board: "sentry", company: "Sentry" }, { board: "elevenlabs", company: "ElevenLabs" }, { board: "zip", company: "Zip" },
+  { board: "render", company: "Render" }, { board: "cohere", company: "Cohere" }, { board: "supabase", company: "Supabase" },
+  { board: "perplexity", company: "Perplexity" }, { board: "kraken.com", company: "Kraken" }, { board: "clickup", company: "ClickUp" },
+  { board: "1password", company: "1Password" }, { board: "linear", company: "Linear" }, { board: "replit", company: "Replit" },
+  { board: "docker", company: "Docker" }, { board: "resend", company: "Resend" }, { board: "webflow", company: "Webflow" },
+  { board: "snyk", company: "Snyk" }, { board: "sanity", company: "Sanity" }, { board: "attio", company: "Attio" },
+  { board: "airbyte", company: "Airbyte" },
+] as const;
+
+interface AshbyJob {
+  id?: string;
+  title?: string;
+  department?: string | null;
+  team?: string | null;
+  employmentType?: string | null;
+  location?: string | null;
+  secondaryLocations?: { location?: string | null }[];
+  publishedAt?: string;
+  isListed?: boolean;
+  isRemote?: boolean | null;
+  workplaceType?: string | null;
+  jobUrl?: string;
+  descriptionHtml?: string | null;
+  shouldDisplayCompensationOnJobPostings?: boolean;
+  compensation?: { compensationTierSummary?: string | null; scrapeableCompensationSalarySummary?: string | null } | null;
+}
+
+/**
+ * Remote only: `workplaceType` "Remote", or no workplace type with `isRemote`. "Hybrid" and "OnSite" are
+ * refused even when `isRemote` is set (Ashby sets it on some hybrid openings), and so is a location or a
+ * title that says hybrid or on-site.
+ */
+export function isAshbyRemote(job: Pick<AshbyJob, "workplaceType" | "isRemote" | "location" | "title">): boolean {
+  const workplace = (job.workplaceType ?? "").trim().toLowerCase();
+  const remote = workplace === "remote" || (workplace === "" && job.isRemote === true);
+  return remote && !saysOnSite(job.title, job.location);
+}
+
+/** The remote openings of one Ashby board, as candidates (the category is keepRadarJobs' business). */
+export function ashbyCandidates(board: string, company: string, data: { jobs?: AshbyJob[] }): RadarCandidate[] {
+  return (data.jobs ?? [])
+    .filter((job) => job.isListed !== false && job.id && job.title && job.jobUrl && isAshbyRemote(job))
+    .map((job): RadarCandidate => {
+      const where = places([job.location ?? "", ...(job.secondaryLocations ?? []).map((item) => item.location ?? "")]);
+      const pay = job.shouldDisplayCompensationOnJobPostings === false ? null : job.compensation?.scrapeableCompensationSalarySummary || job.compensation?.compensationTierSummary || null;
+      return {
+        externalId: `${board}:${job.id}`,
+        title: job.title!,
+        company,
+        location: !where ? "Remote" : isRemoteText(where) ? where : `Remote · ${where}`,
+        salary: pay,
+        jobType: normalizeJobType(job.employmentType),
+        tags: [job.department ?? "", job.team ?? ""].filter((tag, at, all) => tag && all.indexOf(tag) === at),
+        url: job.jobUrl!,
+        summary: job.descriptionHtml || null,
+        postedAt: dateOf(job.publishedAt),
+      };
+    });
+}
+
+export const ashby: RadarSource = {
+  id: "ashby",
+  label: "Ashby",
+  homepage: "https://www.ashbyhq.com",
+  hosts: ["api.ashbyhq.com"],
+  timeoutMs: 60_000,
+  // Each board answers with every description (about 3 MB for the bigger ones), so not more often than this.
+  minIntervalMs: 15 * MINUTE,
+  async read(context) {
+    const boards = await pool(ASHBY_BOARDS, 6, async ({ board, company }) =>
+      ashbyCandidates(board, company, await getJson<{ jobs?: AshbyJob[] }>(context, this, `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}?includeCompensation=true`)),
+    );
+    return {
+      candidates: boards.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
+      partial: boards.some((result) => result.status === "rejected"),
+    };
+  },
+};
+
 /* ---------- Himalayas: remote job board, public search API ---------- */
 
 /** One search per role family; each answers the 20 newest. */
@@ -378,6 +467,78 @@ export const weWorkRemotely: RadarSource = {
   },
 };
 
+/* ---------- Dribbble: design job board, public RSS feed ---------- */
+
+const DRIBBBLE_HIRING = " is hiring for a position of ";
+/** Remote wording in the place; "anywhere" and "worldwide" count there, never inside a role. */
+const DRIBBBLE_REMOTE_PLACE = /\b(remote|remotely|anywhere|worldwide|work from home|wfh)\b/i;
+
+/**
+ * "Acme is hiring for a position of Senior Product Designer, Remote EU in Europe" -> company, role, place.
+ * The place follows the last " in "; some items end with "anywhere" instead.
+ */
+export function dribbbleHeading(heading: string): { company: string; role: string; place: string } {
+  const text = heading.replace(/\s+/g, " ").trim();
+  const at = text.indexOf(DRIBBBLE_HIRING);
+  if (at <= 0) return { company: "", role: text, place: "" };
+  const rest = text.slice(at + DRIBBBLE_HIRING.length);
+  const lastIn = rest.lastIndexOf(" in ");
+  if (lastIn > 0) return { company: text.slice(0, at), role: rest.slice(0, lastIn), place: rest.slice(lastIn + 4) };
+  const tail = rest.match(/^(.+?)\s+(anywhere|worldwide|remote)$/i);
+  return { company: text.slice(0, at), role: tail ? tail[1]! : rest, place: tail ? tail[2]! : "" };
+}
+
+/**
+ * The remote openings of the Dribbble jobs feed. Only an opening that says remote (in its place, or in its
+ * role as "Product Designer, Remote EU") is kept; a city alone, hybrid or on-site is not. The category is
+ * left to classifyRadarJob, which refuses graphic, brand, motion and other non-UI/UX design.
+ */
+export function dribbbleCandidates(xml: string): RadarCandidate[] {
+  const items = xml.split(/<item>/i).slice(1).map((part) => part.split(/<\/item>/i)[0]!);
+  const candidates: RadarCandidate[] = [];
+  for (const item of items) {
+    const { company: lead, role, place } = dribbbleHeading(rssField(item, "title"));
+    const remote = (DRIBBBLE_REMOTE_PLACE.test(place) || /\bremote\b/i.test(role)) && !saysOnSite(role, place);
+    if (!remote) continue;
+    const link = rssField(item, "link") || rssField(item, "guid");
+    const path = (() => {
+      try {
+        const url = new URL(link);
+        return url.hostname.endsWith("dribbble.com") ? url.pathname : "";
+      } catch {
+        return "";
+      }
+    })();
+    const id = path.match(/^\/jobs\/(\d+)/)?.[1];
+    if (!id) continue;
+    candidates.push({
+      externalId: id,
+      title: role,
+      company: rssField(item, "dc:creator") || lead,
+      location: place || "Remote",
+      salary: null,
+      jobType: normalizeJobType(role),
+      tags: [],
+      url: `https://dribbble.com${path}`,
+      summary: rssField(item, "description") || null,
+      postedAt: dateOf(rssField(item, "pubDate")),
+    });
+  }
+  return candidates;
+}
+
+export const dribbble: RadarSource = {
+  id: "dribbble",
+  label: "Dribbble",
+  homepage: "https://dribbble.com/jobs",
+  hosts: ["dribbble.com"],
+  timeoutMs: 20_000,
+  minIntervalMs: 30 * MINUTE,
+  async read(context) {
+    return { candidates: dribbbleCandidates(await getText(context, this, "https://dribbble.com/jobs.rss", "application/rss+xml")), partial: false };
+  },
+};
+
 /* ---------- Remote OK: remote job board, public API (asks to be named and linked) ---------- */
 
 interface RemoteOkJob {
@@ -426,6 +587,11 @@ export const remoteOk: RadarSource = {
  * the first one's copy is kept. A company's own board comes first.
  *
  * Checked and left out (2026-12-28): Arbeitnow (no UI/UX and three developer openings that were remote,
- * and its terms ask commercial users for a monthly fee), Upwork and paid aggregators (never).
+ * and its terms ask commercial users for a monthly fee), Upwork and paid aggregators (never). Indeed (its
+ * Publisher API is closed and rss.indeed.com answers 403) and LinkedIn (partner-only API): reading them would
+ * mean scraping against their terms. Glints, JobStreet and Kalibrr have no public API. Adzuna, Jooble and
+ * Findwork need a key (Adzuna's free key is for evaluation only). Too few remote openings or the same ones
+ * again: Lever boards, Working Nomads, Landing.jobs, VueJobs, RemoteFirstJobs, Jobspresso, NoDesk. The Muse,
+ * Coroflot and Krop no longer answer. Not added for now: 4dayweek.io, HN "Who is hiring" and Get on Board.
  */
-export const RADAR_SOURCES: readonly RadarSource[] = [greenhouse, himalayas, weWorkRemotely, jobicy, remoteOk, remotive];
+export const RADAR_SOURCES: readonly RadarSource[] = [greenhouse, ashby, himalayas, weWorkRemotely, jobicy, dribbble, remoteOk, remotive];
