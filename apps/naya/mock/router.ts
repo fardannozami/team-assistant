@@ -1,7 +1,7 @@
 // Answers Naya's API calls (`/__mock/naya/*`, what `/api/*` maps to in mock mode) with the shapes
 // the real API (apps/api/src/modules/naya) returns, including its per-role refusals.
 
-import { nayaBrandPrompt, nayaBrandSchema, nayaJobImportSchema, nayaJobSchema, nayaJobUpdateSchema, type NayaBrandInput } from '@repo/shared'
+import { nayaBrandPrompt, nayaBrandSchema, nayaJobImportSchema, nayaJobSchema, nayaJobUpdateSchema, nayaRadarMarkSchema, type NayaBrandInput } from '@repo/shared'
 import type { Me } from '../src/access.ts'
 import { inputOf, type BrandInput } from '../src/pages/brands/brand-model.ts'
 import type { Job, Section } from '../src/pages/jobs/job-model.ts'
@@ -587,6 +587,23 @@ on('DELETE', 'jobs/:id', (context) => {
   sees(context, 'jobs')
   W.world.jobs = W.world.jobs.filter((job) => job.id !== context.params.id)
   return ok()
+})
+
+/* ---------- Job Radar (same roles as Job Analyzer) ---------- */
+
+on('GET', 'radar', (context) => { sees(context, 'radar'); return json(W.radarList(W.radarQuery(context.query))) })
+on('POST', 'radar/refresh', (context) => {
+  sees(context, 'radar')
+  const result = W.refreshRadar()
+  if (result.status === 429) return new Response(JSON.stringify(result.body), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': String(result.body.retryAfterSeconds) } })
+  return json(result.body)
+})
+on('PUT', 'radar/:id/mark', (context) => {
+  sees(context, 'radar')
+  // Checked with the API's own schema and 400 text (parseWith): "path: message; path: message".
+  const result = nayaRadarMarkSchema.safeParse(context.body)
+  if (!result.success) throw new W.HttpError(400, result.error.issues.map((issue) => `${issue.path.map(String).join('.') || 'body'}: ${issue.message}`).join('; '))
+  return json(W.markRadar(context.params.id!, result.data, context.persona))
 })
 
 /* ---------- Brand Bible ---------- */

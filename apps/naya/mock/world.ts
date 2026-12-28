@@ -42,7 +42,7 @@ export function meOf(persona: F.Persona): Me {
   const can = {
     instruct: staff, review: staff, comment: true, manageAgents: admin, archive: staff, delete: admin,
     chat: F.NAYA_AGENTS.filter((agent) => agent.hasKey && agent.chatRoles.includes(persona.role)).map((agent) => agent.profile),
-    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, brands: staff },
+    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, radar: staff, brands: staff },
   }
   return {
     user: { id: persona.id, name: persona.name, email: persona.email, role: persona.role, employeeId: persona.employeeId, lead: persona.lead },
@@ -63,6 +63,9 @@ export const world = {
   tasks: seeded(() => (SCENARIO === 'ramai' ? [...F.initialTasks(), ...F.crowdTasks(), ...F.crowdArchived()] : F.initialTasks())),
   videos: seeded(F.initialVideos),
   jobs: seeded(F.initialJobs),
+  // Job Radar: the openings every workspace shares, and this workspace's marks on them (one per opening).
+  radarJobs: seeded(() => [...F.initialRadarJobs(), ...(SCENARIO === 'ramai' ? F.crowdRadarJobs() : [])]),
+  radarMarks: new Map<string, F.RadarMarkFixture>(SCENARIO === 'kosong' ? [] : F.initialRadarMarks()),
   // "Ramai" adds twelve brands (fifteen in all, long names included) for the Panduan Brand rail and picker.
   brands: seeded(() => [...F.BRANDS, ...(SCENARIO === 'ramai' ? F.crowdBrands() : [])].map((brand) => ({ ...brand }))),
   // "Sebagian gagal" also shows Konten with Instagram not postable by the server (API_PUBLIC_URL unset).
@@ -640,4 +643,140 @@ export function withScores(brand: BrandRecord): Brand {
   const [analyzing, waiting] = [world.jobs.find((job) => job.id === F.uid(411)), world.jobs.find((job) => job.id === F.uid(412))]
   if (analyzing) later(180_000, () => finishJob(analyzing))
   if (waiting) analyze(waiting, 90_000, 240_000)
+}
+
+/* ---------- Job Radar: list, "Segarkan" and the workspace's marks (apps/api radar.ts) ---------- */
+
+const RADAR_COOLDOWN_MS = 5 * 60_000
+const RADAR_PAGE_MAX = 100
+/** The last sync, as the API reads it from naya_radar_sources (a scheduled one ran 35 minutes ago). */
+const radarSync = {
+  lastAttemptAt: SCENARIO === 'kosong' ? null as string | null : F.minutesAgo(35),
+  lastSuccessAt: SCENARIO === 'kosong' ? null as string | null : F.minutesAgo(35),
+  // "Sebagian gagal": Remote OK did not answer at the last sync (its openings stay listed).
+  errors: new Map<string, string>(SCENARIO === 'sebagian' ? [['remoteok', 'HTTP 503']] : []),
+}
+let radarRefreshes = 0
+
+export type RadarCategoryFilter = 'all' | 'uiux' | 'developer'
+export type RadarMarkFilter = 'all' | 'saved' | 'applied'
+export interface RadarQuery { category: RadarCategoryFilter; mark: RadarMarkFilter; source: string | null; q: string; limit: number; offset: number }
+
+const oneOf = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T => (value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback)
+const intOf = (value: string | null, fallback: number, min: number, upTo: number) => {
+  const number = Number(value)
+  return value !== null && value !== '' && Number.isInteger(number) ? Math.max(min, Math.min(upTo, number)) : fallback
+}
+
+/** The list's query string, read as the API reads it (unknown values fall back, numbers are clamped). */
+export function radarQuery(query: URLSearchParams): RadarQuery {
+  const source = query.get('source')
+  return {
+    category: oneOf(query.get('category'), ['all', 'uiux', 'developer'] as const, 'all'),
+    mark: oneOf(query.get('mark'), ['all', 'saved', 'applied'] as const, 'all'),
+    source: source && F.RADAR_SOURCES.some((item) => item.id === source) ? source : null,
+    q: (query.get('q') ?? '').trim().slice(0, 100),
+    limit: intOf(query.get('limit'), 30, 1, RADAR_PAGE_MAX),
+    offset: intOf(query.get('offset') ?? query.get('cursor'), 0, 0, 100_000),
+  }
+}
+
+const refreshAvailableAt = (now = Date.now()) => {
+  const last = radarSync.lastAttemptAt ? Date.parse(radarSync.lastAttemptAt) : null
+  return last !== null && now - last < RADAR_COOLDOWN_MS ? new Date(last + RADAR_COOLDOWN_MS).toISOString() : null
+}
+
+function radarRow(job: F.RadarFixture) {
+  const mark = world.radarMarks.get(job.id)
+  return {
+    ...job,
+    sourceLabel: F.RADAR_SOURCES.find((source) => source.id === job.source)?.label ?? job.source,
+    saved: mark?.saved ?? false,
+    applied: mark?.applied ?? false,
+    note: mark?.note ?? null,
+    markedByName: mark?.markedBy ?? null,
+    markedAt: mark?.markedAt ?? null,
+  }
+}
+
+/** GET /naya/radar: the same filters, counts and order as the API. */
+export function radarList(input: RadarQuery) {
+  const words = input.q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
+  const rows = world.radarJobs
+    .map(radarRow)
+    .filter((job) => !input.source || job.source === input.source)
+    .filter((job) => words.every((word) => [job.title, job.company, JSON.stringify(job.tags)].some((field) => field.toLowerCase().includes(word))))
+  const inMark = (job: (typeof rows)[number], mark: RadarMarkFilter) => (mark === 'saved' ? job.saved : mark === 'applied' ? job.applied : job.isActive)
+  const inCategory = (job: (typeof rows)[number], category: RadarCategoryFilter) => category === 'all' || job.category === category
+  const count = (keep: (job: (typeof rows)[number]) => boolean) => rows.filter(keep).length
+  const counts = {
+    category: { all: count((job) => inMark(job, input.mark)), uiux: count((job) => inMark(job, input.mark) && job.category === 'uiux'), developer: count((job) => inMark(job, input.mark) && job.category === 'developer') },
+    mark: { all: count((job) => inCategory(job, input.category) && job.isActive), saved: count((job) => inCategory(job, input.category) && job.saved), applied: count((job) => inCategory(job, input.category) && job.applied) },
+  }
+  const listed = rows
+    .filter((job) => inMark(job, input.mark) && inCategory(job, input.category))
+    .sort((a, b) => (b.postedAt ?? '').localeCompare(a.postedAt ?? '') || b.fetchedAt.localeCompare(a.fetchedAt) || a.id.localeCompare(b.id))
+  const page = listed.slice(input.offset, input.offset + input.limit)
+  return {
+    jobs: page,
+    total: input.mark === 'all' ? counts.category[input.category] : counts.mark[input.mark],
+    offset: input.offset,
+    limit: input.limit,
+    nextOffset: listed.length > input.offset + input.limit ? input.offset + input.limit : null,
+    counts,
+    sources: F.RADAR_SOURCES.map((source) => ({
+      ...source,
+      count: world.radarJobs.filter((job) => job.source === source.id && job.isActive).length,
+      lastSuccessAt: radarSync.errors.has(source.id) || !radarSync.lastSuccessAt ? null : radarSync.lastSuccessAt,
+      error: radarSync.errors.get(source.id) ?? null,
+    })),
+    lastSyncedAt: radarSync.lastSuccessAt,
+    refreshAvailableAt: refreshAvailableAt(),
+    fetchedAt: iso(),
+  }
+}
+
+// What a "Segarkan" finds: a couple of openings the sources listed since the last sync.
+const FRESH_RADAR: Omit<F.RadarFixture, 'id' | 'postedAt' | 'fetchedAt' | 'isActive'>[] = [
+  { source: 'himalayas', category: 'uiux', title: 'Product Designer, Onboarding', company: 'Fernlight', location: 'Remote · Asia', salary: 'USD 70.000–90.000 per tahun', jobType: 'full-time', tags: ['Figma', 'Onboarding'], url: 'https://himalayas.app/companies/demo/jobs-fresh-1', summary: 'Mendesain ulang alur onboarding untuk aplikasi produktivitas tim.' },
+  { source: 'weworkremotely', category: 'developer', title: 'React Native Developer', company: 'Fernlight', location: 'Anywhere in the World', salary: null, jobType: 'contract', tags: ['React Native', 'TypeScript'], url: 'https://weworkremotely.com/remote-jobs/demo-fresh-2', summary: null },
+  { source: 'jobicy', category: 'developer', title: 'Senior Backend Engineer (Elixir)', company: 'Cobalt Reef', location: 'Remote · Eropa & Asia', salary: 'EUR 80.000–95.000 per tahun', jobType: 'full-time', tags: ['Elixir', 'Phoenix'], url: 'https://jobicy.com/jobs/demo-fresh-3', summary: null },
+]
+
+/** POST /naya/radar/refresh: a 429 inside the five-minute cooldown, else a sync that may add openings. */
+export function refreshRadar(): { status: 429; body: { error: string; retryAfterSeconds: number; refreshAvailableAt: string } } | { status: 200; body: unknown } {
+  const available = refreshAvailableAt()
+  if (available) {
+    const seconds = Math.max(1, Math.ceil((Date.parse(available) - Date.now()) / 1000))
+    return { status: 429, body: { error: `Radar baru saja disinkronkan. Coba lagi dalam ${Math.max(1, Math.ceil(seconds / 60))} menit.`, retryAfterSeconds: seconds, refreshAvailableAt: available } }
+  }
+  const startedAt = iso()
+  const fresh = FRESH_RADAR.slice(radarRefreshes, radarRefreshes + 2)
+  radarRefreshes += fresh.length
+  for (const job of fresh) world.radarJobs.unshift({ ...job, id: uuid(), postedAt: F.minutesAgo(15), fetchedAt: iso(), isActive: true })
+  radarSync.lastAttemptAt = iso()
+  radarSync.lastSuccessAt = iso()
+  const sources = F.RADAR_SOURCES.map((source) => {
+    const error = radarSync.errors.get(source.id)
+    const listed = world.radarJobs.filter((job) => job.source === source.id && job.isActive).length
+    return { id: source.id, label: source.label, status: error ? 'error' : 'ok', listed, kept: listed, ms: 400, ...(error ? { error } : {}) }
+  })
+  return { status: 200, body: { ok: true, report: { trigger: 'manual', startedAt, finishedAt: iso(), sources, inserted: fresh.length, updated: 0, duplicates: 0, deactivated: 0, purged: 0 }, refreshAvailableAt: refreshAvailableAt() } }
+}
+
+/** PUT /naya/radar/:id/mark (input already checked): only what is sent changes; nothing left, no row. */
+export function markRadar(id: string, input: { saved?: boolean; applied?: boolean; note?: string | null }, persona: F.Persona) {
+  if (!world.radarJobs.some((job) => job.id === id)) throw new HttpError(404, 'Lowongan tidak ditemukan.')
+  const current = world.radarMarks.get(id) ?? { saved: false, applied: false, note: null, markedBy: persona.name, markedAt: iso() }
+  const next: F.RadarMarkFixture = {
+    saved: input.saved ?? current.saved,
+    applied: input.applied ?? current.applied,
+    note: input.note === undefined ? current.note : input.note || null,
+    markedBy: persona.name,
+    markedAt: iso(),
+  }
+  const empty = !next.saved && !next.applied && !next.note
+  if (empty) world.radarMarks.delete(id)
+  else world.radarMarks.set(id, next)
+  return { id, saved: next.saved, applied: next.applied, note: next.note, markedByName: empty ? null : next.markedBy, markedAt: empty ? null : next.markedAt }
 }
