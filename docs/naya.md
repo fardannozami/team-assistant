@@ -167,6 +167,14 @@ Owner, Admin and PM get a **Job Analyzer** page for freelance job posts (Upwork,
 - **Settings:** the page's *Pengaturan* tab holds the profile Claude judges the fit against (experience, rate, portfolio links) and the house rules for a proposal (`naya_job_settings`, one per workspace).
 - **Tracking:** each record keeps the proposal actually sent, its status (Draft, Sent, Viewed, Interview, Hired, Rejected / Ghosted), format (A Problem-First, B Portfolio-Led, C Direct Solution or custom), date sent and a tag. *Proposal & Analytics* shows, per period, how many were sent, the interview and hire rates, the A/B result per format and Claude's decisions. It exports JSON and CSV, and imports the standalone Job Analyzer page's JSON export (a record already imported is updated, not added again).
 
+## Cek Laku
+
+Owner, Admin and PM get a **Cek Laku** page (`#/ideas`, `NAYA_VIEWS.ideas`): type an idea and its target market, and a simulated marketing council says how likely it is to sell.
+
+- **Queue:** `naya_idea_checks`, at most 5 waiting or running per workspace. A check that failed or finished can be run again.
+- **Engine:** [`claude-worker/discuss.py`](../claude-worker/README.md#cek-laku) on the host long-polls `GET /naya/ideas/next` with the internal token and runs Claude Code with the vendored `marketing-council` skill. Claude may search and read the web for market evidence, and has no shell or files.
+- **Result:** a score of 0–100 with its verdict (70+ *Berpotensi laku*, 45–69 *Perlu validasi*, below *Sulit laku*), a short summary, the seated advisors, and the full session: each advisor's take, where they disagree, and the chair's validation steps. The advisors are simulated from their published work; the report says so.
+
 ## Panduan Brand
 
 A workspace keeps any number of brands in `naya_brands` (its own, and its clients'), on the **Panduan Brand** page (formerly *Brand Bible*). Owner, Admin and PM create and edit them, so a PM can set up the brands of their clients; Manager reads them (`NAYA_VIEWS.brands`). Each brand has the sections of the design (*13 · Pengaturan — Brand Bible*): identity (legal name, brand name, tagline, positioning), voice (formal–santai, teknis–awam, hangat–lugas, default language, how clients are addressed, a sample of writing the brand likes), services and industries, required and banned words, claims with their source and status (*Boleh dipakai*, *Butuh bukti*, *Per klien*), visual assets (colours, fonts, logo link, notes), and links to legal papers and the portfolio. The page shows how complete a brand is and what is missing, and *Pratinjau prompt AI* shows exactly what the agents read. One brand can be the default.

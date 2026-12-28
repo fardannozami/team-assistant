@@ -137,6 +137,11 @@ const ACTION_LABEL: Record<string, string> = {
   "naya.job.settings.update": "mengubah pengaturan Job Analyzer",
   "naya.job.done": "analisis lowongan selesai",
   "naya.job.failed": "analisis lowongan gagal",
+  "naya.idea.create": "mengecek ide di Cek Laku",
+  "naya.idea.retry": "mengulang Cek Laku",
+  "naya.idea.delete": "menghapus Cek Laku",
+  "naya.idea.done": "Cek Laku selesai",
+  "naya.idea.failed": "Cek Laku gagal",
   "ops.restart": "me-restart layanan server",
 };
 

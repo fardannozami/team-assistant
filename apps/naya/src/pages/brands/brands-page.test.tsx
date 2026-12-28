@@ -18,7 +18,7 @@ const BRANDS: Brand[] = [
 
 const staff = (role: string, extra: Partial<Permissions['see']> = {}): Me => ({
   user: { id: role, name: role, email: `${role}@digdaya.test`, role },
-  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, brands: true, ...extra } },
+  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, ideas: true, brands: true, ...extra } },
   agents: [],
   hermes: true,
 })
@@ -85,7 +85,7 @@ const field = <T extends HTMLElement = HTMLInputElement>(path: string) => docume
 // Each case mounts the whole page with Radix; give a cold first mount room.
 describe('Panduan Brand page (Fase 6A)', { timeout: 20_000 }, () => {
   it('opens for Owner, Admin and PM only (see.brands); an Employee is turned away', () => {
-    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false }).can.see
+    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, ideas: false, brands: false }).can.see
     expect(canOpen('Brands', staff('Owner').can.see)).toBe(true)
     expect(canOpen('Brands', staff('Admin').can.see)).toBe(true)
     expect(canOpen('Brands', staff('PM', { videos: false }).can.see)).toBe(true)

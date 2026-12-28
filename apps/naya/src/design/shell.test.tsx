@@ -43,7 +43,7 @@ describe('menu drawer contract', () => {
 
   it('lists the pages in order, marks the open one, and ends with "daily" in a new tab', () => {
     const markup = render(true)
-    const labels = ['Kantor', 'Tugas Saya', 'Papan Tugas', 'Agent', 'Konten', 'Job Analyzer', 'Panduan Brand', 'Pengaturan']
+    const labels = ['Kantor', 'Tugas Saya', 'Papan Tugas', 'Agent', 'Konten', 'Job Analyzer', 'Cek Laku', 'Panduan Brand', 'Pengaturan']
     const positions = labels.map((label) => markup.indexOf(`<span>${label}</span>`))
     expect(positions.every((position) => position > 0)).toBe(true)
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)

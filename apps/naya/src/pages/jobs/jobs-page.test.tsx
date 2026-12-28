@@ -34,7 +34,7 @@ const SETTINGS: JobSettings = { profile: 'Senior UI/UX', proposalRules: '', defa
 
 const staff = (role: string, extra: Partial<Permissions['see']> = {}): Me => ({
   user: { id: role, name: role, email: `${role}@digdaya.test`, role },
-  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, brands: true, ...extra } },
+  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, ideas: true, brands: true, ...extra } },
   agents: [],
   hermes: true,
 })
@@ -133,7 +133,7 @@ const openCard = async (title: string) => {
 // act() would then break every later case, so the cases get more room.
 describe('Job Analyzer page (Fase 5C)', { timeout: 20_000 }, () => {
   it('opens for Owner, Admin and PM only (see.jobs); an Employee is turned away', () => {
-    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false }).can.see
+    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, ideas: false, brands: false }).can.see
     expect(canOpen('Jobs', staff('Owner').can.see)).toBe(true)
     expect(canOpen('Jobs', staff('Admin').can.see)).toBe(true)
     expect(canOpen('Jobs', staff('PM', { videos: false }).can.see)).toBe(true)

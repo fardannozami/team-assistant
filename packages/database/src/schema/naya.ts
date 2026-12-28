@@ -308,6 +308,31 @@ export const nayaJobAnalyses = pgTable(
   ],
 );
 
+/**
+ * Cek Laku: an idea and its target market, judged by a simulated marketing council (Claude Code on the
+ * host with the marketing-council skill, see claude-worker/README.md).
+ */
+export const nayaIdeaChecks = pgTable(
+  "naya_idea_checks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    idea: text("idea").notNull(),
+    target: text("target").notNull(),
+    status: text("status").notNull().default("queued"), // queued | running | done | failed
+    error: text("error"),
+    score: integer("score"), // 0-100; the verdict follows from it (nayaIdeaVerdict)
+    summary: text("summary"),
+    advisors: text("advisors").array().notNull().default([]), // who sat on the council
+    report: text("report"), // the council session, Markdown
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("naya_idea_checks_workspace_created_idx").on(t.workspaceId, t.createdAt)],
+);
+
 /** Per workspace: who Job Analyzer writes proposals for (profile, rate, portfolio links) and the house rules. */
 export const nayaJobSettings = pgTable("naya_job_settings", {
   id: uuid("id").defaultRandom().primaryKey(),

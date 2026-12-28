@@ -445,6 +445,8 @@
 .ny-job-sheet .ny-job-facts dt { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: normal; margin: 0; text-transform: none; }
 .ny-job-sheet .ny-job-facts dd { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ny-job-sheet .ny-job-facts dd[data-empty] { color: var(--ny-text-dim); }
+.ny-idea-input { display: grid; gap: var(--ny-space-5); min-width: 0; }
+.ny-idea-input .ny-section-title { margin: 0; }
 .ny-job-desc { display: grid; gap: var(--ny-space-1); min-width: 0; }
 .ny-job-desc > .ny-subtitle { margin: 0; }
 .ny-job-desc > p { color: var(--ny-text); font-size: var(--ny-text-sm); line-height: 1.55; margin: 0; max-height: 320px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }

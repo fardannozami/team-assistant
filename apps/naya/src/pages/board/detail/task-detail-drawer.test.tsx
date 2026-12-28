@@ -11,7 +11,7 @@ import { BoardPage } from '../BoardPage.tsx'
 const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 testEnvironment.IS_REACT_ACT_ENVIRONMENT = true
 
-const see = (all: boolean) => ({ allTasks: all, agents: all, calendar: all, usage: all, videos: all, jobs: all, brands: false })
+const see = (all: boolean) => ({ allTasks: all, agents: all, calendar: all, usage: all, videos: all, jobs: all, ideas: all, brands: false })
 const OWNER: Me = { user: { id: 'u1', name: 'Raka Pratama', email: 'raka@digdaya.test', role: 'Owner', employeeId: 'e-raka', lead: null }, can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: see(true) }, agents: [], hermes: true }
 const EMPLOYEE: Me = { user: { id: 'u2', name: 'Ayu Lestari', email: 'ayu@digdaya.test', role: 'Employee', employeeId: 'e-ayu', lead: null }, can: { instruct: false, review: false, comment: true, manageAgents: false, chat: [], see: see(false) }, agents: [], hermes: true }
 
