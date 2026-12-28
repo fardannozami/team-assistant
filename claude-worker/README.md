@@ -72,7 +72,7 @@ akses kode, shell, maupun internet.
 
 ## Pasang di VPS
 
-Setiap deploy (`.github/workflows/deploy.yml`) menyalin `worker.py`, `discuss.py`, dan roster
+Setiap deploy (`.github/workflows/deploy.yml`) menyalin `worker.py`, `discuss.py`, `skills/`, dan roster
 (`roster.json`) ke folder ini, begitu juga file `job-worker/` dan `video-worker/`, lalu me-restart
 `naya-discuss` bila terpasang. Crontab, unit systemd, dan login Claude Code tetap dipasang sekali
 dengan tangan seperti di bawah.
@@ -167,3 +167,24 @@ penyedia gagal, giliran berikutnya langsung ke Claude.
 
 Cadangan hanya aktif selama daemon ini polling (API menganggapnya ada bila ada poll dalam 30 detik
 terakhir). Tanpa daemon, orangnya mendapat pesan bahwa asisten sedang sibuk.
+
+### Cek Laku
+
+Daemon yang sama mengerjakan halaman **Cek Laku** di Naya (Owner, Admin, PM). Orang mengisi ide dan
+target market; `discuss.py` mengambilnya lewat `GET /naya/ideas/next`, lalu Claude menggelar sidang
+dewan marketing dengan skill `marketing-council` dan mengirim skor, ringkasan, dan laporan lengkap ke
+`POST /naya/ideas/<id>/answer`. Batas waktunya 15 menit.
+
+Claude menilai lima aspek secara terpisah (permintaan pasar 30, pembeda 20, kemampuan bayar 15, untung
+per penjualan 20, kemudahan menjangkau pembeli 15); `discuss.py` yang menjumlahkannya menjadi skor.
+Bila satu aspek jatuh di pita terendah (mis. tiap penjualan rugi), totalnya dibatasi 44 (*Sulit laku*).
+Bobotnya ada di `IDEA_CRITERIA`, patokan nilainya di `IDEA_SYSTEM`.
+
+- `NAYA_IDEA_MODEL`, default `sonnet`.
+- `NAYA_IDEA_PARALLEL`, default 1.
+
+Skill ada di `skills/marketing-council/`, salinan dari
+[coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) commit `52e78c7`
+(v1.0.3, lisensi MIT), tanpa folder `evals/`. Untuk memperbarui, timpa isinya lalu deploy. Claude di sini hanya
+punya `WebSearch` dan `WebFetch`, tanpa akses file atau shell, jadi isi skill dan semua profil penasihat
+dimasukkan ke system prompt.

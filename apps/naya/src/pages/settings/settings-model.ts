@@ -38,6 +38,7 @@ export const VIEWS: readonly (readonly [keyof Permissions['see'], string])[] = [
   ['usage', 'Melihat Pemakaian di Kantor'],
   ['videos', 'Membuat konten (blog, post sosmed, Reels) dengan Claude Code'],
   ['jobs', 'Memakai Job Analyzer'],
+  ['ideas', 'Memakai Cek Laku'],
   ['brands', 'Membuka Panduan Brand (Owner, Admin, dan PM bisa mengubahnya)'],
 ]
 

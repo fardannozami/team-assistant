@@ -4,6 +4,7 @@
 
 import { nayaBrandMarker } from '@repo/shared'
 import type { Brand } from '../src/pages/brands/brand-model.ts'
+import type { IdeaCheck } from '../src/pages/ideas/idea-model.ts'
 import type { Job, JobSettings } from '../src/pages/jobs/job-model.ts'
 import type { Video, VideoSettings } from '../src/pages/videos/video-model.ts'
 import type { Attachment } from '../src/pages/taskboard/task-labels.ts'
@@ -643,6 +644,46 @@ export const VIDEO_SETTINGS: VideoSettings = {
   updatedAt: daysAgo(2),
   updatedBy: 'Raka Pratama',
 }
+
+/* ---------- Cek Laku ---------- */
+
+export const IDEA_RESULT = {
+  score: 58,
+  criteria: [
+    { name: 'Permintaan pasar', score: 22, max: 30, reason: 'Klinik sudah membayar aplikasi yang memuat pengingat.', fatal: false },
+    { name: 'Pembeda dari pesaing', score: 7, max: 20, reason: 'Pengingat sudah menjadi fitur bawaan pesaing.', fatal: false },
+    { name: 'Kemampuan bayar', score: 11, max: 15, reason: 'Harganya setara langganan yang sudah biasa dibayar.', fatal: false },
+    { name: 'Untung per penjualan', score: 9, max: 20, reason: 'Biaya pesan belum diketahui.', fatal: false },
+    { name: 'Kemudahan menjangkau pembeli', score: 9, max: 15, reason: 'Pemilik klinik mudah ditemukan, tetapi sering ditawari.', fatal: false },
+  ],
+  summary: 'Masalahnya nyata dan target mudah dijangkau, tetapi alternatif gratis sudah banyak. Risiko terbesar: calon pembeli belum terbukti mau membayar bulanan.',
+  advisors: ['April Dunford', 'Alex Hormozi', 'Byron Sharp'],
+  report: `> Sidang simulasi: setiap pendapat disusun dari kerangka yang dipublikasikan penasihat, bukan ulasan asli mereka.
+
+## Pertanyaan untuk dewan
+Apakah ide ini akan laku di target market tersebut?
+
+### April Dunford — posisi terhadap alternatif
+Pembanding sebenarnya adalah spreadsheet dan admin yang sudah ada, bukan aplikasi lain.
+
+**Intinya:** menangkan satu alasan pindah yang jelas.
+
+## Di mana dewan berbeda pendapat
+1. **Fokus atau jangkauan** — Dunford memilih segmen sempit; Sharp memilih jangkauan luas.
+
+## Kesimpulan ketua
+- **Lakukan:** tawarkan ke 10 calon pembeli; lanjut bila 3 orang membayar di muka.
+- **Tanda bahaya:** semua orang memuji, tidak ada yang membayar.`,
+}
+const ideaSeed = (n: number, idea: string, target: string, hours: number, over: Partial<IdeaCheck> = {}): IdeaCheck => ({
+  id: uid(n), idea, target, status: 'done', error: null, ...IDEA_RESULT, createdAt: hoursAgo(hours), startedAt: hoursAgo(hours), finishedAt: hoursAgo(hours - 0.1), createdBy: 'Raka Pratama', ...over,
+})
+export const initialIdeas = (): IdeaCheck[] => [
+  ideaSeed(501, 'Aplikasi pengingat jadwal kontrol pasien lewat WhatsApp, Rp299 ribu per bulan', 'Pemilik klinik gigi 1–3 cabang di kota besar', 5),
+  ideaSeed(502, 'Paket desain landing page 3 hari dengan harga tetap', 'Startup SaaS tahap awal di Asia Tenggara', 30, { score: 78, criteria: [] }),
+  ideaSeed(503, 'Kursus Figma premium Rp5 juta', 'Pelajar SMA', 52, { score: 24, criteria: [] }),
+  ideaSeed(504, 'Langganan maintenance website bulanan', 'UMKM kuliner', 70, { status: 'failed', error: 'Waktu habis: lebih dari 15 menit.', score: null, criteria: [], summary: null, advisors: [], report: null }),
+]
 
 /* ---------- Job Analyzer ---------- */
 

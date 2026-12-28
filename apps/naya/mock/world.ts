@@ -42,7 +42,7 @@ export function meOf(persona: F.Persona): Me {
   const can = {
     instruct: staff, review: staff, comment: true, manageAgents: admin, archive: staff, delete: admin,
     chat: F.NAYA_AGENTS.filter((agent) => agent.hasKey && agent.chatRoles.includes(persona.role)).map((agent) => agent.profile),
-    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, radar: staff, brands: staff },
+    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, radar: staff, ideas: staff, brands: staff },
   }
   return {
     user: { id: persona.id, name: persona.name, email: persona.email, role: persona.role, employeeId: persona.employeeId, lead: persona.lead },
@@ -66,6 +66,7 @@ export const world = {
   // Job Radar: the openings every workspace shares, and this workspace's marks on them (one per opening).
   radarJobs: seeded(() => [...F.initialRadarJobs(), ...(SCENARIO === 'ramai' ? F.crowdRadarJobs() : [])]),
   radarMarks: new Map<string, F.RadarMarkFixture>(SCENARIO === 'kosong' ? [] : F.initialRadarMarks()),
+  ideas: seeded(F.initialIdeas),
   // "Ramai" adds twelve brands (fifteen in all, long names included) for the Panduan Brand rail and picker.
   brands: seeded(() => [...F.BRANDS, ...(SCENARIO === 'ramai' ? F.crowdBrands() : [])].map((brand) => ({ ...brand }))),
   // "Sebagian gagal" also shows Konten with Instagram not postable by the server (API_PUBLIC_URL unset).
@@ -516,6 +517,14 @@ export function publish(video: Video, platform: Platform) {
     video[`${platform}PostedAt`] = iso()
     video[`${platform}Permalink`] = platform === 'wordpress' ? `${world.videoSettings.wordpress.url ?? 'https://blog.digdaya.test'}/?p=${slug}` : platform === 'instagram' ? `https://www.instagram.com/p/MOCK${slug}/` : `https://www.facebook.com/${slug}`
   })
+}
+
+/* ---------- Cek Laku ---------- */
+
+export function runIdea(check: (typeof world.ideas)[number]) {
+  Object.assign(check, { status: 'queued', error: null, startedAt: null, finishedAt: null })
+  later(3_000, () => Object.assign(check, { status: 'running', startedAt: iso() }))
+  later(15_000, () => Object.assign(check, { status: 'done', ...F.IDEA_RESULT, finishedAt: iso() }))
 }
 
 /* ---------- Job Analyzer ---------- */

@@ -35,6 +35,7 @@ import { boardOf, cardSummaries, continueCard, decideItem, getChecklist, inbox, 
 import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyCreators, notifyHandoffs, notifyWorkerDown } from "./notify.js";
 import { videosApi } from "./videos.js";
+import { ideasApi } from "./ideas.js";
 import { jobsApi } from "./jobs.js";
 import { radarApi } from "./radar.js";
 import { brandsApi, findBrand } from "./brands.js";
@@ -454,6 +455,10 @@ nayaApi.route("/jobs", jobsApi);
 /* ---------- Job Radar (Owner/Admin/PM; remote UI/UX and developer openings, synced by the worker) ---------- */
 
 nayaApi.route("/radar", radarApi);
+
+/* ---------- Cek Laku (Owner/Admin/PM; judged by claude-worker/discuss.py) ---------- */
+
+nayaApi.route("/ideas", ideasApi);
 
 /* ---------- Brand Bible (Owner/Admin/PM edit; picked when instructing) ---------- */
 

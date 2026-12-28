@@ -1,0 +1,1 @@
+ALTER TABLE "naya_idea_checks" ADD COLUMN "criteria" jsonb DEFAULT '[]'::jsonb NOT NULL;

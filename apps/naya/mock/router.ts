@@ -1,7 +1,7 @@
 // Answers Naya's API calls (`/__mock/naya/*`, what `/api/*` maps to in mock mode) with the shapes
 // the real API (apps/api/src/modules/naya) returns, including its per-role refusals.
 
-import { nayaBrandPrompt, nayaBrandSchema, nayaJobImportSchema, nayaJobSchema, nayaJobUpdateSchema, nayaRadarMarkSchema, type NayaBrandInput } from '@repo/shared'
+import { nayaBrandPrompt, nayaBrandSchema, nayaIdeaSchema, nayaJobImportSchema, nayaJobSchema, nayaJobUpdateSchema, nayaRadarMarkSchema, type NayaBrandInput } from '@repo/shared'
 import type { Me } from '../src/access.ts'
 import { inputOf, type BrandInput } from '../src/pages/brands/brand-model.ts'
 import type { Job, Section } from '../src/pages/jobs/job-model.ts'
@@ -522,6 +522,37 @@ for (const platform of ['instagram', 'facebook', 'wordpress'] as const) {
 on('DELETE', 'videos/:id', (context) => {
   sees(context, 'videos')
   W.world.videos = W.world.videos.filter((video) => video.id !== context.params.id)
+  return ok()
+})
+
+/* ---------- Cek Laku ---------- */
+
+const findIdea = (context: Context) => {
+  sees(context, 'ideas')
+  const check = W.world.ideas.find((item) => item.id === context.params.id)
+  if (!check) throw new W.HttpError(404, 'Cek tidak ditemukan.')
+  return check
+}
+on('GET', 'ideas', (context) => { sees(context, 'ideas'); return json({ checks: W.world.ideas.map((check) => omit(check, ['summary', 'criteria', 'advisors', 'report', 'startedAt', 'finishedAt'])), fetchedAt: now() }) })
+on('POST', 'ideas', (context) => {
+  sees(context, 'ideas')
+  const input = checked(nayaIdeaSchema, context.body)
+  const check = { id: W.uuid(), ...input, status: 'queued' as const, error: null, score: null, criteria: [], summary: null, advisors: [], report: null, createdAt: now(), startedAt: null, finishedAt: null, createdBy: context.persona.name }
+  W.world.ideas.unshift(check)
+  W.runIdea(W.world.ideas[0]!)
+  return json({ id: check.id }, 201)
+})
+on('GET', 'ideas/:id', (context) => json(findIdea(context)))
+on('POST', 'ideas/:id/retry', (context) => {
+  const check = findIdea(context)
+  if (check.status === 'queued' || check.status === 'running') throw new W.HttpError(409, 'Cek ini masih berjalan.')
+  W.runIdea(check)
+  return ok()
+})
+on('DELETE', 'ideas/:id', (context) => {
+  const check = findIdea(context)
+  if (check.status === 'running') throw new W.HttpError(409, 'Cek sedang berjalan; hapus setelah selesai.')
+  W.world.ideas = W.world.ideas.filter((item) => item !== check)
   return ok()
 })
 

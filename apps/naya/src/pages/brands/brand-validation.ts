@@ -157,7 +157,7 @@ export function sameInput(a: BrandInput, b: BrandInput): boolean {
 
 /**
  * An API refusal in Indonesian. The API (parseWith) answers a zod failure as "path: message; path: message",
- * where zod's own messages are English ("String must contain at least 1 character(s)"); send() appends
+ * where zod's own messages are English (zod 4: "Too small: expected string to have >=1 characters"); send() appends
  * " (HTTP 400)". Each issue becomes one sentence naming the field. Anything else is returned as it came.
  */
 export function brandErrorText(message: string): string {
@@ -167,13 +167,13 @@ export function brandErrorText(message: string): string {
   const sentences = issues.map((match) => {
     const [, path, reason] = match!
     const label = fieldLabel(path!)
-    const max = /at most (\d+)/i.exec(reason!)?.[1]
-    if (/^Array must contain at most/i.test(reason!)) return `${label} maksimal ${max} item.`
-    if (/at least 1 character|^Required$/i.test(reason!) || /wajib/i.test(reason!)) return `${label} wajib diisi.`
-    if (/^String must contain at most/i.test(reason!)) return `${label} terlalu panjang (maksimal ${Number(max).toLocaleString('id-ID')} karakter).`
+    const max = /<=(\d+)/.exec(reason!)?.[1]
+    if (/^Too big: expected array/i.test(reason!)) return `${label} maksimal ${max} item.`
+    if (/expected string to have >=1 |received undefined$/i.test(reason!) || /wajib/i.test(reason!)) return `${label} wajib diisi.`
+    if (/^Too big: expected string/i.test(reason!)) return `${label} terlalu panjang (maksimal ${Number(max).toLocaleString('id-ID')} karakter).`
     if (path!.startsWith('colors')) return `${label} harus kode hex 6 digit, mis. #1F6FEB.`
     if (/url$|logoUrl/i.test(path!)) return `${label} harus diawali http:// atau https://.`
-    if (/less than or equal|greater than or equal|integer/i.test(reason!)) return `${label} harus bilangan bulat 0–10.`
+    if (/expected (number|int)\b/i.test(reason!)) return `${label} harus bilangan bulat 0–10.`
     return `${label} tidak valid.`
   })
   return `Belum tersimpan. ${[...new Set(sentences)].join(' ')}`

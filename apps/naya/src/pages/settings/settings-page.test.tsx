@@ -24,7 +24,7 @@ function meFor(role: Role, over: Partial<Me> = {}, user: Partial<Me['user']> = {
   const can: Permissions = {
     instruct: staff, review: staff, comment: true, manageAgents: admin,
     chat: AGENTS.filter((agent) => agent.hasKey && agent.chatRoles.includes(role)).map((agent) => agent.profile),
-    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, brands: staff },
+    see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, ideas: staff, brands: staff },
   }
   return { user: { id: `u-${role}`, name: `${role} Satu`, email: `${role.toLowerCase()}@digdaya.test`, role, employeeId: `e-${role}`, lead: null, ...user }, can, agents: AGENTS, hermes: true, ...over }
 }
@@ -76,20 +76,20 @@ describe('Pengaturan page', () => {
   })
 
   it.each([
-    ['Owner', 4, 7, true, ['Naya', 'Asisten Umum'], 'success'],
-    ['Admin', 4, 7, true, ['Naya', 'Asisten Umum'], 'info'],
-    ['PM', 3, 6, false, ['Naya', 'Asisten Umum'], 'warning'],
+    ['Owner', 4, 8, true, ['Naya', 'Asisten Umum'], 'success'],
+    ['Admin', 4, 8, true, ['Naya', 'Asisten Umum'], 'info'],
+    ['PM', 3, 7, false, ['Naya', 'Asisten Umum'], 'warning'],
     ['Employee', 1, 0, false, ['Asisten Umum'], 'neutral'],
   ] as const)('%s: capabilities, chat and the daily link follow me.can', async (role, actions, views, manage, chat, tone) => {
     await render(meFor(role))
     expect(allowedIn('Aksi')).toBe(actions)
     expect(allowedIn('Akses Halaman')).toBe(views)
     expect(group('Aksi').querySelectorAll('.ny-prefs-cap')).toHaveLength(4)
-    expect(group('Akses Halaman').querySelectorAll('.ny-prefs-cap')).toHaveLength(7)
+    expect(group('Akses Halaman').querySelectorAll('.ny-prefs-cap')).toHaveLength(8)
     // Every row has an icon and spoken text; Check for allowed, Minus for not allowed.
     expect(host.querySelectorAll('.ny-prefs-cap[data-allowed] .lucide-check')).toHaveLength(actions + views)
-    expect(host.querySelectorAll('.ny-prefs-cap:not([data-allowed]) .lucide-minus')).toHaveLength(11 - actions - views)
-    expect(host.querySelectorAll('.ny-prefs-cap .ny-sr-only')).toHaveLength(11)
+    expect(host.querySelectorAll('.ny-prefs-cap:not([data-allowed]) .lucide-minus')).toHaveLength(12 - actions - views)
+    expect(host.querySelectorAll('.ny-prefs-cap .ny-sr-only')).toHaveLength(12)
     expect(Boolean(manageLink())).toBe(manage)
     expect(chatChips()).toEqual(chat)
     expect(host.querySelector<HTMLElement>('.ny-prefs-profile-name .ny-badge')?.dataset.tone).toBe(tone)

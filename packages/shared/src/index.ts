@@ -5,6 +5,7 @@ import { EMPLOYEE_LEADS, FEE_GROUPS, type EmployeeLead } from "./fees.js";
 
 export * from "./fees.js";
 export * from "./naya-roster.js";
+export * from "./naya-ideas.js";
 export * from "./naya-jobs.js";
 export * from "./naya-brands.js";
 export * from "./naya-images.js";
@@ -505,6 +506,8 @@ export const NAYA_VIEWS = {
   jobs: ["Owner", "Admin", "PM"],
   /** Job Radar: remote UI/UX and developer openings from free public job APIs, marked per workspace. */
   radar: ["Owner", "Admin", "PM"],
+  /** Cek Laku: a marketing council (Claude Code) judges whether an idea would sell to its target market. */
+  ideas: ["Owner", "Admin", "PM"],
   /** Brand Bible: every brand's voice, claims and visuals (only Owner and Admin change them). */
   brands: ["Owner", "Admin", "PM"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;

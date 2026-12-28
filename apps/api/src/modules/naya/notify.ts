@@ -272,7 +272,7 @@ export function workerDownText(kind: "auth" | "limit", message: string): string 
     ? ["Claude Code di server sudah logout", "Login ulang di server: claude auth login"]
     : ["Claude Code di server kena batas pemakaian", "Tunggu sampai batasnya reset, atau login dengan akun lain."];
   return [
-    `Naya: ${what}. Task AI dijeda; Konten dan Job Analyzer juga gagal sampai ini beres.`,
+    `Naya: ${what}. Task AI dijeda; Konten, Job Analyzer, dan Cek Laku juga gagal sampai ini beres.`,
     ...(message ? ["", `Pesan Claude: ${message}`] : []),
     "",
     action,

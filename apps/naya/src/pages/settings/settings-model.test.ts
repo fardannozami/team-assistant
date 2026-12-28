@@ -6,14 +6,14 @@ import { ACTIONS, agentBadges, allowedText, capabilities, chatAgents, leadLabel,
 const perms = (role: 'Owner' | 'Admin' | 'PM' | 'Employee', chat: string[] = []): Permissions => {
   const staff = role !== 'Employee'
   const admin = role === 'Owner' || role === 'Admin'
-  return { instruct: staff, review: staff, comment: true, manageAgents: admin, chat, see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, brands: staff } }
+  return { instruct: staff, review: staff, comment: true, manageAgents: admin, chat, see: { allTasks: staff, agents: staff, calendar: staff, usage: staff, videos: admin, jobs: staff, ideas: staff, brands: staff } }
 }
 const agent = (profile: string, displayName: string, over: Partial<NayaAgent> = {}): NayaAgent => ({ profile, displayName, description: null, chatRoles: [], isLead: false, hasKey: true, ...over })
 
 describe('capabilities', () => {
   it('splits into Aksi (with manageAgents) and Akses Halaman', () => {
     expect(ACTIONS.map(([key]) => key)).toEqual(['instruct', 'review', 'comment', 'manageAgents'])
-    expect(VIEWS.map(([key]) => key)).toEqual(['allTasks', 'agents', 'calendar', 'usage', 'videos', 'jobs', 'brands'])
+    expect(VIEWS.map(([key]) => key)).toEqual(['allTasks', 'agents', 'calendar', 'usage', 'videos', 'jobs', 'ideas', 'brands'])
     expect(ACTIONS.find(([key]) => key === 'manageAgents')?.[1]).toBe('Mengelola agent AI di daily')
   })
 
@@ -25,16 +25,16 @@ describe('capabilities', () => {
   })
 
   it.each([
-    ['Owner', 4, 7],
-    ['Admin', 4, 7],
-    ['PM', 3, 6],
+    ['Owner', 4, 8],
+    ['Admin', 4, 8],
+    ['PM', 3, 7],
     ['Employee', 1, 0],
   ] as const)('%s: %i actions and %i pages allowed', (role, actions, views) => {
     const result = capabilities(perms(role))
     expect(result.actions.filter((item) => item.allowed)).toHaveLength(actions)
     expect(result.views.filter((item) => item.allowed)).toHaveLength(views)
     expect(result.actions).toHaveLength(4)
-    expect(result.views).toHaveLength(7)
+    expect(result.views).toHaveLength(8)
   })
 
   it('PM may not manage agents nor make content; Employee may only comment', () => {

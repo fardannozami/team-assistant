@@ -33,7 +33,7 @@ const SETTINGS: VideoSettings = {
 
 const staff = (role: string, videos: boolean, extra: Partial<Permissions['see']> = {}): Me => ({
   user: { id: role, name: role, email: `${role}@digdaya.test`, role },
-  can: { instruct: true, review: true, comment: true, manageAgents: videos, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos, jobs: true, brands: true, ...extra } },
+  can: { instruct: true, review: true, comment: true, manageAgents: videos, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos, jobs: true, ideas: true, brands: true, ...extra } },
   agents: [],
   hermes: true,
 })
@@ -95,7 +95,7 @@ describe('Konten page (Fase 5B)', () => {
     const owner = staff('Owner', true).can.see
     const admin = staff('Admin', true).can.see
     const pm = staff('PM', false).can.see
-    const employee = staff('Employee', false, { allTasks: false, agents: false, calendar: false, usage: false, jobs: false, brands: false }).can.see
+    const employee = staff('Employee', false, { allTasks: false, agents: false, calendar: false, usage: false, jobs: false, ideas: false, brands: false }).can.see
     expect(canOpen('Content', owner)).toBe(true)
     expect(canOpen('Content', admin)).toBe(true)
     expect(canOpen('Content', pm)).toBe(false)

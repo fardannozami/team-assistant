@@ -5,6 +5,7 @@ import { Agents } from './pages/Agents.tsx'
 import { Office } from './pages/Office.tsx'
 import { Settings } from './pages/Settings.tsx'
 import { Content } from './pages/Content.tsx'
+import { Ideas } from './pages/Ideas.tsx'
 import { Jobs } from './pages/Jobs.tsx'
 import { Radar } from './pages/Radar.tsx'
 import { Brands } from './pages/Brands.tsx'
@@ -19,7 +20,7 @@ import { ThemeProvider, useTheme } from './theme-context.ts'
 import type { DashboardSnapshot } from './types.ts'
 
 /** Redesigned pages that lay out their own width and padding (no legacy main padding). */
-const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content', 'Jobs', 'Radar', 'Brands', 'Settings']
+const FLUSH: Page[] = ['Task Board', 'My Tasks', 'Agents', 'Content', 'Jobs', 'Radar', 'Ideas', 'Brands', 'Settings']
 
 function currentPage(): Page {
   return typeof window === 'undefined' ? HOME : pageFromHash(window.location.hash)
@@ -86,7 +87,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const agents = <Agents runtime={data?.runtime ?? null} pending={dashboard.status === 'pending'} fetchedAt={data?.fetchedAt}
     stale={dashboard.status === 'ready' && Boolean(dashboard.stale)} failure={dashboard.status === 'failed' ? dashboard.message ?? '' : undefined}
     refreshing={dashboard.refreshing} onRefresh={dashboard.refresh}/>
-  const content = page === 'Agents' ? agents : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <BoardPage/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Radar' ? <Radar/> : page === 'Brands' ? <Brands/> : <Settings/>
+  const content = page === 'Agents' ? agents : page === 'Office' ? <Office dashboard={data} dashboardPending={dashboard.status === 'pending'} onNavigate={navigate}/>: page === 'Task Board' ? <BoardPage/> : page === 'My Tasks' ? <MyTasks/> : page === 'Content' ? <Content/> : page === 'Jobs' ? <Jobs/> : page === 'Radar' ? <Radar/> : page === 'Ideas' ? <Ideas/> : page === 'Brands' ? <Brands/> : <Settings/>
 
   // The bar sits outside <main> (a banner landmark). Kantor's stage is sized against its fixed height.
   return <div className={`app ny-app${page === 'Office' ? ' app-office' : ''}`}>

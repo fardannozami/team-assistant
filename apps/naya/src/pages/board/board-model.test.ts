@@ -261,7 +261,7 @@ describe('Arsip, the fifth column', () => {
   })
 
   it('reads who may archive, restore and delete from me.can (absent: no one)', () => {
-    const can = (extra: object) => ({ can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, brands: true }, ...extra } })
+    const can = (extra: object) => ({ can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, ideas: true, brands: true }, ...extra } })
     expect(archiveCan(can({ archive: true, delete: true }))).toEqual({ archive: true, delete: true })
     expect(archiveCan(can({ archive: true, delete: false }))).toEqual({ archive: true, delete: false })
     expect(archiveCan(can({}))).toEqual({ archive: false, delete: false })

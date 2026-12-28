@@ -13,10 +13,11 @@ describe('hash routing', () => {
     expect(pageFromHash('#/usage')).toBe('Office')
     expect(pageFromHash('#/calendar')).toBe('Office')
     expect(pageFromHash('#/video')).toBe('Content')
-    expect(navigation).toEqual(['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Radar', 'Brands', 'Settings'])
+    expect(navigation).toEqual(['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Radar', 'Ideas', 'Brands', 'Settings'])
     expect(pageFromHash('#/brands')).toBe('Brands')
     expect(pageFromHash('#/jobs')).toBe('Jobs')
     expect(pageFromHash('#/radar')).toBe('Radar')
+    expect(pageFromHash('#/ideas')).toBe('Ideas')
     expect(pageSlug('Radar')).toBe('radar')
     // Sign-in data in the address is not a page.
     expect(pageFromHash('#token=abc')).toBe('Office')
@@ -30,13 +31,14 @@ describe('hash routing', () => {
 })
 
 describe('pages by role', () => {
-  it('hides Agent, Konten, Job Analyzer, Job Radar and Panduan Brand from those who may not see them', () => {
-    const employee = { agents: false, videos: false, jobs: false, radar: false, brands: false }
-    const all = { agents: true, videos: true, jobs: true, radar: true, brands: true }
+  it('hides Agent, Konten, Job Analyzer, Job Radar, Cek Laku and Panduan Brand from those who may not see them', () => {
+    const employee = { agents: false, videos: false, jobs: false, radar: false, ideas: false, brands: false }
+    const all = { agents: true, videos: true, jobs: true, radar: true, ideas: true, brands: true }
     expect(navigation.filter((page) => canOpen(page, employee))).toEqual(['Office', 'My Tasks', 'Task Board', 'Settings'])
     expect(navigation.filter((page) => canOpen(page, { ...all, videos: false }))).toEqual(navigation.filter((page) => page !== 'Content'))
     expect(navigation.filter((page) => canOpen(page, { ...all, jobs: false }))).toEqual(navigation.filter((page) => page !== 'Jobs'))
     expect(navigation.filter((page) => canOpen(page, { ...all, radar: false }))).toEqual(navigation.filter((page) => page !== 'Radar'))
+    expect(navigation.filter((page) => canOpen(page, { ...all, ideas: false }))).toEqual(navigation.filter((page) => page !== 'Ideas'))
     // An API older than the page sends no `radar`: Job Radar stays hidden.
     expect(canOpen('Radar', { agents: true, videos: true, jobs: true, brands: true })).toBe(false)
     expect(navigation.filter((page) => canOpen(page, { ...all, brands: false }))).toEqual(navigation.filter((page) => page !== 'Brands'))

@@ -1,4 +1,4 @@
-export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Radar', 'Brands', 'Settings'] as const
+export const navigation = ['Office', 'My Tasks', 'Task Board', 'Agents', 'Content', 'Jobs', 'Radar', 'Ideas', 'Brands', 'Settings'] as const
 export type Page = typeof navigation[number]
 
 /** The page shown when the address names no page (or an unknown one). */
@@ -13,16 +13,17 @@ const LABELS: Record<Page, string> = {
   Content: 'Konten',
   Jobs: 'Job Analyzer',
   Radar: 'Job Radar',
+  Ideas: 'Cek Laku',
   Brands: 'Panduan Brand',
   Settings: 'Pengaturan',
 }
 
-type View = 'agents' | 'videos' | 'jobs' | 'radar' | 'brands'
+type View = 'agents' | 'videos' | 'jobs' | 'radar' | 'ideas' | 'brands'
 /** A view missing from the answer (an API older than the page) counts as not allowed. */
 export type Views = Partial<Record<View, boolean>>
 
-/** Pages only some roles see: Agent, Konten, Job Analyzer, Job Radar and Brand Bible. */
-const VIEW_OF: Partial<Record<Page, View>> = { Agents: 'agents', Content: 'videos', Jobs: 'jobs', Radar: 'radar', Brands: 'brands' }
+/** Pages only some roles see: Agent, Konten, Job Analyzer, Job Radar, Cek Laku and Brand Bible. */
+const VIEW_OF: Partial<Record<Page, View>> = { Agents: 'agents', Content: 'videos', Jobs: 'jobs', Radar: 'radar', Ideas: 'ideas', Brands: 'brands' }
 
 /** Whether a person with these views may open the page (everyone sees the others). */
 export function canOpen(page: Page, see: Views | undefined): boolean {

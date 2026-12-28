@@ -8,6 +8,7 @@ import { MeContext, type Me, type Permissions } from '../../access.ts'
 import { canOpen, navigation } from '../../routes.ts'
 import { Jobs } from '../Jobs.tsx'
 import type { Job, JobSettings, JobSummary } from './job-model.ts'
+import { FOCUS_RESTORE_MS } from '../../components/ny-ui/focus-restore.ts'
 
 const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 testEnvironment.IS_REACT_ACT_ENVIRONMENT = true
@@ -34,7 +35,7 @@ const SETTINGS: JobSettings = { profile: 'Senior UI/UX', proposalRules: '', defa
 
 const staff = (role: string, extra: Partial<Permissions['see']> = {}): Me => ({
   user: { id: role, name: role, email: `${role}@digdaya.test`, role },
-  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, brands: true, ...extra } },
+  can: { instruct: true, review: true, comment: true, manageAgents: true, chat: [], see: { allTasks: true, agents: true, calendar: true, usage: true, videos: true, jobs: true, ideas: true, brands: true, ...extra } },
   agents: [],
   hermes: true,
 })
@@ -133,7 +134,7 @@ const openCard = async (title: string) => {
 // act() would then break every later case, so the cases get more room.
 describe('Job Analyzer page (Fase 5C)', { timeout: 20_000 }, () => {
   it('opens for Owner, Admin and PM only (see.jobs); an Employee is turned away', () => {
-    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false }).can.see
+    const employee = staff('Employee', { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, ideas: false, brands: false }).can.see
     expect(canOpen('Jobs', staff('Owner').can.see)).toBe(true)
     expect(canOpen('Jobs', staff('Admin').can.see)).toBe(true)
     expect(canOpen('Jobs', staff('PM', { videos: false }).can.see)).toBe(true)
@@ -647,6 +648,8 @@ describe('Job Analyzer against the real API (audit)', { timeout: 30_000 }, () =>
     await click(retry)
     expect(calls.some((call) => call.path === 'jobs/j2/retry')).toBe(false)
     expect(confirmBox()).toBeUndefined()
+    // Past the quiet moment after a dialog closes (G-59): the previous case may have just closed one.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, FOCUS_RESTORE_MS + 50)) })
     await act(async () => { retry.focus() })
     await settle()
     expect(document.querySelector('.ny-tooltip')?.textContent).toContain('Data impor ini tidak punya isi lowongan')
