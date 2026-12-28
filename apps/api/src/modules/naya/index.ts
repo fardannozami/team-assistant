@@ -36,6 +36,7 @@ import { employeeOf, leadOf, listMembers, poolOf } from "./members.js";
 import { notifyCreators, notifyHandoffs, notifyWorkerDown } from "./notify.js";
 import { videosApi } from "./videos.js";
 import { jobsApi } from "./jobs.js";
+import { radarApi } from "./radar.js";
 import { brandsApi, findBrand } from "./brands.js";
 import { createInstruction } from "./instruct.js";
 import { discussionsApi } from "./discussions.js";
@@ -449,6 +450,10 @@ nayaApi.route("/videos", videosApi);
 /* ---------- Job Analyzer (Owner/Admin/PM; analyzed by job-worker) ---------- */
 
 nayaApi.route("/jobs", jobsApi);
+
+/* ---------- Job Radar (Owner/Admin/PM; remote UI/UX and developer openings, synced by the worker) ---------- */
+
+nayaApi.route("/radar", radarApi);
 
 /* ---------- Brand Bible (Owner/Admin/PM edit; picked when instructing) ---------- */
 
