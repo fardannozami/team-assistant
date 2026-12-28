@@ -95,10 +95,17 @@ describe('Panduan Brand client validation (Fase 6A, R-F6 #7)', () => {
     expect(real.success).toBe(false)
     // As apps/api parseWith writes it, and as send() hands it on.
     const message = `${real.error!.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')} (HTTP 400)`
-    expect(message).toMatch(/String must contain/)
+    expect(message).toMatch(/Too small: expected string/)
     const text = brandErrorText(message)
     expect(text).toBe('Belum tersimpan. Nama merek wajib diisi. Tagline terlalu panjang (maksimal 200 karakter). Layanan maksimal 40 item. Klaim ke-1 wajib diisi. Link dokumen ke-1 harus diawali http:// atau https://.')
-    expect(text).not.toMatch(/String|Array|must|HTTP/)
+    expect(text).not.toMatch(/string|array|expected|HTTP \d/i)
+  })
+
+  it('rewords a tone out of range, not whole or not a number', () => {
+    for (const input of [draft({ toneWarm: 11 }), draft({ toneWarm: -1 }), draft({ toneWarm: 2.5 }), { ...draft(), toneWarm: 'x' }]) {
+      const issues = nayaBrandSchema.safeParse(input).error!.issues
+      expect(brandErrorText(`${issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')} (HTTP 400)`)).toBe(`Belum tersimpan. ${fieldLabel('toneWarm')} harus bilangan bulat 0–10.`)
+    }
   })
 
   it('leaves other API messages as they came', () => {

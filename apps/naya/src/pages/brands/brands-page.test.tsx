@@ -204,7 +204,7 @@ describe('Panduan Brand page (Fase 6A)', { timeout: 20_000 }, () => {
   })
 
   it('shows an API refusal (zod, English) in Indonesian', async () => {
-    await mount({ save: () => json({ error: 'logoUrl: Link logo harus diawali http(s)://; services.0: String must contain at most 80 character(s)' }, 400) })
+    await mount({ save: () => json({ error: 'logoUrl: Link logo harus diawali http(s)://; services.0: Too big: expected string to have <=80 characters' }, 400) })
     await render()
     await type(field('fonts'), 'Inter')
     await click(saveButton())

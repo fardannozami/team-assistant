@@ -8,6 +8,7 @@ import { MeContext, type Me, type Permissions } from '../../access.ts'
 import { canOpen, navigation } from '../../routes.ts'
 import { Jobs } from '../Jobs.tsx'
 import type { Job, JobSettings, JobSummary } from './job-model.ts'
+import { FOCUS_RESTORE_MS } from '../../components/ny-ui/focus-restore.ts'
 
 const testEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 testEnvironment.IS_REACT_ACT_ENVIRONMENT = true
@@ -647,6 +648,8 @@ describe('Job Analyzer against the real API (audit)', { timeout: 30_000 }, () =>
     await click(retry)
     expect(calls.some((call) => call.path === 'jobs/j2/retry')).toBe(false)
     expect(confirmBox()).toBeUndefined()
+    // Past the quiet moment after a dialog closes (G-59): the previous case may have just closed one.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, FOCUS_RESTORE_MS + 50)) })
     await act(async () => { retry.focus() })
     await settle()
     expect(document.querySelector('.ny-tooltip')?.textContent).toContain('Data impor ini tidak punya isi lowongan')
