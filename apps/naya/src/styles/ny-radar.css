@@ -1,109 +1,100 @@
 /* ---------- Job Radar (#/radar): remote UI/UX and developer openings ---------- */
 
-/* --ny-* tokens only (Light and Dark come from ny-tokens.css). Control scale as everywhere: 32px desktop, 44px on
-   phones. Toggles keep their label, counts reserve three digits: nothing moves when a count or a mark changes. */
+/* Built from its sibling Job Analyzer's pieces on purpose, so the two pages read as one: the Radix tab row
+   (.ny-job-tabs, .ny-job-tablist, .ny-tab-count, .ny-job-panel), PageToolbar, .ny-segmented, the list head
+   (.ny-content-list-head), .ny-list-empty / StatePanel, and JobDetail's sheet (.ny-task-sheet.ny-job-sheet with
+   .ny-job-facts, .ny-job-head-*, .ny-job-tracking, .ny-job-rail-compact). This file adds only the row, the sync
+   line, the phone order of the toolbar and two bits of the sheet. --ny-* tokens only; control scale 32px, 44px on
+   phones. Toggles keep their label and counts keep their width: nothing moves when a mark or a count changes. */
 
-.ny-page--radar { gap: var(--ny-space-4); }
+.ny-page--radar .ny-state { max-width: none; }
+.ny-page--radar .ny-tab-count { box-sizing: border-box; min-width: calc(2ch + 12px); text-align: center; }
+.ny-radar-source { width: 180px; }
 
-.ny-radar-head { align-items: flex-start; display: flex; gap: var(--ny-space-4); justify-content: space-between; min-width: 0; }
-.ny-radar-heading { display: grid; gap: var(--ny-space-1); min-width: 0; }
-.ny-page .ny-radar-title { color: var(--ny-text); font: 700 var(--ny-text-xl)/1.25 var(--ny-font-sans); letter-spacing: -.01em; margin: 0; }
-.ny-page .ny-radar-subtitle { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.45 var(--ny-font-sans); max-width: 68ch; }
-/* One line on desktop, two on phones, reserved either way: a notice in its place never pushes the page down. */
-.ny-page .ny-radar-sync { align-items: flex-start; color: var(--ny-text-muted); display: flex; font: 400 var(--ny-text-xs)/18px var(--ny-font-sans); gap: 6px; min-height: 18px; }
-.ny-radar-sync > svg { flex: none; margin-top: 2px; }
-.ny-radar-sync > span { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; min-width: 0; overflow: hidden; }
-.ny-page .ny-radar-sync[data-tone="info"] { color: var(--ny-text); font-weight: 600; }
-.ny-page .ny-radar-sync[data-tone="warning"] { color: var(--ny-warning); font-weight: 600; }
-.ny-page .ny-radar-sync[data-tone="danger"] { color: var(--ny-danger); font-weight: 600; }
-.ny-radar-refresh { flex: none; }
-
-/* Filters: category and mark segments, source, search. One row from 1280px; they wrap below that. */
-.ny-radar-filters { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
-/* Each filter is one joined button group, so the two "Semua" read as two groups; every segment keeps the control
-   height. The chosen one sits above its neighbours, so its emerald border shows on both sides. */
-.ny-radar-segment { display: inline-grid; flex: none; gap: 0; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; min-width: 0; }
-.ny-radar-segment > .ny-btn { border-radius: 0; min-width: 0; position: relative; width: 100%; }
-.ny-radar-segment > .ny-btn + .ny-btn { margin-left: -1px; width: calc(100% + 1px); }
-.ny-radar-segment > .ny-btn:first-child { border-radius: var(--ny-radius-control) 0 0 var(--ny-radius-control); }
-.ny-radar-segment > .ny-btn:last-child { border-radius: 0 var(--ny-radius-control) var(--ny-radius-control) 0; }
-.ny-radar-segment > .ny-btn[aria-pressed="true"] { z-index: 1; }
-.ny-radar-segment > .ny-btn:focus-visible { z-index: 2; }
-.ny-radar-count { color: var(--ny-text-muted); display: inline-block; font-weight: 500; min-width: 3ch; text-align: right; }
-.ny-radar-segment > .ny-btn[aria-pressed="true"] .ny-radar-count { color: var(--ny-primary); }
-.ny-radar-source { flex: 0 0 196px; min-width: 0; }
-.ny-radar-search { flex: 1 1 220px; min-width: 0; }
-.ny-radar-search-field { width: 100%; }
-
+/* The last sync, or what the last Segarkan did, at the end of the list head: one reserved line (two on phones),
+   so a notice in its place never pushes the list down. */
 .ny-radar-results { display: grid; gap: var(--ny-space-3); min-width: 0; }
-.ny-radar-list { align-items: start; display: grid; gap: var(--ny-space-3); grid-template-columns: minmax(0, 1fr); min-width: 0; transition: opacity var(--ny-duration) var(--ny-ease); }
+.ny-radar-results .ny-content-list-head { align-items: center; }
+.ny-page .ny-radar-sync { align-items: flex-start; color: var(--ny-text-muted); display: flex; font: 400 var(--ny-text-xs)/18px var(--ny-font-sans); gap: 6px; min-height: 18px; min-width: 0; }
+.ny-radar-sync > svg { flex: none; margin-top: 2px; }
+.ny-radar-sync > span { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; line-clamp: 2; min-width: 0; overflow: hidden; }
+.ny-page .ny-radar-sync[data-tone] { font-weight: 600; }
+.ny-page .ny-radar-sync[data-tone="info"] { color: var(--ny-text); }
+.ny-page .ny-radar-sync[data-tone="warning"] { color: var(--ny-warning); }
+.ny-page .ny-radar-sync[data-tone="danger"] { color: var(--ny-danger); }
+
+/* ---------- Rows: the JobCard row (64px, 10px 12px, hover border + shadow) with two toggles and a link ---------- */
+
+.ny-radar-list { display: grid; gap: var(--ny-space-2); min-width: 0; transition: opacity var(--ny-duration) var(--ny-ease); }
 .ny-radar-list[data-loading] { opacity: .6; }
-@media (min-width: 1200px) { .ny-radar-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-/* The card */
-.ny-radar-card { background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: var(--ny-space-3) 14px; }
-.ny-radar-card:hover { border-color: var(--ny-card-border-hover); }
-.ny-radar-card[data-inactive] { background: var(--ny-card-muted-bg); }
-.ny-radar-card-head { align-items: start; display: grid; gap: 10px; grid-template-columns: 32px minmax(0, 1fr) auto; min-width: 0; }
-.ny-radar-monogram { letter-spacing: .02em; }
-.ny-radar-card-main { display: grid; gap: 2px; min-width: 0; }
-.ny-page .ny-radar-card-title { -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ny-text); display: -webkit-box; font: 600 var(--ny-text-md)/1.35 var(--ny-font-sans); margin: 0; overflow: hidden; overflow-wrap: anywhere; }
-.ny-page .ny-radar-card-meta { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.4 var(--ny-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ny-radar-card-company { color: var(--ny-text); font-weight: 500; }
-.ny-radar-card-when { color: var(--ny-text-dim); font: 400 var(--ny-text-xs)/18px var(--ny-font-sans); white-space: nowrap; }
-.ny-radar-card-badges { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.ny-radar-card-badges > .ny-badge { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ny-page .ny-radar-tags { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; min-width: 0; padding: 0; }
-.ny-radar-tag { background: var(--ny-surface-2); border-radius: var(--ny-radius-sm); color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/18px var(--ny-font-sans); max-width: 180px; overflow: hidden; padding: 0 6px; text-overflow: ellipsis; white-space: nowrap; }
-.ny-page .ny-radar-marked { align-items: center; color: var(--ny-text-muted); display: flex; font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); gap: 6px; min-width: 0; }
+.ny-radar-row { align-items: center; background: var(--ny-card-bg); border: 1px solid var(--ny-card-border); border-radius: var(--ny-radius-md); box-shadow: var(--ny-shadow-card); box-sizing: border-box; display: grid; gap: var(--ny-space-2) var(--ny-space-3); grid-template-columns: minmax(0, 1fr) auto; min-height: 64px; min-width: 0; padding: 10px var(--ny-space-3); transition: border-color var(--ny-duration-fast) var(--ny-ease), box-shadow var(--ny-duration-fast) var(--ny-ease); }
+.ny-radar-row:hover { border-color: var(--ny-card-border-hover); box-shadow: var(--ny-shadow-card-hover); }
+/* A marked opening its source dropped: the calm surface of a finished card. */
+.ny-radar-row[data-inactive] { background: var(--ny-card-muted-bg); }
+.ny-radar-row-open { align-items: center; background: none; border: 0; border-radius: var(--ny-radius-sm); color: inherit; cursor: pointer; display: grid; font: inherit; gap: var(--ny-space-1) var(--ny-space-3); grid-template-areas: "mono main badges"; grid-template-columns: 32px minmax(0, 1fr) auto; letter-spacing: normal; margin: 0; min-width: 0; padding: 0; text-align: left; }
+.ny-radar-monogram { align-self: center; grid-area: mono; }
+.ny-radar-row-main { display: grid; gap: 2px; grid-area: main; min-width: 0; }
+.ny-radar-row-title { -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ny-text); display: -webkit-box; font: 600 var(--ny-text-sm)/1.4 var(--ny-font-sans); line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* Company · location · salary · source · posted: one flowing line that may take a second (a third on phones)
+   rather than cutting the source or the salary off. */
+.ny-radar-row-meta { -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ny-text-muted); display: -webkit-box; font-size: var(--ny-text-xs); line-clamp: 2; line-height: 1.4; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.ny-radar-row-company { color: var(--ny-text); font-weight: 500; }
+.ny-radar-row-when { white-space: nowrap; }
+.ny-radar-marked { align-items: center; color: var(--ny-text-muted); display: flex; font-size: var(--ny-text-xs); gap: 6px; line-height: 1.4; margin: 0; min-width: 0; }
 .ny-radar-marked > svg { color: var(--ny-primary); flex: none; }
+.ny-radar-marked > span { min-width: 0; overflow-wrap: anywhere; }
 .ny-radar-marked strong { color: var(--ny-text); font-weight: 600; }
-.ny-radar-card-actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-2); min-width: 0; }
-.ny-radar-open { color: var(--ny-text); }
-.ny-radar-open:hover { border-color: var(--ny-card-border-hover); }
-.ny-radar-toggle { margin-left: auto; }
-.ny-radar-chevron { transition: transform var(--ny-duration-fast) var(--ny-ease); }
-.ny-radar-toggle[aria-expanded="true"] .ny-radar-chevron { transform: rotate(180deg); }
-.ny-radar-error { margin: 0; }
+.ny-radar-row-badges { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; grid-area: badges; justify-content: flex-end; min-width: 0; }
+.ny-radar-row-actions { align-items: center; display: flex; gap: var(--ny-space-2); }
+.ny-radar-open { color: var(--ny-text-muted); }
+.ny-radar-error { grid-column: 1 / -1; }
 
-/* Detail: the plain-text summary and the team note */
-.ny-radar-detail { border-top: 1px solid var(--ny-border); display: grid; gap: var(--ny-space-3); padding-top: var(--ny-space-3); }
-.ny-radar-detail[hidden] { display: none; }
-.ny-radar-summary { display: grid; gap: 6px; min-width: 0; }
-.ny-page .ny-radar-detail-title { color: var(--ny-text-muted); font: 600 var(--ny-text-xs)/1.4 var(--ny-font-sans); letter-spacing: .02em; margin: 0; }
-.ny-page .ny-radar-summary-text { color: var(--ny-text); font: 400 var(--ny-text-sm)/1.55 var(--ny-font-sans); overflow-wrap: anywhere; white-space: pre-line; }
-.ny-page .ny-radar-summary-empty, .ny-page .ny-radar-note-hint { color: var(--ny-text-muted); font: 400 var(--ny-text-sm)/1.5 var(--ny-font-sans); }
-.ny-page .ny-radar-attribution { color: var(--ny-text-dim); font: 400 var(--ny-text-xs)/1.4 var(--ny-font-sans); }
-.ny-radar-attribution a { color: var(--ny-primary); }
-.ny-radar-note { display: grid; gap: 6px; min-width: 0; }
-.ny-radar-note-input { min-height: 76px; }
-.ny-radar-note-foot { align-items: center; display: flex; gap: var(--ny-space-2); justify-content: space-between; }
-.ny-radar-note-count { color: var(--ny-text-dim); font: 400 var(--ny-text-xs)/1 var(--ny-font-sans); }
+.ny-radar-row--skeleton:hover { border-color: var(--ny-card-border); box-shadow: var(--ny-shadow-card); }
+.ny-radar-row--skeleton .ny-radar-row-open { cursor: default; }
+.ny-radar-row--skeleton .ny-radar-row-main { gap: var(--ny-space-2); }
+.ny-radar-row--skeleton .ny-radar-row-actions > .ny-skeleton { width: 88px; }
+.ny-radar-row--skeleton .ny-radar-row-actions > .ny-skeleton:last-child { width: var(--ny-control-h); }
 
-/* Empty, more */
-.ny-page .ny-radar-empty-title { color: var(--ny-text); font: 600 var(--ny-text-md)/1.4 var(--ny-font-sans); }
-.ny-radar-empty > p:not(.ny-radar-empty-title) { max-width: 56ch; }
 .ny-radar-more { align-items: center; display: flex; flex-wrap: wrap; gap: var(--ny-space-3); justify-content: center; }
-.ny-radar-more-count { color: var(--ny-text-muted); font: 400 var(--ny-text-xs)/1 var(--ny-font-sans); }
 
-/* Skeleton cards keep the real card's size */
-.ny-radar-card--skeleton { pointer-events: none; }
-.ny-radar-card--skeleton .ny-radar-card-main { gap: 6px; padding-top: 2px; }
+/* ---------- Detail sheet: the summary as plain text, the tags as badges, the note editor ---------- */
 
+/* A fact that wraps (a long date or location) keeps its neighbours' labels on one line. */
+.ny-radar-sheet .ny-job-facts > div { align-content: start; }
+.ny-radar-sheet .ny-radar-summary { color: var(--ny-text); font-size: var(--ny-text-sm); line-height: 1.6; margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.ny-radar-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.ny-radar-tags > li { margin: 0; max-width: 100%; }
+.ny-radar-note { display: grid; gap: var(--ny-space-3); }
+.ny-radar-sheet .ny-radar-note-input { font-size: var(--ny-text-sm); line-height: 1.55; min-height: 120px; }
+
+/* Below 1024px the toolbar takes two rows: category + search, then source ... Segarkan (its pieces are laid out
+   as items of the toolbar row itself). A row's badges go under its meta line; the toggles stay on the right. */
+@media (max-width: 1023px) {
+  .ny-page--radar .ny-pagebar { column-gap: var(--ny-space-2); }
+  .ny-page--radar .ny-pagebar-start { display: contents; }
+  .ny-radar-category { order: 0; }
+  /* 340px: too wide to leave the source room on the first row of a 768px tablet, so it fills that row. */
+  .ny-page--radar .ny-pagebar-search { flex: 1 1 340px; order: 1; }
+  .ny-page--radar .ny-pagebar-search-field { width: 100%; }
+  .ny-radar-source { order: 2; }
+  .ny-page--radar .ny-pagebar-end { order: 3; }
+
+  .ny-radar-row-open { align-items: start; grid-template-areas: "mono main" "mono badges"; grid-template-columns: 32px minmax(0, 1fr); }
+  .ny-radar-monogram { align-self: start; }
+  .ny-radar-row-badges { justify-content: flex-start; }
+}
+
+/* Phone: the toolbar as three rows (category / search / source + Segarkan, 44px each); a row as the opening on
+   top and its actions below (Tandai | Dilamar | link). */
 @media (max-width: 767px) {
-  .ny-radar-head { flex-wrap: wrap; }
-  .ny-radar-heading { flex: 1 1 100%; }
-  .ny-page .ny-radar-title { font-size: var(--ny-text-lg); }
-  .ny-page .ny-radar-sync { min-height: 36px; }
-  .ny-radar-refresh { width: 100%; }
-  .ny-radar-filters { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-  .ny-radar-segment { display: grid; grid-column: 1 / -1; }
-  .ny-radar-segment > .ny-btn { gap: 4px; padding: 0 var(--ny-space-2); }
-  .ny-radar-source { flex: none; width: 100%; }
-  .ny-radar-search { flex: none; }
-  .ny-radar-card { padding: var(--ny-space-3); }
-  .ny-radar-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ny-radar-card-actions > * { min-width: 0; width: 100%; }
-  .ny-radar-toggle { margin-left: 0; }
-  .ny-radar-open > span { overflow: hidden; text-overflow: ellipsis; }
+  .ny-radar-category { flex: 1 1 100%; }
+  .ny-page--radar .ny-pagebar-search { flex: 1 1 100%; }
+  .ny-radar-source { flex: 1 1 0; max-width: none; width: auto; }
+  .ny-page--radar .ny-job-tablist .ny-tabs-trigger { gap: var(--ny-space-1); padding-inline: 6px; }
+
+  .ny-radar-row { align-items: stretch; grid-template-columns: minmax(0, 1fr); padding: var(--ny-space-3); }
+  .ny-radar-row-meta { -webkit-line-clamp: 3; line-clamp: 3; }
+  .ny-radar-row-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--ny-tap); }
+  .ny-radar-row-actions > .ny-btn { min-width: 0; width: 100%; }
+  .ny-radar-row--skeleton .ny-radar-row-actions > .ny-skeleton, .ny-radar-row--skeleton .ny-radar-row-actions > .ny-skeleton:last-child { width: auto; }
 }

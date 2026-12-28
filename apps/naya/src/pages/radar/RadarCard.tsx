@@ -1,118 +1,122 @@
-import { Bookmark, BookmarkCheck, ChevronDown, CircleCheck, CircleOff, ExternalLink, Globe, Wallet } from 'lucide-react'
-import { useId, useState } from 'react'
-import { Avatar, Badge, Button, CARD_ICON, CONTROL_ICON, Skeleton } from '../../components/ny-ui/index.ts'
+import { Bookmark, BookmarkCheck, CircleCheck, CircleOff, ExternalLink, MessageSquareText, NotebookPen } from 'lucide-react'
+import { useId } from 'react'
+import { Avatar, Badge, Button, CARD_ICON, CONTROL_ICON, Skeleton, Tooltip } from '../../components/ny-ui/index.ts'
 import { formatDateTime, formatRelative } from '../../format.ts'
-import { CATEGORY_META, jobTypeLabel, locationText, monogram, monogramTone, NOTE_MAX, type RadarJob, type RadarSourceInfo } from './radar-model.ts'
+import { CATEGORY_META, locationText, markedBy, monogram, monogramTone, type RadarJob } from './radar-model.ts'
 
 export type MarkField = 'saved' | 'applied' | 'note'
+type OnMark = (job: RadarJob, field: MarkField, value: boolean | string | null) => void
+
+const MARKED_ICON = { applied: CircleCheck, saved: BookmarkCheck, note: NotebookPen } as const
 
 /**
- * One opening in Job Radar. Head: the company's monogram (initials on a --ny-avatar tone; no external logo is
- * loaded), title, company · location, posted. Badges: category, source, type, salary, and "Tidak aktif di
- * sumber" for a marked opening its source dropped. Actions: Tandai and Dilamar are toggles (aria-pressed) whose
- * label never changes, so nothing moves when they flip; only the pressed one spins while saving (`busy`), its
- * sibling waits disabled, other cards stay usable. "Buka Lowongan" opens the source in a new tab. "Detail"
- * unfolds the plain-text summary and, for a marked opening, the team note.
+ * Tandai and Dilamar: two toggles (aria-pressed) whose label never changes, so nothing moves when they flip.
+ * Only the pressed one spins while saving (`busy`), its sibling waits disabled; other openings stay usable.
+ * Shared by the row and the detail sheet's header (there the label hides on a phone: `labelClassName`).
  */
-export function RadarCard({ job, source, busy, error, onMark }: {
+export function MarkToggles({ job, busy, onMark, buttonClassName, labelClassName }: {
   job: RadarJob
-  source?: RadarSourceInfo
+  busy?: MarkField
+  onMark: OnMark
+  buttonClassName?: string
+  labelClassName?: string
+}) {
+  const className = ['ny-radar-action', buttonClassName].filter(Boolean).join(' ')
+  return <>
+    <Button className={className} pressed={job.saved} loading={busy === 'saved'} loadingLabel="Menyimpan…" disabled={Boolean(busy) && busy !== 'saved'}
+      icon={job.saved ? <BookmarkCheck {...CONTROL_ICON}/> : <Bookmark {...CONTROL_ICON}/>} onClick={() => onMark(job, 'saved', !job.saved)}
+      aria-label={`Tandai ${job.title} untuk tim`}><span className={labelClassName}>Tandai</span></Button>
+    <Button className={className} pressed={job.applied} loading={busy === 'applied'} loadingLabel="Menyimpan…" disabled={Boolean(busy) && busy !== 'applied'}
+      icon={<CircleCheck {...CONTROL_ICON}/>} onClick={() => onMark(job, 'applied', !job.applied)}
+      aria-label={`Catat ${job.title} sudah dilamar`}><span className={labelClassName}>Dilamar</span></Button>
+  </>
+}
+
+/** "Ditandai oleh Raka Pratama · 2 jam yang lalu", with the icon of what was marked; nothing while unmarked. */
+export function MarkedLine({ job }: { job: RadarJob }) {
+  const who = markedBy(job)
+  if (!who) return null
+  const Icon = MARKED_ICON[who.kind]
+  return <span className="ny-radar-marked">
+    <Icon {...CARD_ICON}/>
+    <span>{who.label} oleh <strong>{who.name}</strong>{job.markedAt && <> · <time dateTime={job.markedAt} title={formatDateTime(job.markedAt)}>{formatRelative(job.markedAt)}</time></>}</span>
+  </span>
+}
+
+/** Everything the row shows, in words, for its open button (as JobCard does). */
+function rowLabel(job: RadarJob): string {
+  const who = markedBy(job)
+  return [
+    `${job.title}.`,
+    `${job.company}, ${locationText(job.location)}.`,
+    `${CATEGORY_META[job.category].label}.`,
+    job.salary && `Gaji ${job.salary}.`,
+    `Sumber ${job.sourceLabel}.`,
+    job.postedAt && `Tayang ${formatRelative(job.postedAt)}.`,
+    !job.isActive && 'Tidak aktif di sumber.',
+    who && `${who.label} oleh ${who.name}.`,
+    job.note && 'Ada catatan tim.',
+    'Buka detail lowongan.',
+  ].filter(Boolean).join(' ')
+}
+
+/**
+ * One opening in Job Radar, a compact row in the language of Job Analyzer's JobCard: the company's monogram
+ * (initials on a --ny-avatar tone; no external logo is ever loaded), the title (two lines), one meta line
+ * (company · location · salary · source · posted) and, once marked, who marked it. Badges on the right: the
+ * category, "Tidak aktif di sumber" for a marked opening its source dropped, and "Catatan" when the team left one.
+ * The row body is one button that opens the detail sheet (summary, facts, team note); it gets focus back when
+ * the sheet closes (`data-radar-id`). Beside it: Tandai, Dilamar and the outbound link (new tab, icon only,
+ * Tooltip). Below 1024px the badges go under the meta line; below 768px the actions take a row of their own.
+ */
+export function RadarCard({ job, busy, error, onMark, onOpen }: {
+  job: RadarJob
   busy?: MarkField
   error?: string
-  onMark: (job: RadarJob, field: MarkField, value: boolean | string | null) => void
+  onMark: OnMark
+  onOpen: (job: RadarJob) => void
 }) {
-  const [open, setOpen] = useState(false)
   const id = useId()
   const category = CATEGORY_META[job.category]
-  const type = jobTypeLabel(job.jobType)
-  const marked = job.saved || job.applied
-  const who = job.applied ? 'Dilamar' : job.saved ? 'Ditandai' : 'Catatan'
-  const titleId = `${id}-title`
-  const detailId = `${id}-detail`
-
-  return <article className="ny-radar-card" data-inactive={!job.isActive || undefined} data-marked={marked || undefined} aria-labelledby={titleId} data-radar-id={job.id}>
-    <div className="ny-radar-card-head">
+  return <article className="ny-radar-row" data-radar-id={job.id} data-inactive={!job.isActive || undefined} data-marked={job.saved || job.applied || undefined} aria-labelledby={`${id}-title`}>
+    <button type="button" className="ny-radar-row-open" aria-label={rowLabel(job)} onClick={() => onOpen(job)}>
       <Avatar initials={monogram(job.company)} tone={monogramTone(job.company)} size="md" shape="square" className="ny-radar-monogram" aria-hidden="true"/>
-      <div className="ny-radar-card-main">
-        <h3 id={titleId} className="ny-radar-card-title" title={job.title}>{job.title}</h3>
-        <p className="ny-radar-card-meta"><span className="ny-radar-card-company">{job.company}</span><span aria-hidden="true"> · </span><span>{locationText(job.location)}</span></p>
-      </div>
-      {job.postedAt && <time className="ny-radar-card-when" dateTime={job.postedAt} title={`Tayang ${formatDateTime(job.postedAt)}`}>{formatRelative(job.postedAt)}</time>}
-    </div>
-
-    <div className="ny-radar-card-badges">
-      <Badge tone={category.tone}>{category.label}</Badge>
-      <Badge icon={<Globe {...CARD_ICON}/>}><span className="ny-sr-only">Sumber </span>{job.sourceLabel}</Badge>
-      {type && <Badge subtle>{type}</Badge>}
-      {job.salary && <Badge tone="success" subtle icon={<Wallet {...CARD_ICON}/>}><span className="ny-sr-only">Gaji </span>{job.salary}</Badge>}
-      {!job.isActive && <Badge tone="warning" icon={<CircleOff {...CARD_ICON}/>}>Tidak aktif di sumber</Badge>}
-    </div>
-
-    {job.tags.length > 0 && <ul className="ny-radar-tags" aria-label="Tag">
-      {job.tags.slice(0, 5).map((tag) => <li key={tag} className="ny-radar-tag">{tag}</li>)}
-    </ul>}
-
-    {job.markedByName && (marked || job.note) && <p className="ny-radar-marked">
-      {job.applied ? <CircleCheck {...CARD_ICON}/> : <BookmarkCheck {...CARD_ICON}/>}
-      <span>{who} oleh <strong>{job.markedByName}</strong>{job.markedAt && <> · <time dateTime={job.markedAt} title={formatDateTime(job.markedAt)}>{formatRelative(job.markedAt)}</time></>}</span>
-    </p>}
-
-    <div className="ny-radar-card-actions">
-      <Button className="ny-radar-action" pressed={job.saved} loading={busy === 'saved'} loadingLabel="Menyimpan…" disabled={Boolean(busy) && busy !== 'saved'}
-        icon={job.saved ? <BookmarkCheck {...CONTROL_ICON}/> : <Bookmark {...CONTROL_ICON}/>} onClick={() => onMark(job, 'saved', !job.saved)}
-        aria-label={job.saved ? `Lepas tanda ${job.title}` : `Tandai ${job.title} untuk tim`}>Tandai</Button>
-      <Button className="ny-radar-action" pressed={job.applied} loading={busy === 'applied'} loadingLabel="Menyimpan…" disabled={Boolean(busy) && busy !== 'applied'}
-        icon={<CircleCheck {...CONTROL_ICON}/>} onClick={() => onMark(job, 'applied', !job.applied)}
-        aria-label={job.applied ? `Batalkan status dilamar ${job.title}` : `Catat ${job.title} sudah dilamar`}>Dilamar</Button>
-      <a className="ny-btn ny-radar-open" href={job.url} target="_blank" rel="noopener noreferrer" aria-label={`Buka lowongan ${job.title} di ${job.sourceLabel} (tab baru)`}>
-        <ExternalLink {...CONTROL_ICON}/><span>Buka Lowongan</span>
-      </a>
-      <Button variant="ghost" className="ny-radar-toggle" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((value) => !value)}
-        icon={<ChevronDown {...CONTROL_ICON} className="ny-radar-chevron"/>}>Detail</Button>
+      <span className="ny-radar-row-main" aria-hidden="true">
+        <span id={`${id}-title`} className="ny-radar-row-title" title={job.title}>{job.title}</span>
+        <span className="ny-radar-row-meta">
+          <span className="ny-radar-row-company">{job.company}</span> · {locationText(job.location)}{job.salary && <> · {job.salary}</>} · {job.sourceLabel}
+          {job.postedAt && <> · <time className="ny-radar-row-when" dateTime={job.postedAt} title={`Tayang ${formatDateTime(job.postedAt)}`}>{formatRelative(job.postedAt)}</time></>}
+        </span>
+        <MarkedLine job={job}/>
+      </span>
+      <span className="ny-radar-row-badges" aria-hidden="true">
+        <Badge tone={category.tone}>{category.label}</Badge>
+        {!job.isActive && <Badge tone="warning" icon={<CircleOff {...CARD_ICON}/>}>Tidak aktif di sumber</Badge>}
+        {job.note && <Badge subtle icon={<MessageSquareText {...CARD_ICON}/>}>Catatan</Badge>}
+      </span>
+    </button>
+    <div className="ny-radar-row-actions">
+      <MarkToggles job={job} busy={busy} onMark={onMark}/>
+      <Tooltip content={`Buka di ${job.sourceLabel}`}>
+        <a className="ny-icon-btn ny-icon-btn--outline ny-radar-open" href={job.url} target="_blank" rel="noopener noreferrer" aria-label={`Buka lowongan ${job.title} di ${job.sourceLabel} (tab baru)`}>
+          <ExternalLink {...CONTROL_ICON}/>
+        </a>
+      </Tooltip>
     </div>
     {error && <p className="ny-form-error ny-radar-error" role="alert">{error}</p>}
-
-    <div id={detailId} className="ny-radar-detail" hidden={!open}>
-      {open && <>
-        <section className="ny-radar-summary" aria-label="Ringkasan lowongan">
-          <h4 className="ny-radar-detail-title">Ringkasan</h4>
-          {job.summary ? <p className="ny-radar-summary-text">{job.summary}</p> : <p className="ny-radar-summary-empty">Sumber tidak menyertakan ringkasan. Buka lowongan untuk deskripsi lengkap.</p>}
-          <p className="ny-radar-attribution">Sumber: {source ? <a href={source.homepage} target="_blank" rel="noopener noreferrer">{source.label}</a> : job.sourceLabel}</p>
-        </section>
-        {marked || job.note
-          ? <NoteEditor key={job.note ?? ''} job={job} saving={busy === 'note'} disabled={Boolean(busy) && busy !== 'note'} onSave={(note) => onMark(job, 'note', note)}/>
-          : <p className="ny-radar-note-hint">Tandai lowongan atau catat sebagai dilamar untuk menambah catatan tim.</p>}
-      </>}
-    </div>
   </article>
 }
 
-/** The team's note on a marked opening: saved on "Simpan catatan"; empty means no note. */
-function NoteEditor({ job, saving, disabled, onSave }: { job: RadarJob; saving: boolean; disabled: boolean; onSave: (note: string | null) => void }) {
-  const [draft, setDraft] = useState(job.note ?? '')
-  const id = useId()
-  const changed = draft.trim() !== (job.note ?? '')
-  return <form className="ny-radar-note" onSubmit={(event) => { event.preventDefault(); if (changed) onSave(draft.trim() || null) }}>
-    <label className="ny-radar-detail-title" htmlFor={id}>Catatan tim</label>
-    <textarea id={id} className="ny-textarea ny-radar-note-input" value={draft} maxLength={NOTE_MAX} rows={3} disabled={saving}
-      placeholder="Mis. sudah dilamar Raka lewat portofolio B, follow up 3 Januari." onChange={(event) => setDraft(event.target.value)} aria-describedby={`${id}-count`}/>
-    <div className="ny-radar-note-foot">
-      <span id={`${id}-count`} className="ny-radar-note-count ny-num">{draft.length}/{NOTE_MAX}</span>
-      <Button type="submit" variant="primary" loading={saving} loadingLabel="Menyimpan catatan…" disabled={disabled || !changed}>Simpan catatan</Button>
-    </div>
-  </form>
-}
-
-/** Placeholder cards while the list loads (hidden from screen readers; the live region says "Memuat"). */
-export function RadarCardSkeleton({ rows = 4 }: { rows?: number }) {
+/** Placeholder rows while the list loads, shaped like real ones (hidden from screen readers; the live region says "Memuat"). */
+export function RadarCardSkeleton({ rows = 6 }: { rows?: number }) {
   return <div className="ny-radar-list" aria-hidden="true">
-    {Array.from({ length: rows }, (_, at) => <div key={at} className="ny-radar-card ny-radar-card--skeleton">
-      <div className="ny-radar-card-head">
-        <Skeleton shape="control" width="32px"/>
-        <div className="ny-radar-card-main"><Skeleton width={`${78 - at * 8}%`} height={14}/><Skeleton width="42%" height={10}/></div>
-      </div>
-      <div className="ny-radar-card-badges"><Skeleton width="52px" height={20}/><Skeleton width="84px" height={20}/><Skeleton width="64px" height={20}/></div>
-      <div className="ny-radar-card-actions"><Skeleton shape="control" width="92px"/><Skeleton shape="control" width="96px"/><Skeleton shape="control" width="140px"/></div>
+    {Array.from({ length: rows }, (_, at) => <div key={at} className="ny-radar-row ny-radar-row--skeleton">
+      <span className="ny-radar-row-open">
+        <Skeleton width="32px" height={32} className="ny-radar-monogram"/>
+        <span className="ny-radar-row-main"><Skeleton width={`${72 - (at % 4) * 9}%`} height={14}/><Skeleton width="48%" height={10}/></span>
+        <span className="ny-radar-row-badges"><Skeleton width="64px" height={20}/></span>
+      </span>
+      <span className="ny-radar-row-actions"><Skeleton shape="control"/><Skeleton shape="control"/><Skeleton shape="control"/></span>
     </div>)}
   </div>
 }

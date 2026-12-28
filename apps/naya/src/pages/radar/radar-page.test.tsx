@@ -106,6 +106,7 @@ async function mount() {
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 const release = async () => { const current = held; held = null; await act(async () => { current?.resolve() }); await settle() }
+const pause = async (ms: number) => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)) }); await settle() }
 
 beforeEach(() => {
   jobs = seed()
@@ -115,17 +116,38 @@ beforeEach(() => {
   held = null
   holdNext = null
   window.localStorage.clear()
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0))
 })
 afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); document.body.replaceChildren() })
 
 const text = () => document.body.textContent ?? ''
-const cards = () => [...document.querySelectorAll<HTMLElement>('.ny-radar-card:not(.ny-radar-card--skeleton)')]
-const titles = () => cards().map((card) => card.querySelector('.ny-radar-card-title')?.textContent)
-const card = (title: string) => cards().find((item) => item.querySelector('.ny-radar-card-title')?.textContent === title)!
-const buttonIn = (scope: ParentNode, label: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === label || node.textContent?.trim().startsWith(`${label}`))
-const segment = (group: string, label: string) => buttonIn(document.querySelector(`[role="group"][aria-label="${group}"]`)!, label)!
+const rows = () => [...document.querySelectorAll<HTMLElement>('.ny-radar-row:not(.ny-radar-row--skeleton)')]
+const titles = () => rows().map((item) => item.querySelector('.ny-radar-row-title')?.textContent)
+const row = (title: string) => rows().find((item) => item.querySelector('.ny-radar-row-title')?.textContent === title)!
+const buttonIn = (scope: ParentNode, label: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim().startsWith(label))
+const category = (label: string) => buttonIn(document.querySelector('[role="group"][aria-label="Kategori"]')!, label)!
+const countOf = (element: Element) => element.querySelector('.ny-tab-count')?.textContent
+const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+const tab = (name: string) => tabs().find((node) => node.textContent?.startsWith(name))!
+/** Radix Tabs select on mousedown (left button), not on click. */
+const pickTab = async (name: string) => { await act(async () => { tab(name).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })) }); await settle() }
+const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!
+const sheet = () => document.querySelector<HTMLElement>('.ny-modal[data-variant="sheet"]')
 const click = async (element: HTMLElement | undefined | null) => { expect(element).toBeTruthy(); await act(async () => { element!.click() }); await settle() }
+const escape = async (target: HTMLElement) => { await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) }); await settle() }
+const clickBackdrop = async () => {
+  const overlay = document.querySelector('.ny-dialog-overlay')!
+  await act(async () => { overlay.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); overlay.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await settle()
+}
+const openRow = async (title: string) => {
+  const opener = row(title).querySelector<HTMLButtonElement>('.ny-radar-row-open')!
+  opener.focus()
+  await click(opener)
+  return opener
+}
 const lastGet = () => calls.filter((call) => call.method === 'GET').at(-1)!
+const lastPut = () => calls.filter((call) => call.method === 'PUT').at(-1)!
 const status = () => document.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? ''
 
 async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -148,152 +170,275 @@ describe('menu and access', () => {
   })
 })
 
-describe('Job Radar page', () => {
-  it('shows skeleton cards first, then the active openings with counts, monograms and no external image', async () => {
+// Each case mounts the whole page with Radix (tabs, select, tooltip, dialog); a cold first mount on a busy
+// machine can be slow, and a timed-out act() would break every later case, so the cases get more room.
+describe('Job Radar page', { timeout: 20_000 }, () => {
+  it('lays out like Job Analyzer: hidden h1, view tabs with counts, one toolbar, the list head and its sync line', async () => {
+    await mount()
+    expect([...document.querySelectorAll('h1')].map((node) => [node.textContent, node.className])).toEqual([['Remote Job Radar', 'ny-sr-only']])
+    expect(document.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('Status penanda')
+    expect(tabs().map((node) => node.firstChild?.textContent)).toEqual(['Semua lowongan', 'Ditandai', 'Dilamar'])
+    expect(tabs().map(countOf)).toEqual(['3', '2', '1'])
+    expect(tab('Semua lowongan').getAttribute('aria-selected')).toBe('true')
+    expect(document.getElementById(tab('Semua lowongan').getAttribute('aria-controls')!)?.getAttribute('role')).toBe('tabpanel')
+    const bar = document.querySelector('.ny-pagebar')!
+    expect(bar.querySelector('[role="group"][aria-label="Kategori"]')).not.toBeNull()
+    const source = bar.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Sumber"]')!
+    expect(source.textContent).toContain('Semua sumber')
+    expect((bar.querySelector('#ny-radar-search') as HTMLInputElement).placeholder).toBe('Cari judul, perusahaan, tag…')
+    expect(buttonIn(bar, 'Segarkan')?.querySelector('svg')).not.toBeNull()
+    const results = panel().querySelector('.ny-radar-results')!
+    expect(results.querySelector('h2#ny-radar-list-title')?.textContent).toBe('Daftar lowongan')
+    expect(results.querySelector('.ny-radar-sync')?.textContent).toMatch(/^Terakhir disinkronkan /)
+    expect(document.querySelector('.ny-page--radar')!.textContent).not.toMatch(/[⚠☑🔒↻☾☀○✓✕×▦↗★☆]/u)
+  })
+
+  it('shows skeleton rows first, then the active openings with counts, monograms and no external image', async () => {
     holdNext = 'list'
     await mount()
-    expect(document.querySelectorAll('.ny-radar-card--skeleton').length).toBeGreaterThan(0)
+    expect(document.querySelectorAll('.ny-radar-row--skeleton').length).toBeGreaterThan(0)
+    expect(document.querySelector('.ny-radar-results')?.getAttribute('aria-busy')).toBe('true')
     expect(status()).toBe('Memuat lowongan…')
     await release()
+    expect(document.querySelector('.ny-radar-results')?.getAttribute('aria-busy')).toBeNull()
     expect(titles()).toEqual(['Senior Product Designer', 'Frontend Engineer', 'Backend Engineer (Go)'])
-    expect(segment('Kategori', 'Semua').textContent).toContain('3')
-    expect(segment('Kategori', 'UI/UX').textContent).toContain('1')
-    expect(segment('Kategori', 'Developer').textContent).toContain('2')
-    expect(segment('Status penanda', 'Ditandai').textContent).toContain('2')
-    expect(segment('Status penanda', 'Dilamar').textContent).toContain('1')
-    expect(card('Senior Product Designer').querySelector('.ny-radar-monogram')?.textContent).toBe('NL')
-    expect(card('Frontend Engineer').textContent).toContain('Ditandai oleh Raka Pratama')
-    expect(card('Backend Engineer (Go)').textContent).toContain('Dilamar oleh Raka Pratama')
+    expect(countOf(category('Semua'))).toBe('3')
+    expect(countOf(category('UI/UX'))).toBe('1')
+    expect(countOf(category('Developer'))).toBe('2')
+    expect(countOf(tab('Ditandai'))).toBe('2')
+    expect(countOf(tab('Dilamar'))).toBe('1')
+    expect(row('Senior Product Designer').querySelector('.ny-radar-monogram')?.textContent).toBe('NL')
+    expect(row('Senior Product Designer').querySelector('.ny-radar-row-meta')?.textContent).toContain('Nusantara Labs · Remote · Indonesia · USD 4.000 per bulan · Himalayas')
+    expect(row('Senior Product Designer').querySelector('.ny-radar-row-badges')?.textContent).toBe('UI/UX')
+    expect(row('Frontend Engineer').textContent).toContain('Ditandai oleh Raka Pratama')
+    expect(row('Backend Engineer (Go)').textContent).toContain('Dilamar oleh Raka Pratama')
+    expect(row('Backend Engineer (Go)').querySelector('.ny-radar-row-badges')?.textContent).toBe('DeveloperCatatan')
+    // The row body is one button whose name says everything the row shows.
+    const name = row('Frontend Engineer').querySelector('.ny-radar-row-open')!.getAttribute('aria-label')!
+    expect(name.startsWith('Frontend Engineer. GitLab, ')).toBe(true)
+    expect(name).toContain('Developer. Sumber Greenhouse.')
+    expect(name).toContain('Ditandai oleh Raka Pratama.')
+    expect(name.endsWith('Buka detail lowongan.')).toBe(true)
     expect(document.querySelectorAll('img').length).toBe(0)
     expect(text()).toContain('Terakhir disinkronkan')
-    const open = card('Senior Product Designer').querySelector<HTMLAnchorElement>('a.ny-radar-open')!
+    const open = row('Senior Product Designer').querySelector<HTMLAnchorElement>('a.ny-radar-open')!
     expect(open.getAttribute('href')).toBe('https://jobs.example.com/a')
     expect(open.getAttribute('target')).toBe('_blank')
     expect(open.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(open.getAttribute('aria-label')).toBe('Buka lowongan Senior Product Designer di Himalayas (tab baru)')
     expect(window.localStorage.length).toBe(0)
   })
 
-  it('filters UI/UX, Developer, Ditandai (inactive ones included) and Dilamar', async () => {
+  it('filters UI/UX, Developer, Ditandai (inactive ones included) and Dilamar; the view tabs follow the arrow keys', async () => {
     await mount()
-    await click(segment('Kategori', 'UI/UX'))
+    await click(category('UI/UX'))
     expect(lastGet().query.get('category')).toBe('uiux')
     expect(titles()).toEqual(['Senior Product Designer'])
-    await click(segment('Kategori', 'Developer'))
+    await click(category('Developer'))
     expect(titles()).toEqual(['Frontend Engineer', 'Backend Engineer (Go)'])
-    expect(segment('Kategori', 'Developer').getAttribute('aria-pressed')).toBe('true')
-    await click(segment('Kategori', 'Semua'))
-    await click(segment('Status penanda', 'Ditandai'))
+    expect(category('Developer').getAttribute('aria-pressed')).toBe('true')
+    expect(category('UI/UX').getAttribute('aria-pressed')).toBe('false')
+    await click(category('Semua'))
+
+    await act(async () => { tab('Semua lowongan').focus() })
+    await act(async () => { tab('Semua lowongan').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    await settle()
+    expect(document.activeElement).toBe(tab('Ditandai'))
+    expect(tab('Ditandai').getAttribute('aria-selected')).toBe('true')
     expect(lastGet().query.get('mark')).toBe('saved')
     expect(titles()).toEqual(['Frontend Engineer', 'UX Researcher'])
-    expect(card('UX Researcher').textContent).toContain('Tidak aktif di sumber')
-    expect(card('UX Researcher').getAttribute('data-inactive')).toBe('true')
-    await click(segment('Status penanda', 'Dilamar'))
+    expect(row('UX Researcher').textContent).toContain('Tidak aktif di sumber')
+    expect(row('UX Researcher').getAttribute('data-inactive')).toBe('true')
+    expect(row('Frontend Engineer').hasAttribute('data-inactive')).toBe(false)
+
+    await pickTab('Dilamar')
+    expect(tab('Dilamar').getAttribute('aria-selected')).toBe('true')
+    expect(lastGet().query.get('mark')).toBe('applied')
     expect(titles()).toEqual(['Backend Engineer (Go)'])
+    expect(panel().querySelectorAll('.ny-radar-results')).toHaveLength(1)
     expect(window.localStorage.length).toBe(0)
     expect(window.location.hash).toBe('')
   })
 
-  it('searches title, company and tags after a pause in typing; an empty result offers a reset', async () => {
+  it('searches title, company and tags after a pause in typing ("/" focuses it); an empty result offers a reset', async () => {
     await mount()
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
     const input = document.querySelector<HTMLInputElement>('#ny-radar-search')!
+    expect(document.activeElement).toBe(input)
     await type(input, 'figma')
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)) })
-    await settle()
+    await pause(350)
     expect(lastGet().query.get('q')).toBe('figma')
     expect(titles()).toEqual(['Senior Product Designer'])
     await type(input, 'kopi')
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)) })
-    await settle()
+    await pause(350)
     expect(titles()).toEqual(['Backend Engineer (Go)'])
     await type(input, 'zzz')
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)) })
-    await settle()
-    expect(cards()).toHaveLength(0)
-    expect(text()).toContain('Tidak ada lowongan yang cocok')
-    expect(text()).toContain('"zzz"')
-    await click(buttonIn(document.body, 'Reset filter'))
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)) })
-    await settle()
+    await pause(350)
+    expect(rows()).toHaveLength(0)
+    const empty = panel().querySelector('.ny-list-empty')!
+    expect(empty.textContent).toContain('Tidak ada lowongan yang cocok')
+    expect(empty.textContent).toContain('"zzz"')
+    await click(buttonIn(empty, 'Reset filter'))
+    await pause(350)
+    expect(input.value).toBe('')
     expect(titles()).toHaveLength(3)
   })
 
-  it('Tandai spins only on that button; the card\'s other action waits, other cards stay usable', async () => {
+  it('Tandai spins only on that button, keeps its size; the row\'s other action waits, other rows stay usable', async () => {
     await mount()
     holdNext = 'mark'
-    const target = card('Senior Product Designer')
+    const target = row('Senior Product Designer')
     const save = buttonIn(target, 'Tandai')!
-    const width = save.textContent
+    expect(save.getAttribute('aria-label')).toBe('Tandai Senior Product Designer untuk tim')
+    expect(save.getAttribute('aria-pressed')).toBe('false')
     await act(async () => { save.click() })
     await settle()
     expect(save.getAttribute('aria-busy')).toBe('true')
     expect(save.disabled).toBe(true)
-    expect(save.textContent).toContain(width!)
+    // The spinner takes the icon's place; the label stays, so the button keeps its width.
+    expect(save.getAttribute('data-loading')).toBe('icon')
+    expect(save.querySelector('.ny-btn-spinner')).not.toBeNull()
+    expect(save.querySelector(':scope > span:not(.ny-sr-only)')?.textContent).toBe('Tandai')
+    expect(save.textContent).toContain('Menyimpan…')
     expect(buttonIn(target, 'Dilamar')!.disabled).toBe(true)
     expect(buttonIn(target, 'Dilamar')!.getAttribute('aria-busy')).toBeNull()
-    expect(buttonIn(card('Frontend Engineer'), 'Tandai')!.disabled).toBe(false)
-    expect(buttonIn(card('Frontend Engineer'), 'Dilamar')!.disabled).toBe(false)
+    expect(buttonIn(row('Frontend Engineer'), 'Tandai')!.disabled).toBe(false)
+    expect(buttonIn(row('Frontend Engineer'), 'Dilamar')!.disabled).toBe(false)
     await release()
-    const put = calls.find((call) => call.method === 'PUT')!
-    expect(put).toMatchObject({ path: 'radar/a/mark', body: { saved: true } })
-    const after = buttonIn(card('Senior Product Designer'), 'Tandai')!
+    expect(lastPut()).toMatchObject({ path: 'radar/a/mark', body: { saved: true } })
+    const after = buttonIn(row('Senior Product Designer'), 'Tandai')!
     expect(after.getAttribute('aria-pressed')).toBe('true')
     expect(after.getAttribute('aria-busy')).toBeNull()
-    expect(card('Senior Product Designer').textContent).toContain('Ditandai oleh Owner')
-    expect(segment('Status penanda', 'Ditandai').textContent).toContain('3')
+    expect(row('Senior Product Designer').getAttribute('data-marked')).toBe('true')
+    expect(row('Senior Product Designer').textContent).toContain('Ditandai oleh Owner')
+    expect(countOf(tab('Ditandai'))).toBe('3')
   })
 
-  it('Dilamar toggles, and a marked opening keeps a team note', async () => {
+  it('Dilamar toggles; a row opens the detail sheet (summary, facts, tags) and focus goes back to the row', async () => {
     await mount()
-    await click(buttonIn(card('Frontend Engineer'), 'Dilamar'))
-    expect(calls.filter((call) => call.method === 'PUT').at(-1)).toMatchObject({ path: 'radar/b/mark', body: { applied: true } })
-    expect(buttonIn(card('Frontend Engineer'), 'Dilamar')!.getAttribute('aria-pressed')).toBe('true')
+    await click(buttonIn(row('Frontend Engineer'), 'Dilamar'))
+    expect(lastPut()).toMatchObject({ path: 'radar/b/mark', body: { applied: true } })
+    expect(buttonIn(row('Frontend Engineer'), 'Dilamar')!.getAttribute('aria-pressed')).toBe('true')
     expect(status()).toContain('dicatat sudah dilamar')
 
-    // An unmarked opening: the summary, no note editor.
-    await click(buttonIn(card('Senior Product Designer'), 'Detail'))
-    expect(card('Senior Product Designer').querySelector('.ny-radar-summary-text')?.textContent).toBe('Design mobile apps.\nWork with PMs.')
-    expect(card('Senior Product Designer').querySelector('textarea')).toBeNull()
-    expect(card('Senior Product Designer').textContent).toContain('Tandai lowongan atau catat sebagai dilamar')
+    // An unmarked opening: the sheet with everything the source gave, no note editor.
+    const opener = await openRow('Senior Product Designer')
+    const box = sheet()!
+    expect(box.getAttribute('aria-modal')).toBe('true')
+    expect(box.classList.contains('ny-job-sheet')).toBe(true)
+    expect(box.classList.contains('ny-radar-sheet')).toBe(true)
+    expect(box.querySelector('.ny-modal-title')?.textContent).toBe('Senior Product Designer')
+    expect(box.querySelector('.ny-crumb')?.textContent).toBe('Nusantara Labs · Himalayas')
+    expect([...box.querySelectorAll('.ny-job-head-badges .ny-badge')].map((node) => node.textContent)).toEqual(['UI/UX', 'Penuh waktu'])
+    const url = box.querySelector<HTMLAnchorElement>('a.ny-job-url')!
+    expect(url.textContent).toBe('Buka lowongan di Himalayas (tab baru)')
+    expect([url.getAttribute('href'), url.getAttribute('target'), url.getAttribute('rel')]).toEqual(['https://jobs.example.com/a', '_blank', 'noopener noreferrer'])
+    expect(box.querySelector('.ny-job-facts')!.textContent).toContain('PerusahaanNusantara Labs')
+    expect(box.querySelector('.ny-job-facts')!.textContent).toContain('GajiUSD 4.000 per bulan')
+    expect(box.querySelector('.ny-job-facts')!.textContent).toContain('SumberHimalayas')
+    expect(box.querySelector('.ny-radar-summary')?.textContent).toBe('Design mobile apps.\nWork with PMs.')
+    expect([...box.querySelectorAll('.ny-radar-tags li')].map((node) => node.textContent)).toEqual(['Figma', 'Design System'])
+    expect([...box.querySelectorAll('h3')].map((node) => node.textContent)).toEqual(['Ringkasan', 'Tag', 'Catatan tim'])
+    expect(box.querySelector('.ny-drawer-rail .ny-job-tracking')).not.toBeNull()
+    expect(box.querySelector('textarea')).toBeNull()
+    expect(box.textContent).toContain('Tandai lowongan atau catat sebagai dilamar')
+    expect(box.querySelectorAll('img')).toHaveLength(0)
+    await escape(box)
+    expect(sheet()).toBeNull()
+    expect(document.activeElement).toBe(opener)
 
-    const applied = card('Backend Engineer (Go)')
-    await click(buttonIn(applied, 'Detail'))
-    expect(buttonIn(applied, 'Detail')!.getAttribute('aria-expanded')).toBe('true')
-    const note = applied.querySelector('textarea')!
+    // An opening without a summary or a salary says so.
+    jobs.find((item) => item.id === 'b')!.summary = null
+    await openRow('Frontend Engineer')
+    expect(sheet()!.textContent).toContain('Sumber tidak menyertakan ringkasan.')
+    expect(sheet()!.querySelector('.ny-job-facts dd[data-empty]')?.textContent).toBe('tidak disebutkan')
+    await escape(sheet()!)
+  })
+
+  it('a marked opening keeps a team note in the sheet; a half-written note keeps the sheet open', async () => {
+    await mount()
+    await openRow('Backend Engineer (Go)')
+    const note = sheet()!.querySelector('textarea')!
     expect(note.value).toBe('Sudah dilamar Raka lewat portofolio B.')
-    const saveNote = buttonIn(applied, 'Simpan catatan')!
+    expect(sheet()!.querySelector('.ny-job-tracking')!.textContent).toContain('Dilamar oleh Raka Pratama')
+    const saveNote = buttonIn(sheet()!, 'Simpan catatan')!
     expect(saveNote.disabled).toBe(true)
     await type(note, 'Follow up 3 Januari.')
+    expect(sheet()!.textContent).toContain('Belum disimpan')
+    expect(buttonIn(sheet()!, 'Simpan catatan')!.disabled).toBe(false)
+    await clickBackdrop()
+    expect(sheet()).not.toBeNull()
+
     holdNext = 'mark'
-    await act(async () => { buttonIn(card('Backend Engineer (Go)'), 'Simpan catatan')!.click() })
+    await act(async () => { buttonIn(sheet()!, 'Simpan catatan')!.click() })
     await settle()
-    expect(buttonIn(card('Backend Engineer (Go)'), 'Simpan catatan')!.getAttribute('aria-busy')).toBe('true')
-    expect(buttonIn(card('Backend Engineer (Go)'), 'Tandai')!.disabled).toBe(true)
+    expect(buttonIn(sheet()!, 'Simpan catatan')!.getAttribute('aria-busy')).toBe('true')
+    expect(sheet()!.querySelector('textarea')!.readOnly).toBe(true)
+    expect(buttonIn(sheet()!, 'Tandai')!.disabled).toBe(true)
+    expect(buttonIn(row('Backend Engineer (Go)'), 'Tandai')!.disabled).toBe(true)
+    expect(buttonIn(row('Frontend Engineer'), 'Tandai')!.disabled).toBe(false)
     await release()
-    expect(calls.filter((call) => call.method === 'PUT').at(-1)).toMatchObject({ path: 'radar/c/mark', body: { note: 'Follow up 3 Januari.' } })
-    expect(card('Backend Engineer (Go)').querySelector('textarea')!.value).toBe('Follow up 3 Januari.')
+    expect(lastPut()).toMatchObject({ path: 'radar/c/mark', body: { note: 'Follow up 3 Januari.' } })
+    expect(sheet()!.querySelector('textarea')!.value).toBe('Follow up 3 Januari.')
+    expect(sheet()!.textContent).not.toContain('Belum disimpan')
     expect(status()).toBe('Catatan untuk Backend Engineer (Go) disimpan.')
+    await escape(sheet()!)
+    expect(sheet()).toBeNull()
   })
 
-  it('a failed mark shows its error on that card only', async () => {
+  it('the sheet marks the opening too, and stays open when a mark drops it from the Ditandai view', async () => {
+    await mount()
+    await openRow('Senior Product Designer')
+    holdNext = 'mark'
+    await act(async () => { buttonIn(sheet()!, 'Tandai')!.click() })
+    await settle()
+    expect(buttonIn(sheet()!, 'Tandai')!.getAttribute('aria-busy')).toBe('true')
+    expect(buttonIn(sheet()!, 'Dilamar')!.disabled).toBe(true)
+    expect(buttonIn(row('Senior Product Designer'), 'Tandai')!.getAttribute('aria-busy')).toBe('true')
+    await release()
+    expect(lastPut()).toMatchObject({ path: 'radar/a/mark', body: { saved: true } })
+    expect(buttonIn(sheet()!, 'Tandai')!.getAttribute('aria-pressed')).toBe('true')
+    expect(sheet()!.textContent).toContain('Ditandai oleh Owner')
+    // Marked now, so the team may leave a note.
+    expect(sheet()!.querySelector('textarea')?.value).toBe('')
+    await escape(sheet()!)
+
+    await pickTab('Ditandai')
+    expect(titles()).toEqual(['Senior Product Designer', 'Frontend Engineer', 'UX Researcher'])
+    await openRow('Frontend Engineer')
+    await click(buttonIn(sheet()!, 'Tandai'))
+    expect(lastPut()).toMatchObject({ path: 'radar/b/mark', body: { saved: false } })
+    expect(titles()).toEqual(['Senior Product Designer', 'UX Researcher'])
+    expect(sheet()!.querySelector('.ny-modal-title')?.textContent).toBe('Frontend Engineer')
+    expect(buttonIn(sheet()!, 'Tandai')!.getAttribute('aria-pressed')).toBe('false')
+    expect(sheet()!.textContent).toContain('Tandai lowongan atau catat sebagai dilamar')
+    await escape(sheet()!)
+    expect(sheet()).toBeNull()
+  })
+
+  it('a failed mark shows its error on that row only', async () => {
     await mount()
     vi.mocked(fetch).mockImplementationOnce(async () => json({ error: 'Lowongan tidak ditemukan.' }, 404))
-    await click(buttonIn(card('Frontend Engineer'), 'Tandai'))
-    expect(card('Frontend Engineer').querySelector('[role="alert"]')?.textContent).toContain('Lowongan tidak ditemukan.')
-    expect(card('Senior Product Designer').querySelector('[role="alert"]')).toBeNull()
-    expect(buttonIn(card('Frontend Engineer'), 'Tandai')!.getAttribute('aria-pressed')).toBe('true')
+    await click(buttonIn(row('Frontend Engineer'), 'Tandai'))
+    expect(row('Frontend Engineer').querySelector('.ny-radar-error[role="alert"]')?.textContent).toContain('Lowongan tidak ditemukan.')
+    expect(row('Senior Product Designer').querySelector('[role="alert"]')).toBeNull()
+    expect(buttonIn(row('Frontend Engineer'), 'Tandai')!.getAttribute('aria-pressed')).toBe('true')
+    expect(buttonIn(row('Frontend Engineer'), 'Tandai')!.disabled).toBe(false)
   })
 
-  it('Segarkan spins while it syncs, then says how it went, or asks to wait when it is too soon', async () => {
+  it('Segarkan spins while it syncs, then says how it went in the sync line, or asks to wait when it is too soon', async () => {
     await mount()
     const refresh = buttonIn(document.body, 'Segarkan')!
     holdNext = 'refresh'
     await act(async () => { refresh.click() })
     await settle()
     expect(refresh.getAttribute('aria-busy')).toBe('true')
+    expect(refresh.getAttribute('data-loading')).toBe('icon')
     expect(refresh.textContent).toContain('Segarkan')
     await release()
     expect(refresh.getAttribute('aria-busy')).toBeNull()
-    expect(text()).toContain('Radar disinkronkan: 1 lowongan baru. 1 sumber gagal dibaca, dicoba lagi nanti.')
+    expect(document.querySelector('.ny-radar-sync [role="status"]')?.textContent).toBe('Radar disinkronkan: 1 lowongan baru. 1 sumber gagal dibaca, dicoba lagi nanti.')
+    expect(document.querySelector('.ny-radar-sync')?.getAttribute('data-tone')).toBe('warning')
     expect(titles()[0]).toBe('Mobile Developer')
 
     refreshStatus = 429
@@ -303,25 +448,27 @@ describe('Job Radar page', () => {
   })
 
   it('empty Ditandai and Dilamar views, and an empty radar', async () => {
-    jobs = jobs.map((row) => ({ ...row, saved: false, applied: false, note: null }))
+    jobs = jobs.map((item) => ({ ...item, saved: false, applied: false, note: null }))
     await mount()
-    await click(segment('Status penanda', 'Ditandai'))
-    expect(text()).toContain('Belum ada lowongan yang ditandai')
+    await pickTab('Ditandai')
+    expect(panel().querySelector('.ny-state-title')?.textContent).toBe('Belum ada lowongan yang ditandai')
+    expect(panel().querySelector('.ny-list-empty')).toBeNull()
     expect(buttonIn(document.body, 'Reset filter')).toBeUndefined()
-    await click(segment('Status penanda', 'Dilamar'))
-    expect(text()).toContain('Belum ada lowongan yang dilamar')
+    await pickTab('Dilamar')
+    expect(panel().querySelector('.ny-state-title')?.textContent).toBe('Belum ada lowongan yang dilamar')
     act(() => root!.unmount())
     root = undefined
     document.body.replaceChildren()
     jobs = []
     await mount()
-    expect(text()).toContain('Radar belum punya lowongan')
+    expect(panel().querySelector('.ny-state-title')?.textContent).toBe('Radar belum punya lowongan')
+    expect(text()).toContain('Tekan Segarkan')
   })
 
   it('a list that cannot load says so, and Coba lagi tries again', async () => {
     failList = 1
     await mount()
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Job Radar belum bisa dimuat')
+    expect(document.querySelector('.ny-state[role="alert"]')?.textContent).toContain('Job Radar belum bisa dimuat')
     expect(text()).toContain('Database sedang sibuk.')
     await click(buttonIn(document.body, 'Coba lagi'))
     expect(titles()).toHaveLength(3)
@@ -330,11 +477,11 @@ describe('Job Radar page', () => {
   it('loads the next page on request', async () => {
     jobs = Array.from({ length: 35 }, (_, at) => job({ id: `p${at}`, title: `Product Designer ${at}`, postedAt: new Date(Date.UTC(2026, 11, 27) - at * 3_600_000).toISOString() }))
     await mount()
-    expect(cards()).toHaveLength(30)
-    expect(text()).toContain('30 dari 35')
+    expect(rows()).toHaveLength(30)
+    expect(document.querySelector('.ny-radar-more .ny-content-count')?.textContent).toBe('30 dari 35')
     await click(buttonIn(document.body, 'Muat lebih banyak'))
     expect(lastGet().query.get('offset')).toBe('30')
-    expect(cards()).toHaveLength(35)
+    expect(rows()).toHaveLength(35)
     expect(buttonIn(document.body, 'Muat lebih banyak')).toBeUndefined()
   })
 })

@@ -1,12 +1,13 @@
-import { Clock, RefreshCw, Search, X } from 'lucide-react'
+import { Clock, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../api.ts'
-import { Button, CARD_ICON, CONTROL_ICON, Input, Select } from '../components/ny-ui/index.ts'
+import { Button, CARD_ICON, CONTROL_ICON, PageToolbar, Select, Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ny-ui/index.ts'
 import { StatePanel } from '../design/ny-ui.tsx'
 import { useHotkeys } from '../design/use-hotkeys.ts'
 import { formatRelative, formatTime } from '../format.ts'
 import { describeFailure } from '../request-state.ts'
 import { RadarCard, RadarCardSkeleton, type MarkField } from './radar/RadarCard.tsx'
+import { RadarDetail } from './radar/RadarDetail.tsx'
 import {
   CATEGORY_OPTIONS,
   cooldownMinutes,
@@ -18,6 +19,7 @@ import {
   PAGE_SIZE,
   radarPath,
   withMark,
+  type MarkFilter,
   type MarkState,
   type RadarFilters,
   type RadarJob,
@@ -28,6 +30,11 @@ import {
 // openings the API pulls from free public job APIs every two hours. The team marks them (Tandai, Dilamar, a
 // note), shared by the whole workspace and kept in Postgres. Filters live in this component only (no
 // localStorage, nothing in the address).
+//
+// Laid out like its sibling Job Analyzer: the page name is the top bar breadcrumb plus a hidden h1 (no hero);
+// the three views (Semua lowongan, Ditandai, Dilamar) are Radix tabs with their counts; one PageToolbar holds the
+// category (segmented), the source, the search ("/") and Segarkan; then the list head (with the last sync, or
+// what the last Segarkan did, in one reserved line) and compact rows. A row opens the detail sheet.
 
 const PAGE = 'Remote Job Radar'
 /** Teammates' marks show up without a reload. */
@@ -59,6 +66,9 @@ export function Radar() {
   const [busy, setBusy] = useState<Record<string, MarkField>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [announcement, setAnnouncement] = useState('')
+  // The opening shown in the sheet: its id, and the last copy seen (it stays open when a mark drops it from the view).
+  const [openId, setOpenId] = useState<string>()
+  const [openCopy, setOpenCopy] = useState<RadarJob>()
   const [, setTick] = useState(0)
   const request = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -163,6 +173,7 @@ export function Radar() {
       const body = await readJson<MarkState>(response)
       if (!response.ok) throw new Error(describeFailure(response.status, body.error))
       setList((current) => (current.status === 'ready' ? { ...current, data: { ...current.data, jobs: withMark(current.data.jobs, body) } } : current))
+      setOpenCopy((current) => (current?.id === body.id ? { ...current, ...body } : current))
       setAnnouncement(markAnnouncement(job, field, body))
       // Counts (and the Ditandai / Dilamar lists) follow from the server.
       void load(filters, shownRef.current, true)
@@ -181,6 +192,16 @@ export function Radar() {
   // Filters that hide openings (the mark tabs are views, not filters to reset).
   const narrowed = isFiltering({ ...filters, mark: 'all' })
   const empty = data ? emptyText(filters, data.counts.category.all + data.counts.mark.saved + data.counts.mark.applied > 0) : null
+  const onMark = (target: RadarJob, field: MarkField, value: boolean | string | null) => { void mark(target, field, value) }
+
+  // The sheet shows the row as the list has it now; once a mark drops it from the view, the last copy seen.
+  const listed = openId ? data?.jobs.find((job) => job.id === openId) : undefined
+  if (listed && listed !== openCopy) setOpenCopy(listed)
+  const detail = openId ? listed ?? (openCopy?.id === openId ? openCopy : undefined) : undefined
+  const openDetail = (job: RadarJob) => { setOpenCopy(job); setOpenId(job.id) }
+  const closeDetail = useCallback(() => setOpenId(undefined), [])
+  // Back to the row that opened the sheet (it may have been drawn again by a poll since).
+  const returnFocus = useCallback(() => (openId ? document.querySelector<HTMLElement>(`[data-radar-id="${CSS.escape(openId)}"] .ny-radar-row-open`) : null), [openId])
 
   let body
   if (list.status === 'pending') body = <RadarCardSkeleton/>
@@ -188,69 +209,75 @@ export function Radar() {
     body = <StatePanel title="Job Radar belum bisa dimuat" tone="danger" alert
       action={<Button onClick={() => { setList({ status: 'pending' }); void load(filters) }} icon={<RefreshCw {...CONTROL_ICON}/>}>Coba lagi</Button>}>{list.message}</StatePanel>
   } else if (list.data.jobs.length === 0) {
-    body = <div className="ny-list-empty ny-radar-empty">
-      <p className="ny-radar-empty-title">{empty!.title}</p>
-      <p>{empty!.body}</p>
-      {narrowed && <Button variant="ghost" onClick={reset}>Reset filter</Button>}
-    </div>
+    // Nothing because of a filter: the quiet dashed box with "Reset filter" (as Job Analyzer and Tugas Saya);
+    // nothing in this view at all: a state panel.
+    body = narrowed
+      ? <div className="ny-list-empty"><p><strong>{empty!.title}</strong></p><p>{empty!.body}</p><button type="button" className="ny-link-button" onClick={reset}>Reset filter</button></div>
+      : <StatePanel title={empty!.title}>{empty!.body}</StatePanel>
   } else {
     body = <>
       <div className="ny-radar-list" data-loading={loading || undefined}>
-        {list.data.jobs.map((job) => <RadarCard key={job.id} job={job} source={sources.find((source) => source.id === job.source)} busy={busy[job.id]} error={errors[job.id]} onMark={(target, field, value) => { void mark(target, field, value) }}/>)}
+        {list.data.jobs.map((job) => <RadarCard key={job.id} job={job} busy={busy[job.id]} error={errors[job.id]} onMark={onMark} onOpen={openDetail}/>)}
       </div>
       {list.data.nextOffset !== null && <div className="ny-radar-more">
         <Button onClick={() => { void loadMore() }} loading={loadingMore} loadingLabel="Memuat lowongan berikutnya…">Muat lebih banyak</Button>
-        <span className="ny-radar-more-count ny-num">{list.data.jobs.length} dari {list.data.total}</span>
+        <span className="ny-content-count ny-num">{list.data.jobs.length} dari {list.data.total}</span>
       </div>}
     </>
   }
 
   const statusText = list.status === 'pending' ? 'Memuat lowongan…' : announcement || (data ? `${data.total} lowongan ditampilkan.` : '')
+  const syncLine = <p className="ny-radar-sync" data-tone={notice?.tone}>
+    {notice
+      ? <span role="status">{notice.text}</span>
+      : <><Clock {...CARD_ICON}/><span>{synced ? <>Terakhir disinkronkan <span className="ny-num">{formatTime(synced)}</span> ({formatRelative(synced)})</> : list.status === 'pending' ? 'Memuat status sinkronisasi…' : 'Belum pernah disinkronkan.'}{cooldown && <> · Segarkan lagi dalam <span className="ny-num">{cooldown}</span> menit</>}</span></>}
+  </p>
 
   return <div className="ny-page ny-page--radar">
-    <div className="ny-radar-head">
-      <div className="ny-radar-heading">
-        <h1 className="ny-radar-title">{PAGE}</h1>
-        <p className="ny-radar-subtitle">Lowongan remote UI/UX dan Developer dari sumber publik gratis. Penanda Ditandai dan Dilamar dibagi ke seluruh tim.</p>
-        <p className="ny-radar-sync" data-tone={notice?.tone}>
-          {notice
-            ? <span role="status">{notice.text}</span>
-            : <><Clock {...CARD_ICON}/><span>{synced ? <>Terakhir disinkronkan <span className="ny-num">{formatTime(synced)}</span> ({formatRelative(synced)})</> : list.status === 'pending' ? 'Memuat status sinkronisasi…' : 'Belum pernah disinkronkan.'}{cooldown && <span className="ny-radar-cooldown"> · Segarkan lagi dalam <span className="ny-num">{cooldown}</span> menit</span>}</span></>}
-        </p>
-      </div>
-      <Button className="ny-radar-refresh" onClick={() => { void refresh() }} loading={refreshing} loadingLabel="Menyinkronkan radar…" icon={<RefreshCw {...CONTROL_ICON}/>}
-        aria-describedby="ny-radar-refresh-hint">Segarkan</Button>
-      <span id="ny-radar-refresh-hint" className="ny-sr-only">Mengambil lowongan terbaru dari semua sumber. Bisa sekali setiap lima menit.</span>
-    </div>
-
-    <div className="ny-radar-filters">
-      <div className="ny-radar-segment" role="group" aria-label="Kategori">
-        {CATEGORY_OPTIONS.map((option) => <Button key={option.value} pressed={filters.category === option.value} onClick={() => change({ category: option.value })}>
-          <span>{option.label}</span><span className="ny-radar-count ny-num" aria-label={`${data?.counts.category[option.value] ?? 0} lowongan`}>{data ? data.counts.category[option.value] : '–'}</span>
-        </Button>)}
-      </div>
-      <div className="ny-radar-segment" role="group" aria-label="Status penanda">
-        {MARK_OPTIONS.map((option) => <Button key={option.value} pressed={filters.mark === option.value} onClick={() => change({ mark: option.value })}>
-          <span>{option.label}</span><span className="ny-radar-count ny-num" aria-label={`${data?.counts.mark[option.value] ?? 0} lowongan`}>{data ? data.counts.mark[option.value] : '–'}</span>
-        </Button>)}
-      </div>
-      <Select label="Sumber" className="ny-radar-source" value={filters.source} onValueChange={(source) => change({ source })}
-        options={[{ value: 'all', label: 'Semua sumber' }, ...activeSources.map((source) => ({ value: source.id, label: `${source.label} · ${source.count}`, textValue: source.label }))]}/>
-      <div className="ny-radar-search" role="search">
-        <label className="ny-sr-only" htmlFor="ny-radar-search">Cari lowongan</label>
-        <Input id="ny-radar-search" ref={searchRef} wrapperClassName="ny-radar-search-field" type="search" value={query} autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)} placeholder="Cari judul, perusahaan, tag…"
-          leading={<Search {...CONTROL_ICON}/>}
-          trailing={query ? <button type="button" className="ny-input-clear" onClick={() => { setQuery(''); searchRef.current?.focus() }} aria-label="Hapus pencarian"><X {...CARD_ICON}/></button> : <kbd className="ny-kbd ny-pagebar-kbd" aria-hidden="true">/</kbd>}/>
-      </div>
-    </div>
-
-    {list.status === 'ready' && list.stale && <div className="ny-banner" data-tone="warning" role="alert">
-      <span>Gagal memuat ulang Job Radar. Menampilkan data terakhir{data ? <> pukul <span className="ny-num">{formatTime(data.fetchedAt)}</span></> : null}.</span>
-      <button type="button" className="ny-link-button" onClick={() => { void load(filters, shown) }}>Coba lagi</button>
-    </div>}
-
+    <h1 className="ny-sr-only">{PAGE}</h1>
     <p className="ny-sr-only" role="status" aria-live="polite">{statusText}</p>
-    <section className="ny-radar-results" aria-label="Daftar lowongan" aria-busy={list.status === 'pending' || loading || undefined}>{body}</section>
+    <Tabs value={filters.mark} onValueChange={(mark) => change({ mark: mark as MarkFilter })} className="ny-job-tabs">
+      <TabsList aria-label="Status penanda" className="ny-job-tablist">
+        {MARK_OPTIONS.map((option) => <TabsTrigger key={option.value} value={option.value}>
+          {option.label}{data && <><span className="ny-tab-count ny-num">{data.counts.mark[option.value]}</span><span className="ny-sr-only"> lowongan</span></>}
+        </TabsTrigger>)}
+      </TabsList>
+
+      <PageToolbar
+        leading={<>
+          <div className="ny-segmented ny-segmented--compact ny-radar-category" role="group" aria-label="Kategori">
+            {CATEGORY_OPTIONS.map((option) => <Button key={option.value} pressed={filters.category === option.value} onClick={() => change({ category: option.value })}>
+              <span>{option.label}</span>{data && <><span className="ny-tab-count ny-num">{data.counts.category[option.value]}</span><span className="ny-sr-only"> lowongan</span></>}
+            </Button>)}
+          </div>
+          <Select label="Sumber" className="ny-radar-source" value={filters.source} onValueChange={(source) => change({ source })}
+            options={[{ value: 'all', label: 'Semua sumber' }, ...activeSources.map((source) => ({ value: source.id, label: `${source.label} · ${source.count}`, textValue: source.label }))]}/>
+        </>}
+        search={{ id: 'ny-radar-search', value: query, onChange: setQuery, label: 'Cari lowongan', placeholder: 'Cari judul, perusahaan, tag…', inputRef: searchRef, shortcut: true }}
+        actions={<>
+          <Button className="ny-radar-refresh" onClick={() => { void refresh() }} loading={refreshing} loadingLabel="Menyinkronkan radar…" icon={<RefreshCw {...CONTROL_ICON}/>}
+            aria-describedby="ny-radar-refresh-hint">Segarkan</Button>
+          <span id="ny-radar-refresh-hint" className="ny-sr-only">Mengambil lowongan terbaru dari semua sumber. Bisa sekali setiap lima menit.</span>
+        </>}/>
+
+      {list.status === 'ready' && list.stale && <div className="ny-banner" data-tone="warning" role="alert">
+        <span>Gagal memuat ulang Job Radar. Menampilkan data terakhir{data ? <> pukul <span className="ny-num">{formatTime(data.fetchedAt)}</span></> : null}.</span>
+        <button type="button" className="ny-link-button" onClick={() => { void load(filters, shown) }}>Coba lagi</button>
+      </div>}
+
+      {/* One panel per view; only the chosen one is drawn (Radix keeps the others as empty, hidden panels). */}
+      {MARK_OPTIONS.map((option) => <TabsContent key={option.value} value={option.value} className="ny-job-panel">
+        {option.value === filters.mark && <section className="ny-radar-results" aria-labelledby="ny-radar-list-title" aria-busy={list.status === 'pending' || loading || undefined}>
+          <div className="ny-content-list-head">
+            <h2 id="ny-radar-list-title" className="ny-content-panel-title">Daftar lowongan</h2>
+            {syncLine}
+          </div>
+          {body}
+        </section>}
+      </TabsContent>)}
+    </Tabs>
+
+    {detail && <RadarDetail key={detail.id} job={detail} source={sources.find((source) => source.id === detail.source)} busy={busy[detail.id]} error={errors[detail.id]}
+      onMark={onMark} onClose={closeDetail} returnFocus={returnFocus}/>}
   </div>
 }

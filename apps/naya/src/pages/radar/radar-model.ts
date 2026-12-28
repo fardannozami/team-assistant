@@ -65,8 +65,9 @@ export const CATEGORY_OPTIONS: { value: CategoryFilter; label: string }[] = [
   { value: 'uiux', label: 'UI/UX' },
   { value: 'developer', label: 'Developer' },
 ]
+/** The three views of the page (Radix tabs); "Semua lowongan" so it never reads as the category's "Semua". */
 export const MARK_OPTIONS: { value: MarkFilter; label: string }[] = [
-  { value: 'all', label: 'Semua' },
+  { value: 'all', label: 'Semua lowongan' },
   { value: 'saved', label: 'Ditandai' },
   { value: 'applied', label: 'Dilamar' },
 ]
@@ -115,6 +116,17 @@ export function locationText(location: string | null): string {
   const text = (location ?? '').trim()
   if (!text || /^(remote|anywhere|worldwide)$/i.test(text)) return 'Remote'
   return /\bremote\b/i.test(text) ? text : `Remote · ${text}`
+}
+
+/**
+ * Who marked an opening last, for the row and the detail: "Dilamar" wins over "Ditandai"; a note alone reads
+ * "Catatan". Null while nobody marked it (or the API sent no name).
+ */
+export function markedBy(job: Pick<RadarJob, 'saved' | 'applied' | 'note' | 'markedByName'>): { kind: 'applied' | 'saved' | 'note'; label: string; name: string } | null {
+  if (!job.markedByName || !(job.saved || job.applied || job.note)) return null
+  if (job.applied) return { kind: 'applied', label: 'Dilamar', name: job.markedByName }
+  if (job.saved) return { kind: 'saved', label: 'Ditandai', name: job.markedByName }
+  return { kind: 'note', label: 'Catatan', name: job.markedByName }
 }
 
 /** Whole minutes (rounded up) until a refresh may run again; null when it may now. */
