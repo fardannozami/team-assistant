@@ -255,10 +255,19 @@ describe.skipIf(!url)("job radar", () => {
     expect(saved.jobs).toMatchObject([{ id: designer, isActive: false, saved: true, applied: true }]);
     expect(saved.counts.mark).toEqual({ all: 5, saved: 1, applied: 1 });
 
-    // Past the retention period: the unmarked inactive one is deleted, the marked one stays.
-    await db.update(schema.nayaRadarJobs).set({ lastSeenAt: new Date(Date.now() - 40 * 86_400_000) }).where(drizzle.eq(schema.nayaRadarJobs.isActive, false));
+    // Unseen for 10 days: kept, within the default 14-day retention.
+    await db.update(schema.nayaRadarJobs).set({ lastSeenAt: new Date(Date.now() - 10 * 86_400_000) }).where(drizzle.eq(schema.nayaRadarJobs.isActive, false));
     await age(180);
-    const later = await (await sync()).json();
+    expect((await (await sync()).json()).purged).toBe(0);
+    // NAYA_RADAR_RETENTION_DAYS=7: past it, the unmarked inactive one is deleted, the marked one stays.
+    process.env.NAYA_RADAR_RETENTION_DAYS = "7";
+    let later: { purged: number };
+    try {
+      await age(180);
+      later = await (await sync()).json();
+    } finally {
+      delete process.env.NAYA_RADAR_RETENTION_DAYS;
+    }
     expect(later.purged).toBe(1);
     const left = await db.select({ id: schema.nayaRadarJobs.id }).from(schema.nayaRadarJobs).where(drizzle.inArray(schema.nayaRadarJobs.id, [designer, wwr]));
     expect(left.map((row: { id: string }) => row.id)).toEqual([designer]);

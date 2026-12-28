@@ -17,11 +17,25 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** A scheduled run skips a source read less than this long ago (the worker runs every two hours). */
 export const RADAR_SCHEDULE_FLOOR_MS = 90 * MINUTE;
-/** An inactive opening nobody marked is deleted after this long. */
-export const RADAR_RETENTION_DAYS = 30;
+/** An inactive opening nobody marked is deleted after this long, unless NAYA_RADAR_RETENTION_DAYS says otherwise. */
+export const RADAR_RETENTION_DAYS = 14;
+/** The longest NAYA_RADAR_RETENTION_DAYS taken (ten years); a larger value is cut to it. */
+export const RADAR_RETENTION_DAYS_MAX = 3650;
 /** An opening no source listed for this long is inactive, even if its source kept failing or was removed. */
 export const RADAR_UNSEEN_DAYS = 7;
 const UPSERT_CHUNK = 100;
+
+/**
+ * How many days an inactive opening nobody marked is kept: NAYA_RADAR_RETENTION_DAYS, a whole number of days
+ * from 1 (at most RADAR_RETENTION_DAYS_MAX). Empty, zero or not a whole number: RADAR_RETENTION_DAYS. Read on
+ * every sync, so a new value applies once the API restarts with it.
+ */
+export function radarRetentionDays(value: string | undefined = process.env.NAYA_RADAR_RETENTION_DAYS): number {
+  const text = value?.trim() ?? "";
+  if (!/^\d+$/.test(text)) return RADAR_RETENTION_DAYS;
+  const days = Number(text);
+  return days < 1 ? RADAR_RETENTION_DAYS : Math.min(days, RADAR_RETENTION_DAYS_MAX);
+}
 
 export type RadarTrigger = "schedule" | "manual";
 
@@ -251,7 +265,7 @@ async function runSync(db: Db, options: RadarSyncOptions): Promise<RadarSyncRepo
     .where(
       and(
         eq(nayaRadarJobs.isActive, false),
-        lt(nayaRadarJobs.lastSeenAt, new Date(now.getTime() - RADAR_RETENTION_DAYS * DAY)),
+        lt(nayaRadarJobs.lastSeenAt, new Date(now.getTime() - radarRetentionDays() * DAY)),
         notExists(db.select({ one: sql`1` }).from(nayaRadarMarks).where(eq(nayaRadarMarks.jobId, nayaRadarJobs.id))),
       ),
     )
