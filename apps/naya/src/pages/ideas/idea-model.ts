@@ -9,6 +9,10 @@ export const IDEA_MAX = 4000
 export const TARGET_MIN = 3
 export const TARGET_MAX = 1000
 
+export interface IdeaDraft { idea: string; target: string }
+export const EMPTY_DRAFT: IdeaDraft = { idea: '', target: '' }
+export const IDEA_FORM_LEAD = 'Dewan marketing simulasi menilai apakah ide ini bakal laku di target market Anda, dan apa yang perlu diuji dulu.'
+
 /** A row of the list; `idea` and `target` are cut short there. */
 export interface IdeaSummary {
   id: string
@@ -39,7 +43,31 @@ export const IDEA_STATUS_META: Record<NayaIdeaStatus, { label: string; tone: Bad
   failed: { label: 'Gagal', tone: 'danger' },
 }
 
-export function verdictOf(score: number): { label: string; tone: BadgeTone } {
-  if (score >= 70) return { label: 'Berpotensi laku', tone: 'success' }
-  return score >= 45 ? { label: 'Perlu validasi', tone: 'warning' } : { label: 'Sulit laku', tone: 'danger' }
+export function verdictOf(score: number): { key: 'laku' | 'validasi' | 'sulit'; label: string; tone: BadgeTone } {
+  if (score >= 70) return { key: 'laku', label: 'Berpotensi laku', tone: 'success' }
+  return score >= 45 ? { key: 'validasi', label: 'Perlu validasi', tone: 'warning' } : { key: 'sulit', label: 'Sulit laku', tone: 'danger' }
+}
+
+/* ---------- The category filter over the list ---------- */
+
+export type IdeaCategory = 'laku' | 'validasi' | 'sulit' | 'proses' | 'gagal'
+/** `optional` ones are offered only while there is something in them. */
+export const IDEA_CATEGORIES: { key: IdeaCategory; label: string; tone: BadgeTone; optional?: boolean }[] = [
+  { key: 'laku', label: 'Berpotensi laku', tone: 'success' },
+  { key: 'validasi', label: 'Perlu validasi', tone: 'warning' },
+  { key: 'sulit', label: 'Sulit laku', tone: 'danger' },
+  { key: 'proses', label: 'Diproses', tone: 'info', optional: true },
+  { key: 'gagal', label: 'Gagal', tone: 'neutral', optional: true },
+]
+
+/** Every check is in exactly one category. */
+export function categoryOf(check: Pick<IdeaSummary, 'status' | 'score'>): IdeaCategory {
+  if (isPending(check)) return 'proses'
+  return check.status === 'done' && check.score !== null ? verdictOf(check.score).key : 'gagal'
+}
+
+/** The checks whose idea or target holds every word typed. */
+export function searchIdeas(checks: IdeaSummary[], query: string): IdeaSummary[] {
+  const words = query.toLocaleLowerCase('id-ID').split(/\s+/).filter(Boolean)
+  return checks.filter((check) => { const text = `${check.idea} ${check.target}`.toLocaleLowerCase('id-ID'); return words.every((word) => text.includes(word)) })
 }

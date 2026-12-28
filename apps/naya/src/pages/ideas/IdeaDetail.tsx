@@ -10,6 +10,7 @@ import { Markdown } from '../../markdown.tsx'
 import { usePolling } from '../../polling.ts'
 import { describeFailure } from '../../request-state.ts'
 import { IDEA_STATUS_META, isPending, verdictOf, type IdeaCheck, type IdeaSummary } from './idea-model.ts'
+import { ScoreRing } from './ScoreRing.tsx'
 
 /** One check in the same side sheet as Job Analyzer: the council's outcome, with the idea and target beside it. */
 export function IdeaDetail({ id, summary, onClose, onChanged, returnFocus }: {
@@ -68,9 +69,9 @@ export function IdeaDetail({ id, summary, onClose, onChanged, returnFocus }: {
   const run = base && base.status !== 'done' ? IDEA_STATUS_META[base.status] : undefined
   const crumb = base ? ['Cek Laku', base.createdBy ?? 'Tanpa nama', formatDateTime(base.createdAt)].join(' · ') : 'Cek Laku'
 
-  const meta = base && <div className="ny-job-head-badges">
-    {run && <Badge tone={run.tone} icon={base.status === 'running' ? <LoaderCircle {...CARD_ICON} className="ny-spin"/> : undefined}>{run.label}</Badge>}
-    {verdict && <Badge tone={verdict.tone}><span className="ny-num">{base.score}/100</span> · {verdict.label}</Badge>}
+  // The score itself leads the body; the header only says what is still going on.
+  const meta = base && run && <div className="ny-job-head-badges">
+    <Badge tone={run.tone} icon={base.status === 'running' ? <LoaderCircle {...CARD_ICON} className="ny-spin"/> : undefined}>{run.label}</Badge>
   </div>
   const actions = check && <>
     {settled && <Button className="ny-job-head-action" aria-label="Cek ulang" icon={<RotateCcw {...CONTROL_ICON}/>} disabled={busy} onClick={() => void retry()}><span className="ny-job-head-label">Cek ulang</span></Button>}
@@ -88,15 +89,16 @@ export function IdeaDetail({ id, summary, onClose, onChanged, returnFocus }: {
       {check.status === 'running' && <p className="ny-banner" role="status"><LoaderCircle {...CONTROL_ICON} className="ny-spin"/><span>Claude Code sedang meriset pasar dan menggelar sidang sejak {formatDateTime(check.startedAt ?? undefined)}. Paling lama 15 menit.</span></p>}
       {check.status === 'failed' && <p className="ny-banner" data-tone="danger" role="alert"><TriangleAlert {...CONTROL_ICON}/><span>{check.error || 'Cek gagal.'}</span></p>}
       {error && !confirming && <p className="ny-form-error" role="alert">{error}</p>}
-      {check.summary && <section className="ny-section" aria-labelledby="ny-idea-summary-title">
-        <h3 id="ny-idea-summary-title" className="ny-section-title">Kesimpulan</h3>
+      {check.summary && <section className="ny-idea-hero" data-tone={verdict?.tone} aria-labelledby="ny-idea-summary-title">
+        {verdict && <ScoreRing score={check.score!} tone={verdict.tone} large/>}
+        <h3 id="ny-idea-summary-title" className="ny-idea-hero-title">{verdict?.label ?? 'Kesimpulan'}{verdict && <span className="ny-idea-hero-score">Skor <span className="ny-num">{check.score}/100</span></span>}</h3>
         <p>{check.summary}</p>
       </section>}
       {check.criteria.length > 0 && <section className="ny-section" aria-labelledby="ny-idea-criteria-title">
         <h3 id="ny-idea-criteria-title" className="ny-section-title">Skor per aspek</h3>
         {capped && fatal.length > 0 && <div className="ny-note"><TriangleAlert {...CARD_ICON}/><p>Skor total dibatasi {check.score} karena ada kelemahan mendasar di: {fatal.map((item) => item.name.toLowerCase()).join(', ')}. Nilai aspek lain tidak bisa menutupinya.</p></div>}
-        <ul className="ny-bars ny-job-criteria">{check.criteria.map((item) => <li key={item.name} className="ny-bar-row">
-          <span className="ny-bar-label">{item.name}</span>
+        <ul className="ny-bars ny-idea-aspects">{check.criteria.map((item) => <li key={item.name} className="ny-bar-row" data-fatal={item.fatal || undefined}>
+          <span className="ny-bar-label">{item.name}{item.fatal && <Badge tone="danger">Kelemahan mendasar</Badge>}</span>
           <span className="ny-bar-value ny-num">{item.score}/{item.max}</span>
           <span className="ny-bar-track" aria-hidden="true"><span className="ny-bar-fill" style={{ width: `${Math.round((item.score / item.max) * 100)}%` }}/></span>
           {item.reason && <span className="ny-bar-note">{item.reason}</span>}

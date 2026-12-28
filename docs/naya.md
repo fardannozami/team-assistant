@@ -169,7 +169,7 @@ Owner, Admin and PM get a **Job Analyzer** page for freelance job posts (Upwork,
 
 ## Cek Laku
 
-Owner, Admin and PM get a **Cek Laku** page (`#/ideas`, `NAYA_VIEWS.ideas`): type an idea and its target market, and a simulated marketing council says how likely it is to sell.
+Owner, Admin and PM get a **Cek Laku** page (`#/ideas`, `NAYA_VIEWS.ideas`): type an idea and its target market, and a simulated marketing council says how likely it is to sell. The results can be searched and filtered by category (likely to sell, validate first, hard to sell, and in progress or failed while there are any); below 1024px they come first and the form opens in a dialog.
 
 - **Queue:** `naya_idea_checks`, at most 5 waiting or running per workspace. A check that failed or finished can be run again.
 - **Engine:** [`claude-worker/discuss.py`](../claude-worker/README.md#cek-laku) on the host long-polls `GET /naya/ideas/next` with the internal token and runs Claude Code with the vendored `marketing-council` skill. Claude may search and read the web for market evidence, and has no shell or files.

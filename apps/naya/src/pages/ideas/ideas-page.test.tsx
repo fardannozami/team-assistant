@@ -37,8 +37,8 @@ const click = async (element: HTMLElement | null | undefined) => { expect(elemen
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].filter((node) => node.textContent?.trim() === label).at(-1)
 async function type(id: string, value: string) {
   await act(async () => {
-    const element = document.getElementById(id) as HTMLTextAreaElement
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, value)
+    const element = document.getElementById(id) as HTMLTextAreaElement | HTMLInputElement
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')!.set!.call(element, value)
     element.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
@@ -92,6 +92,48 @@ describe('Cek Laku page', { timeout: 20_000 }, () => {
     await mount([{ ...DONE, score: 34, criteria: [aspects[1]!, { ...aspects[0]!, score: 30 }] }])
     await click(document.querySelector<HTMLElement>('[data-idea-id="i1"]'))
     expect(text()).not.toContain('Skor total dibatasi')
+  })
+
+  it('filters by category with counts, searches, and shows everything again after a new idea', async () => {
+    const row = (id: string, idea: string, over: Partial<IdeaCheck>): IdeaCheck => ({ ...DONE, id, idea, ...over })
+    await mount([row('i1', 'Kopi literan', { score: 58 }), row('i2', 'Katering kantor', { score: 70 }), row('i3', 'Kursus mahal', { score: 44 }), row('i4', 'Kopi gerobak', { score: 45 }), row('i5', 'Jasa rusak', { status: 'failed', score: null, error: 'Waktu habis.' })])
+    const shown = () => [...document.querySelectorAll<HTMLElement>('[data-idea-id]')].map((node) => node.dataset.ideaId)
+    const filters = () => [...document.querySelectorAll<HTMLButtonElement>('.ny-idea-filter')]
+    const filter = (label: string) => filters().find((node) => node.textContent?.startsWith(label))
+    expect(filters().map((node) => node.textContent)).toEqual(['Semua 5', 'Berpotensi laku 1', 'Perlu validasi 2', 'Sulit laku 1', 'Gagal 1'])
+    await click(filter('Sulit laku'))
+    expect(filter('Sulit laku')!.getAttribute('aria-pressed')).toBe('true')
+    expect(shown()).toEqual(['i3'])
+    await click(filter('Perlu validasi'))
+    expect(shown()).toEqual(['i1', 'i4'])
+    await type('ny-idea-search', 'gerobak KOPI')
+    expect(shown()).toEqual(['i4'])
+    expect(filter('Semua')!.textContent).toBe('Semua 1')
+    await click(filter('Gagal'))
+    expect(text()).toContain('Tidak ada ide yang cocok.')
+    await click(button('Tampilkan semua'))
+    expect(shown()).toHaveLength(5)
+    await click(filter('Gagal'))
+    await type('ny-idea-text', 'Ide yang baru sekali')
+    await type('ny-idea-target', 'Kantor kecil')
+    await click(button('Cek laku'))
+    expect(shown()).toHaveLength(5)
+  })
+
+  it('puts the results first on a small screen; the form opens in a dialog and keeps its draft', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    await mount()
+    expect(document.getElementById('ny-idea-text')).toBeNull()
+    await click(button('Cek ide baru'))
+    await type('ny-idea-text', 'Kopi literan langganan')
+    await click(document.querySelector<HTMLElement>('[aria-label="Tutup formulir"]'))
+    expect(document.getElementById('ny-idea-text')).toBeNull()
+    await click(button('Cek ide baru'))
+    expect((document.getElementById('ny-idea-text') as HTMLTextAreaElement).value).toBe('Kopi literan langganan')
+    await type('ny-idea-target', 'Kantor kecil')
+    await click(button('Cek laku'))
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Perlu bukti mau bayar.')
   })
 
   it('says why a check failed, that there is nothing yet, and that the list did not load', async () => {
