@@ -101,7 +101,7 @@ ideasApi.post("/:id/answer", ...daemon, async (c) => {
   const answer = parseWith(nayaIdeaAnswerSchema, await c.req.json());
   const values = answer.status === "failed"
     ? { status: "failed", error: answer.error }
-    : { status: "done", error: null, score: answer.score, summary: answer.summary, advisors: answer.advisors, report: answer.report };
+    : { status: "done", error: null, score: answer.score, criteria: answer.criteria, summary: answer.summary, advisors: answer.advisors, report: answer.report };
   const saved = await db
     .update(nayaIdeaChecks)
     .set({ ...values, finishedAt: new Date() })

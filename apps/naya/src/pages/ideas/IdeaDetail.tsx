@@ -77,6 +77,10 @@ export function IdeaDetail({ id, summary, onClose, onChanged, returnFocus }: {
     {check.status !== 'running' && <Button variant="danger" className="ny-job-head-action" aria-label="Hapus cek" icon={<Trash2 {...CONTROL_ICON}/>} disabled={busy} onClick={() => { setError(undefined); setConfirming(true) }}><span className="ny-job-head-label">Hapus</span></Button>}
   </>
 
+  // Said only when it changed the total; otherwise the aspects simply add up to it.
+  const fatal = check?.criteria.filter((item) => item.fatal) ?? []
+  const capped = check?.score != null && check.criteria.reduce((sum, item) => sum + item.score, 0) > check.score
+
   let main
   if (check) {
     main = <div className="ny-drawer-main ny-job-main">
@@ -87,6 +91,16 @@ export function IdeaDetail({ id, summary, onClose, onChanged, returnFocus }: {
       {check.summary && <section className="ny-section" aria-labelledby="ny-idea-summary-title">
         <h3 id="ny-idea-summary-title" className="ny-section-title">Kesimpulan</h3>
         <p>{check.summary}</p>
+      </section>}
+      {check.criteria.length > 0 && <section className="ny-section" aria-labelledby="ny-idea-criteria-title">
+        <h3 id="ny-idea-criteria-title" className="ny-section-title">Skor per aspek</h3>
+        {capped && fatal.length > 0 && <div className="ny-note"><TriangleAlert {...CARD_ICON}/><p>Skor total dibatasi {check.score} karena ada kelemahan mendasar di: {fatal.map((item) => item.name.toLowerCase()).join(', ')}. Nilai aspek lain tidak bisa menutupinya.</p></div>}
+        <ul className="ny-bars ny-job-criteria">{check.criteria.map((item) => <li key={item.name} className="ny-bar-row">
+          <span className="ny-bar-label">{item.name}</span>
+          <span className="ny-bar-value ny-num">{item.score}/{item.max}</span>
+          <span className="ny-bar-track" aria-hidden="true"><span className="ny-bar-fill" style={{ width: `${Math.round((item.score / item.max) * 100)}%` }}/></span>
+          {item.reason && <span className="ny-bar-note">{item.reason}</span>}
+        </li>)}</ul>
       </section>}
       {check.report && <section className="ny-section" aria-labelledby="ny-idea-report-title">
         <div className="ny-content-block-head">

@@ -1,4 +1,4 @@
-import type { NayaIdeaStatus } from '@repo/shared'
+import type { NayaIdeaCriterion, NayaIdeaStatus } from '@repo/shared'
 import type { BadgeTone } from '../../components/ny-ui/index.ts'
 
 // Cek Laku: shapes from the API (/naya/ideas) and the words the page shows for them. The limits and score bands
@@ -22,6 +22,8 @@ export interface IdeaSummary {
 }
 export interface IdeaCheck extends IdeaSummary {
   summary: string | null
+  /** Empty for a check from before the score was split. */
+  criteria: NayaIdeaCriterion[]
   advisors: string[]
   report: string | null
   startedAt: string | null

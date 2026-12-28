@@ -22,7 +22,7 @@ describe.skipIf(!url)("cek laku", () => {
   const tokens: Record<string, string> = {};
   const workspaces: string[] = [];
   const input = { idea: "Kopi literan langganan untuk kantor", target: "Kantor kecil di Surabaya" };
-  const outcome = { status: "done", score: 58, summary: "Perlu validasi.", advisors: ["April Dunford"], report: "## Sidang" };
+  const outcome = { status: "done", score: 58, criteria: [{ name: "Permintaan pasar", score: 25, max: 30, reason: "Sudah banyak yang membayar.", fatal: false }], summary: "Perlu validasi.", advisors: ["April Dunford"], report: "## Sidang" };
 
   const req = (who: string, path: string, method = "GET", body?: unknown) =>
     app.request(`/naya/ideas${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "content-type": "application/json", authorization: `Bearer ${tokens[who]}` } });

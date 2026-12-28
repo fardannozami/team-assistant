@@ -168,9 +168,24 @@ This run is headless, which settles what the skill would otherwise ask:
 Write everything in Indonesian (plain, direct, no jargon where a common word exists), headings included.
 
 Answer fields:
-- score: 0-100, how likely the idea as described is to sell to this target market. 70+ likely to sell,
-  45-69 promising but must be validated first, under 45 hard to sell as it stands. Be critical: no
-  benefit of the doubt for missing evidence.
+- criteria: five separate judgements, each with a whole-number score and a one-sentence reason naming
+  the evidence. Code adds them up: a total of 70+ reads as likely to sell, 45-69 as validate first,
+  under 45 as hard to sell. Do not aim for a total, and do not state one in summary or report.
+    demand (0-30): do people like this target already spend money or effort on this need, by any
+      provider? Judge the need, not this product. 25-30 many already pay for it; 15-20 the need is
+      clear but paying is unproven; 0-8 little sign of the need.
+    difference (0-20): is there a reason to pick this over the alternatives? 16-20 clear and hard to
+      copy; 8-12 a modest edge, or as good as the others; 0-4 clearly worse than what they have.
+    payment (0-15): does the price fit what this target can and does pay? 12-15 in line with proven
+      spending; 6-9 unclear or at the high end; 0-3 beyond their means or against a free equal.
+    margin (0-20): does a sale leave money after delivery and winning the customer? 16-20 clearly;
+      8-12 plausible but tight or unknown; 0-4 likely a loss on each sale.
+    reach (0-15): can a small team find and win these buyers cheaply? 12-15 known, concentrated
+      channels or customers already coming; 6-9 possible but crowded; 0-3 no evident way.
+  Use the whole range. Count a weakness once, in the aspect it belongs to: strong competitors lower
+  difference, not demand (they prove demand). Missing evidence means the middle of the range and a
+  reason that says so, not a low score. Results the idea states about itself (customers, sales) count
+  as claims: give them weight, and say they are unverified.
 - summary: 2-3 plain sentences: the verdict, the main reason, the biggest risk.
 - advisors: names of the seated advisors.
 - report: the session in Markdown, in the skill's output format and order, with its simulation label
@@ -178,15 +193,38 @@ Answer fields:
   validation steps with a pass/fail threshold each, and the tripwire. Leave out "Execute with" (the
   reader has no skills to hand off to). End with a "Sumber" list of the links used."""
 
+# (key in Claude's answer, name on the page, most points, top of the lowest band in IDEA_SYSTEM); the
+# points together make 100. An aspect in its lowest band (nobody needs it, every sale loses money) is
+# one the others cannot make up for: the total then stays under "validate first".
+IDEA_CRITERIA = [
+    ("demand", "Permintaan pasar", 30, 8),
+    ("difference", "Pembeda dari pesaing", 20, 4),
+    ("payment", "Kemampuan bayar", 15, 3),
+    ("margin", "Untung per penjualan", 20, 4),
+    ("reach", "Kemudahan menjangkau pembeli", 15, 3),
+]
+FATAL_CAP = 44
+
 IDEA_SCHEMA = {
     "type": "object",
     "properties": {
-        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "criteria": {
+            "type": "object",
+            "properties": {
+                key: {
+                    "type": "object",
+                    "properties": {"score": {"type": "integer", "minimum": 0, "maximum": top}, "reason": {"type": "string"}},
+                    "required": ["score", "reason"],
+                }
+                for key, _, top, _ in IDEA_CRITERIA
+            },
+            "required": [key for key, _, _, _ in IDEA_CRITERIA],
+        },
         "summary": {"type": "string"},
         "advisors": {"type": "array", "items": {"type": "string"}},
         "report": {"type": "string"},
     },
-    "required": ["score", "summary", "advisors", "report"],
+    "required": ["criteria", "summary", "advisors", "report"],
 }
 
 
@@ -203,14 +241,27 @@ def utf16_cut(text: str, limit: int) -> str:
     return text.encode("utf-16-le", errors="ignore")[:limit * 2].decode("utf-16-le", errors="ignore")
 
 
+def score_idea(answer: dict) -> tuple[int, list[dict]]:
+    """The total and its aspects, from Claude's separate judgements."""
+    criteria = []
+    for key, name, top, fatal in IDEA_CRITERIA:
+        points = max(0, min(top, int(answer[key]["score"])))
+        criteria.append({"name": name, "max": top, "score": points, "fatal": points <= fatal,
+                         "reason": utf16_cut(str(answer[key]["reason"]), 600)})
+    total = sum(item["score"] for item in criteria)
+    return (min(total, FATAL_CAP) if any(item["fatal"] for item in criteria) else total), criteria
+
+
 def answer_idea(check: dict) -> None:
     started = time.time()
     try:
         prompt = f"<idea>\n{check['idea']}\n</idea>\n\n<target>\n{check['target']}\n</target>"
         data = claude(council_system(), prompt, IDEA_SCHEMA, IDEA_MODEL, IDEA_TIMEOUT, web=True)
+        score, criteria = score_idea(data["criteria"])
         body = {
             "status": "done",
-            "score": max(0, min(100, int(data["score"]))),
+            "score": score,
+            "criteria": criteria,
             "summary": utf16_cut(str(data["summary"]), 2000),
             "advisors": [utf16_cut(str(name).strip(), 80) for name in data["advisors"] if str(name).strip()][:12],
             "report": utf16_cut(str(data["report"]), 60000),

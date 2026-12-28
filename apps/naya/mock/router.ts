@@ -533,11 +533,11 @@ const findIdea = (context: Context) => {
   if (!check) throw new W.HttpError(404, 'Cek tidak ditemukan.')
   return check
 }
-on('GET', 'ideas', (context) => { sees(context, 'ideas'); return json({ checks: W.world.ideas.map((check) => omit(check, ['summary', 'advisors', 'report', 'startedAt', 'finishedAt'])), fetchedAt: now() }) })
+on('GET', 'ideas', (context) => { sees(context, 'ideas'); return json({ checks: W.world.ideas.map((check) => omit(check, ['summary', 'criteria', 'advisors', 'report', 'startedAt', 'finishedAt'])), fetchedAt: now() }) })
 on('POST', 'ideas', (context) => {
   sees(context, 'ideas')
   const input = checked(nayaIdeaSchema, context.body)
-  const check = { id: W.uuid(), ...input, status: 'queued' as const, error: null, score: null, summary: null, advisors: [], report: null, createdAt: now(), startedAt: null, finishedAt: null, createdBy: context.persona.name }
+  const check = { id: W.uuid(), ...input, status: 'queued' as const, error: null, score: null, criteria: [], summary: null, advisors: [], report: null, createdAt: now(), startedAt: null, finishedAt: null, createdBy: context.persona.name }
   W.world.ideas.unshift(check)
   W.runIdea(W.world.ideas[0]!)
   return json({ id: check.id }, 201)

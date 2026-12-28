@@ -649,6 +649,13 @@ export const VIDEO_SETTINGS: VideoSettings = {
 
 export const IDEA_RESULT = {
   score: 58,
+  criteria: [
+    { name: 'Permintaan pasar', score: 22, max: 30, reason: 'Klinik sudah membayar aplikasi yang memuat pengingat.', fatal: false },
+    { name: 'Pembeda dari pesaing', score: 7, max: 20, reason: 'Pengingat sudah menjadi fitur bawaan pesaing.', fatal: false },
+    { name: 'Kemampuan bayar', score: 11, max: 15, reason: 'Harganya setara langganan yang sudah biasa dibayar.', fatal: false },
+    { name: 'Untung per penjualan', score: 9, max: 20, reason: 'Biaya pesan belum diketahui.', fatal: false },
+    { name: 'Kemudahan menjangkau pembeli', score: 9, max: 15, reason: 'Pemilik klinik mudah ditemukan, tetapi sering ditawari.', fatal: false },
+  ],
   summary: 'Masalahnya nyata dan target mudah dijangkau, tetapi alternatif gratis sudah banyak. Risiko terbesar: calon pembeli belum terbukti mau membayar bulanan.',
   advisors: ['April Dunford', 'Alex Hormozi', 'Byron Sharp'],
   report: `> Sidang simulasi: setiap pendapat disusun dari kerangka yang dipublikasikan penasihat, bukan ulasan asli mereka.
@@ -673,9 +680,9 @@ const ideaSeed = (n: number, idea: string, target: string, hours: number, over: 
 })
 export const initialIdeas = (): IdeaCheck[] => [
   ideaSeed(501, 'Aplikasi pengingat jadwal kontrol pasien lewat WhatsApp, Rp299 ribu per bulan', 'Pemilik klinik gigi 1–3 cabang di kota besar', 5),
-  ideaSeed(502, 'Paket desain landing page 3 hari dengan harga tetap', 'Startup SaaS tahap awal di Asia Tenggara', 30, { score: 78 }),
-  ideaSeed(503, 'Kursus Figma premium Rp5 juta', 'Pelajar SMA', 52, { score: 24 }),
-  ideaSeed(504, 'Langganan maintenance website bulanan', 'UMKM kuliner', 70, { status: 'failed', error: 'Waktu habis: lebih dari 15 menit.', score: null, summary: null, advisors: [], report: null }),
+  ideaSeed(502, 'Paket desain landing page 3 hari dengan harga tetap', 'Startup SaaS tahap awal di Asia Tenggara', 30, { score: 78, criteria: [] }),
+  ideaSeed(503, 'Kursus Figma premium Rp5 juta', 'Pelajar SMA', 52, { score: 24, criteria: [] }),
+  ideaSeed(504, 'Langganan maintenance website bulanan', 'UMKM kuliner', 70, { status: 'failed', error: 'Waktu habis: lebih dari 15 menit.', score: null, criteria: [], summary: null, advisors: [], report: null }),
 ]
 
 /* ---------- Job Analyzer ---------- */

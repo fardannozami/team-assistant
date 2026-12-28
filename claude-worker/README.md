@@ -175,6 +175,11 @@ target market; `discuss.py` mengambilnya lewat `GET /naya/ideas/next`, lalu Clau
 dewan marketing dengan skill `marketing-council` dan mengirim skor, ringkasan, dan laporan lengkap ke
 `POST /naya/ideas/<id>/answer`. Batas waktunya 15 menit.
 
+Claude menilai lima aspek secara terpisah (permintaan pasar 30, pembeda 20, kemampuan bayar 15, untung
+per penjualan 20, kemudahan menjangkau pembeli 15); `discuss.py` yang menjumlahkannya menjadi skor.
+Bila satu aspek jatuh di pita terendah (mis. tiap penjualan rugi), totalnya dibatasi 44 (*Sulit laku*).
+Bobotnya ada di `IDEA_CRITERIA`, patokan nilainya di `IDEA_SYSTEM`.
+
 - `NAYA_IDEA_MODEL`, default `sonnet`.
 - `NAYA_IDEA_PARALLEL`, default 1.
 

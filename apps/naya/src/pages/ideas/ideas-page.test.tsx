@@ -11,7 +11,7 @@ testEnvironment.IS_REACT_ACT_ENVIRONMENT = true
 
 const DONE: IdeaCheck = {
   id: 'i1', idea: 'Kopi literan langganan', target: 'Kantor kecil di Surabaya', status: 'done', error: null, score: 58, createdAt: '2026-12-28T03:00:00.000Z', createdBy: 'Raka',
-  summary: 'Perlu bukti mau bayar.', advisors: ['April Dunford', 'Byron Sharp'], report: '## Kesimpulan ketua\nUji ke 10 kantor.', startedAt: null, finishedAt: null,
+  summary: 'Perlu bukti mau bayar.', criteria: [{ name: 'Permintaan pasar', score: 25, max: 30, reason: 'Sudah banyak yang membayar.', fatal: false }], advisors: ['April Dunford', 'Byron Sharp'], report: '## Kesimpulan ketua\nUji ke 10 kantor.', startedAt: null, finishedAt: null,
 }
 let calls: { method: string; path: string; body?: unknown }[] = []
 let root: Root | undefined
@@ -72,7 +72,7 @@ describe('Cek Laku page', { timeout: 20_000 }, () => {
     await mount()
     await click(document.querySelector<HTMLElement>('[data-idea-id="i1"]'))
     const sheet = document.querySelector('[role="dialog"]')!
-    for (const part of ['58/100', 'Perlu validasi', 'Perlu bukti mau bayar.', 'Uji ke 10 kantor.', 'April Dunford, Byron Sharp', 'Kantor kecil di Surabaya']) expect(sheet.textContent).toContain(part)
+    for (const part of ['58/100', 'Skor per aspek', '25/30', 'Sudah banyak yang membayar.', 'Perlu validasi', 'Perlu bukti mau bayar.', 'Uji ke 10 kantor.', 'April Dunford, Byron Sharp', 'Kantor kecil di Surabaya']) expect(sheet.textContent).toContain(part)
     await click(document.querySelector<HTMLElement>('[aria-label="Cek ulang"]'))
     expect(calls).toContainEqual({ method: 'POST', path: 'ideas/i1/retry', body: {} })
     await click(document.querySelector<HTMLElement>('[aria-label="Hapus cek"]'))
@@ -82,8 +82,20 @@ describe('Cek Laku page', { timeout: 20_000 }, () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  it('explains a total held down by one fatal aspect, and only then', async () => {
+    const aspects = [{ name: 'Permintaan pasar', score: 30, max: 30, reason: '', fatal: false }, { name: 'Untung per penjualan', score: 4, max: 20, reason: '', fatal: true }, { name: 'Kemampuan bayar', score: 15, max: 15, reason: '', fatal: false }]
+    await mount([{ ...DONE, score: 44, criteria: aspects }])
+    await click(document.querySelector<HTMLElement>('[data-idea-id="i1"]'))
+    expect(text()).toContain('Skor total dibatasi 44 karena ada kelemahan mendasar di: untung per penjualan.')
+    act(() => root!.unmount())
+    document.body.replaceChildren()
+    await mount([{ ...DONE, score: 34, criteria: [aspects[1]!, { ...aspects[0]!, score: 30 }] }])
+    await click(document.querySelector<HTMLElement>('[data-idea-id="i1"]'))
+    expect(text()).not.toContain('Skor total dibatasi')
+  })
+
   it('says why a check failed, that there is nothing yet, and that the list did not load', async () => {
-    await mount([{ ...DONE, status: 'failed', error: 'Waktu habis.', score: null, summary: null, report: null, advisors: [] }])
+    await mount([{ ...DONE, status: 'failed', error: 'Waktu habis.', score: null, summary: null, report: null, advisors: [], criteria: [] }])
     expect(text()).toContain('Waktu habis.')
     act(() => root!.unmount())
     await mount([])

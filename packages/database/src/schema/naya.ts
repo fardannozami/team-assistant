@@ -321,7 +321,8 @@ export const nayaIdeaChecks = pgTable(
     target: text("target").notNull(),
     status: text("status").notNull().default("queued"), // queued | running | done | failed
     error: text("error"),
-    score: integer("score"), // 0-100; the verdict follows from it (nayaIdeaVerdict)
+    score: integer("score"), // 0-100, the criteria added up (44 at most when one is fatal); the verdict follows from it (nayaIdeaVerdict)
+    criteria: jsonb("criteria").$type<{ name: string; score: number; max: number; reason: string; fatal: boolean }[]>().notNull().default([]), // empty before 0047
     summary: text("summary"),
     advisors: text("advisors").array().notNull().default([]), // who sat on the council
     report: text("report"), // the council session, Markdown

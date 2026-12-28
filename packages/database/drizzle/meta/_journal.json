@@ -330,6 +330,13 @@
       "when": 1798432940681,
       "tag": "0046_naya_idea_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798436683766,
+      "tag": "0047_naya_idea_criteria",
+      "breakpoints": true
     }
   ]
 }

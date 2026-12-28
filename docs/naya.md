@@ -173,7 +173,7 @@ Owner, Admin and PM get a **Cek Laku** page (`#/ideas`, `NAYA_VIEWS.ideas`): typ
 
 - **Queue:** `naya_idea_checks`, at most 5 waiting or running per workspace. A check that failed or finished can be run again.
 - **Engine:** [`claude-worker/discuss.py`](../claude-worker/README.md#cek-laku) on the host long-polls `GET /naya/ideas/next` with the internal token and runs Claude Code with the vendored `marketing-council` skill. Claude may search and read the web for market evidence, and has no shell or files.
-- **Result:** a score of 0–100 with its verdict (70+ *Berpotensi laku*, 45–69 *Perlu validasi*, below *Sulit laku*), a short summary, the seated advisors, and the full session: each advisor's take, where they disagree, and the chair's validation steps. The advisors are simulated from their published work; the report says so.
+- **Result:** a score of 0–100, the sum of five aspects each with its reason (demand 30, difference from competitors 20, ability to pay 15, margin per sale 20, reach 15; held at 44 when one aspect is in its lowest band), with its verdict (70+ *Berpotensi laku*, 45–69 *Perlu validasi*, below *Sulit laku*), a short summary, the seated advisors, and the full session: each advisor's take, where they disagree, and the chair's validation steps. The advisors are simulated from their published work; the report says so.
 
 ## Panduan Brand
 

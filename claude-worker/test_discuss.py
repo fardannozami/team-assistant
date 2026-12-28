@@ -10,7 +10,8 @@ from unittest import mock
 import discuss
 
 CHECK = {"id": "i1", "idea": "Kopi literan langganan", "target": "Kantor kecil di Surabaya"}
-ANSWER = {"score": 62, "summary": "Perlu validasi.", "advisors": ["April Dunford", "Byron Sharp"], "report": "## Sidang"}
+POINTS = {"demand": 25, "difference": 8, "payment": 10, "margin": 9, "reach": 7}
+ANSWER = {"criteria": {key: {"score": score, "reason": "Alasan."} for key, score in POINTS.items()}, "summary": "Perlu validasi.", "advisors": ["April Dunford", "Byron Sharp"], "report": "## Sidang"}
 
 
 class IdeaTest(unittest.TestCase):
@@ -40,7 +41,10 @@ class IdeaTest(unittest.TestCase):
     def test_council_gets_the_skill_web_tools_only_and_no_token(self):
         self.returns(ANSWER)
         discuss.answer_idea(CHECK)
-        self.assertEqual(self.posted(), {"status": "done", **ANSWER})
+        body = self.posted()
+        self.assertEqual((body["status"], body["score"], body["report"]), ("done", 59, "## Sidang"))
+        self.assertEqual(sum(item["max"] for item in body["criteria"]), 100)
+        self.assertEqual(body["criteria"][0], {"name": "Permintaan pasar", "max": 30, "score": 25, "fatal": False, "reason": "Alasan."})
         cmd, kwargs = self.run.call_args.args[0], self.run.call_args.kwargs
         self.assertEqual(cmd[cmd.index("--tools") + 1], "WebSearch,WebFetch")
         system = cmd[cmd.index("--append-system-prompt") + 1]
@@ -59,10 +63,18 @@ class IdeaTest(unittest.TestCase):
         self.assertNotIn("--allowedTools", cmd)
 
     def test_answer_is_cut_to_what_the_api_takes(self):
-        self.returns({**ANSWER, "score": 140, "summary": "😀" * 1500, "advisors": ["  ", "Seth Godin"]})
+        self.returns({**ANSWER, "criteria": {key: {"score": 140, "reason": "x"} for key in POINTS}, "summary": "😀" * 1500, "advisors": ["  ", "Seth Godin"]})
         discuss.answer_idea(CHECK)
         body = self.posted()
         self.assertEqual((body["score"], len(body["summary"]), body["advisors"]), (100, 1000, ["Seth Godin"]))
+
+    def test_one_fatal_aspect_keeps_the_total_under_validate_first(self):
+        def total(**points):
+            return discuss.score_idea({key: {"score": score, "reason": ""} for key, score in {**POINTS, **points}.items()})
+        self.assertEqual(total(demand=30, payment=15, reach=15, margin=5)[0], 73)
+        score, criteria = total(demand=30, payment=15, reach=15, margin=4)
+        self.assertEqual((score, [item["name"] for item in criteria if item["fatal"]]), (44, ["Untung per penjualan"]))
+        self.assertEqual(total(demand=2, difference=2, payment=2, margin=2, reach=2)[0], 10)
 
     def test_failures_are_reported(self):
         self.run.side_effect = subprocess.TimeoutExpired("claude", 900)
