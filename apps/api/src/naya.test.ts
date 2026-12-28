@@ -525,8 +525,8 @@ describe("naya permissions", () => {
 
   test("roles decide instructing, reviewing, commenting and chatting", () => {
     expect(nayaPermissions("PM", agents)).toMatchObject({ instruct: true, review: true, comment: true, manageAgents: false, chat: ["sales"] });
-    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, brands: false } });
-    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false, jobs: true, brands: true });
+    expect(nayaPermissions("Employee", agents)).toMatchObject({ instruct: false, review: false, comment: true, see: { allTasks: false, agents: false, calendar: false, usage: false, videos: false, jobs: false, radar: false, brands: false } });
+    expect(nayaPermissions("PM", agents).see).toEqual({ allTasks: true, agents: true, calendar: true, usage: true, videos: false, jobs: true, radar: true, brands: true });
     expect(nayaPermissions("Admin", agents).see.videos).toBe(true);
     expect(nayaPermissions("Owner", agents).see.videos).toBe(true);
     expect(nayaPermissions("Admin", agents).see.jobs).toBe(true);

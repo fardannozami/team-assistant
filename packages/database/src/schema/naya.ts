@@ -375,3 +375,80 @@ export const nayaDiscussions = pgTable(
   },
   (t) => [index("naya_discussions_person").on(t.workspaceId, t.employeeId, t.status), index("naya_discussions_status").on(t.status)],
 );
+
+/**
+ * Job Radar: a remote UI/UX or developer opening read from a free public job API (Greenhouse boards,
+ * Himalayas, Jobicy, ...; never Upwork). Shared by every workspace: the sync (apps/api radar-sync.ts, run
+ * by the worker and by "Segarkan") upserts what the sources list and turns `is_active` off for what they
+ * no longer do. A row is never deleted while a workspace has a mark on it; an unmarked inactive one goes
+ * after the retention period.
+ */
+export const nayaRadarJobs = pgTable(
+  "naya_radar_jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    source: text("source").notNull(), // the source's id in radar-sources.ts, e.g. "greenhouse"
+    externalId: text("external_id").notNull(), // the opening's id at the source (Greenhouse: "<board>:<id>")
+    category: text("category").notNull(), // NAYA_RADAR_CATEGORIES: uiux | developer
+    title: text("title").notNull(),
+    company: text("company").notNull(),
+    location: text("location"),
+    salary: text("salary"),
+    jobType: text("job_type"), // full-time | part-time | contract | internship | freelance | temporary
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    url: text("url").notNull(),
+    summary: text("summary"), // plain text cut from the source's HTML; never HTML
+    /** Normalized company + title, so the same opening listed by two sources is kept once. */
+    dedupeKey: text("dedupe_key").notNull(),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).defaultNow().notNull(), // first seen
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [
+    uniqueIndex("naya_radar_jobs_source_external_idx").on(t.source, t.externalId),
+    index("naya_radar_jobs_active_category_posted_idx").on(t.isActive, t.category, t.postedAt),
+    index("naya_radar_jobs_dedupe_idx").on(t.dedupeKey),
+  ],
+);
+
+/**
+ * A workspace's marks on a radar opening: bookmarked for the team (`saved`) and/or applied to through
+ * the external link (`applied`, tracked by hand so nobody applies twice), plus an optional team note.
+ * Every Owner, Admin and PM of the workspace shares them; `marked_by` only says who changed it last.
+ */
+export const nayaRadarMarks = pgTable(
+  "naya_radar_marks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: workspaceRef(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => nayaRadarJobs.id, { onDelete: "cascade" }),
+    saved: boolean("saved").notNull().default(false),
+    applied: boolean("applied").notNull().default(false),
+    note: text("note"),
+    markedBy: uuid("marked_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("naya_radar_marks_workspace_job_idx").on(t.workspaceId, t.jobId),
+    index("naya_radar_marks_workspace_marks_idx").on(t.workspaceId, t.saved, t.applied),
+  ],
+);
+
+/**
+ * When each radar source was last fetched and how it went: the manual refresh cooldown, a source's own
+ * minimum interval (Remotive asks for at most four reads a day), "terakhir disinkronkan" and the
+ * per-source status the page shows. A source is claimed by moving `last_attempt_at`, so two syncs
+ * running at once never fetch the same source twice.
+ */
+export const nayaRadarSources = pgTable("naya_radar_sources", {
+  source: text("source").primaryKey(),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  lastCount: integer("last_count").notNull().default(0), // openings kept from the last successful fetch
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

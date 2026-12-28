@@ -8,6 +8,7 @@ export * from "./naya-roster.js";
 export * from "./naya-jobs.js";
 export * from "./naya-brands.js";
 export * from "./naya-images.js";
+export * from "./naya-radar.js";
 
 export const DEFAULT_TIMEZONE = "Asia/Jakarta";
 export const CORE_STANDUP_ELEMENTS = [
@@ -502,6 +503,8 @@ export const NAYA_VIEWS = {
   videos: ["Owner", "Admin"],
   /** Job Analyzer: Claude Code scores freelance job posts and drafts proposals. */
   jobs: ["Owner", "Admin", "PM"],
+  /** Job Radar: remote UI/UX and developer openings from free public job APIs, marked per workspace. */
+  radar: ["Owner", "Admin", "PM"],
   /** Brand Bible: every brand's voice, claims and visuals (only Owner and Admin change them). */
   brands: ["Owner", "Admin", "PM"],
 } as const satisfies Record<string, readonly (typeof ROLE_NAMES)[number][]>;

@@ -323,6 +323,13 @@
       "when": 1798081654364,
       "tag": "0045_holiday_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798437828285,
+      "tag": "0046_naya_remote_job_radar",
+      "breakpoints": true
     }
   ]
 }
