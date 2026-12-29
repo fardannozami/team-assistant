@@ -10,8 +10,11 @@ export { LOCKED_EVENT }
  * `lead`: the team they lead, if any; they choose who on it continues the cards headed its way.
  */
 export interface SessionUser { id: string; name: string; email: string; role: string | null; employeeId?: string | null; lead?: 'design' | 'development' | null }
-/** `see`: the pages a role may open (blueprint v3 access matrix); the API enforces the same. */
-export interface Permissions { instruct: boolean; review: boolean; comment: boolean; manageAgents: boolean; chat: string[]; see: { allTasks: boolean; agents: boolean; calendar: boolean; usage: boolean; videos: boolean; jobs: boolean; ideas: boolean; brands: boolean } }
+/**
+ * `see`: the pages a role may open (blueprint v3 access matrix); the API enforces the same. `radar` (Job Radar,
+ * the same roles as Job Analyzer) is optional: an API older than the page leaves it out, and the page stays hidden.
+ */
+export interface Permissions { instruct: boolean; review: boolean; comment: boolean; manageAgents: boolean; chat: string[]; see: { allTasks: boolean; agents: boolean; calendar: boolean; usage: boolean; videos: boolean; jobs: boolean; radar?: boolean; ideas: boolean; brands: boolean } }
 export interface NayaAgent { profile: string; displayName: string; description: string | null; chatRoles: string[]; isLead: boolean; hasKey: boolean }
 export interface Me { user: SessionUser; can: Permissions; agents: NayaAgent[]; hermes: boolean }
 

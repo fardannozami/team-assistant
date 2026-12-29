@@ -94,6 +94,18 @@ Panduan Brand (Owner/Admin/PM; skenario Normal: Digdaya lengkap & utama, Kopi Nu
 
 Mode baca saja (`canEdit: false`) tidak terjangkau persona mock (yang bisa membuka Panduan Brand semuanya editor, sama dengan API); dicakup test `brands-page.test.tsx`.
 
+Job Radar (Owner/Admin/PM, Employee 403 seperti Job Analyzer; skenario Normal: 20 lowongan contoh dari 6 sumber gratis, tanpa Upwork):
+
+| Cara | Kasus |
+|---|---|
+| Tab `Ditandai` | "Senior Product Designer, Design System" (ditandai Sinta), "Backend Engineer, Go" (dengan catatan), "Full-Stack Developer" (juga dilamar) |
+| Tab `Dilamar` | "Full-Stack Developer" dengan catatan, "Laravel Developer" dengan badge `Tidak aktif di sumber` (hanya muncul di tab penanda, tidak di `Semua`) |
+| `Segarkan` pertama | Berhasil (sinkron terakhir 35 menit lalu), menambah 2 lowongan baru |
+| `Segarkan` lagi dalam 5 menit | `POST radar/refresh` 429 `Radar baru saja disinkronkan. Coba lagi dalam N menit.` |
+| Catatan > 1000 karakter lewat API | 400 dari `nayaRadarMarkSchema` yang sama dengan API |
+| Skenario Ramai | 40 lowongan tambahan: `Muat lebih banyak` muncul |
+| Skenario Sebagian gagal | Remote OK gagal di sinkron terakhir; `Segarkan` melaporkan 1 sumber gagal |
+
 ## Ganti peran
 
 Lewat **Masuk sebagai** di panel MOCK:

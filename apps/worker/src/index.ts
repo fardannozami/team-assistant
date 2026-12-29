@@ -13,7 +13,7 @@ import {
   whatsappSessions,
   workspaces,
 } from "@repo/database";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { dateInTimezone, DEFAULT_TIMEZONE, SHIFT_TIMES, shiftDate } from "@repo/shared";
 import { reminderTimes, standupReminderTimes } from "./reminder-times.js";
 
@@ -61,6 +61,7 @@ const OWNED_PREFIXES = [
   "checkin-close",
   "figma-sync",
   "naya-notify",
+  "naya-radar-sync",
   // Retired: still owned so reconcile removes repeatables left in Redis.
   "briefing-run",
 ];
@@ -97,10 +98,13 @@ const API_PATHS: Record<string, string> = {
   "checkin-close": "/checkins/close",
   "figma-sync": "/figma/sync",
   "naya-notify": "/naya/notify",
+  "naya-radar-sync": "/naya/radar/sync",
 };
 
-// Runs every hour, so one claim per hour instead of per day.
-const HOURLY_JOBS = new Set(["figma-sync"]);
+// Runs every hour (or every two), so one claim per hour instead of per day.
+const HOURLY_JOBS = new Set(["figma-sync", "naya-radar-sync"]);
+/** Job Radar reads the public job APIs every two hours; the openings are shared by every workspace. */
+const RADAR_SYNC_CRON = "40 */2 * * *";
 // Runs every 10 minutes: one claim per 10-minute slot.
 const TEN_MINUTE_JOBS = new Set(["naya-notify"]);
 
@@ -134,6 +138,29 @@ type DesiredRepeatable = {
   scheduleId: string | null;
   workspaceId: string;
 };
+
+/**
+ * The workspace the Job Radar sync runs as: OPERATOR_WORKSPACE_ID when it names an active workspace,
+ * otherwise the oldest active one. Null without any active workspace.
+ */
+async function radarSyncWorkspace(): Promise<string | null> {
+  const operator = process.env.OPERATOR_WORKSPACE_ID?.trim();
+  if (operator) {
+    const [row] = await db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.id, operator), eq(workspaces.isActive, true)))
+      .limit(1);
+    if (row) return row.id;
+  }
+  const [oldest] = await db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.isActive, true))
+    .orderBy(asc(workspaces.createdAt))
+    .limit(1);
+  return oldest?.id ?? null;
+}
 
 async function desiredRepeatables(): Promise<DesiredRepeatable[]> {
   const rows = await db
@@ -303,6 +330,19 @@ async function desiredRepeatables(): Promise<DesiredRepeatable[]> {
     });
   }
 
+  // Job Radar: one sync for the whole server (the openings are not per workspace), run as the operator
+  // workspace when it is set and active, else as the oldest active workspace.
+  const radarOwner = await radarSyncWorkspace();
+  if (radarOwner) {
+    desired.push({
+      name: `naya-radar-sync:${radarOwner}`,
+      pattern: RADAR_SYNC_CRON,
+      tz: "UTC",
+      scheduleId: null,
+      workspaceId: radarOwner,
+    });
+  }
+
   // Legacy global `:env` repeatables are no longer desired; they fall under
   // OWNED_PREFIXES, so reconcileSchedules removes them.
   return desired;
@@ -414,7 +454,7 @@ async function resolveJobOwner(
   timezone: string;
   weekdays?: unknown;
 } | null> {
-  if (baseName === "daily-report" || baseName === "figma-sync" || baseName === "naya-notify") {
+  if (baseName === "daily-report" || baseName === "figma-sync" || baseName === "naya-notify" || baseName === "naya-radar-sync") {
     if (!suffix) return null;
     const [ws] = await db
       .select({ id: workspaces.id, timezone: calendarSettings.timezone })

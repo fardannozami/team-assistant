@@ -1,7 +1,7 @@
 // Pure helpers for the app shell (header, menu drawer). Kept apart from shell.tsx so they can be
 // unit-tested and so the component file only exports components.
 
-import { Bot, BriefcaseBusiness, Clapperboard, House, Lightbulb, ListTodo, Palette, Settings, SquareKanban, type LucideIcon } from 'lucide-react'
+import { Bot, BriefcaseBusiness, Clapperboard, House, Lightbulb, ListTodo, Palette, Radar, Settings, SquareKanban, type LucideIcon } from 'lucide-react'
 import { formatTime } from '../format.ts'
 import type { RequestState } from '../request-state.ts'
 import type { Page } from '../routes.ts'
@@ -14,6 +14,7 @@ export const NAV_ICON: Record<Page, LucideIcon> = {
   Agents: Bot,
   Content: Clapperboard,
   Jobs: BriefcaseBusiness,
+  Radar,
   Ideas: Lightbulb,
   Brands: Palette,
   Settings,

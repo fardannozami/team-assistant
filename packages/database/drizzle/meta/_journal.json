@@ -337,6 +337,13 @@
       "when": 1798436683766,
       "tag": "0047_naya_idea_criteria",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798456413317,
+      "tag": "0048_naya_remote_job_radar",
+      "breakpoints": true
     }
   ]
 }

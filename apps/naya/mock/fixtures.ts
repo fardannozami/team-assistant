@@ -779,3 +779,153 @@ export function jobFromSeed(seed: JobSeed): Job {
 }
 
 export const initialJobs = () => JOB_SEEDS.map(jobFromSeed)
+
+/* ---------- Job Radar (#/radar): remote openings from free public job feeds ---------- */
+
+// As the API's sources (apps/api/src/modules/naya/radar-sources.ts), in the same order. No Upwork:
+// the radar never reads it, as a source or as a link.
+export const RADAR_SOURCES = [
+  { id: 'greenhouse', label: 'Greenhouse', homepage: 'https://www.greenhouse.com' },
+  { id: 'ashby', label: 'Ashby', homepage: 'https://www.ashbyhq.com' },
+  { id: 'himalayas', label: 'Himalayas', homepage: 'https://himalayas.app' },
+  { id: 'weworkremotely', label: 'We Work Remotely', homepage: 'https://weworkremotely.com' },
+  { id: 'jobicy', label: 'Jobicy', homepage: 'https://jobicy.com' },
+  { id: 'dribbble', label: 'Dribbble', homepage: 'https://dribbble.com/jobs' },
+  { id: 'remoteok', label: 'Remote OK', homepage: 'https://remoteok.com' },
+  { id: 'remotive', label: 'Remotive', homepage: 'https://remotive.com' },
+] as const
+export type RadarSourceId = (typeof RADAR_SOURCES)[number]['id']
+
+export interface RadarFixture {
+  id: string
+  source: RadarSourceId
+  category: 'uiux' | 'developer'
+  title: string
+  company: string
+  location: string | null
+  salary: string | null
+  jobType: string | null
+  tags: string[]
+  url: string
+  summary: string | null
+  postedAt: string | null
+  fetchedAt: string
+  isActive: boolean
+}
+/** The workspace's marks on an opening (the API keeps one row per workspace and opening). */
+export interface RadarMarkFixture { saved: boolean; applied: boolean; note: string | null; markedBy: string; markedAt: string }
+
+const RADAR_HOST: Record<RadarSourceId, string> = {
+  greenhouse: 'https://job-boards.greenhouse.io/demo',
+  ashby: 'https://jobs.ashbyhq.com/demo',
+  himalayas: 'https://himalayas.app/companies/demo/jobs',
+  weworkremotely: 'https://weworkremotely.com/remote-jobs/demo',
+  jobicy: 'https://jobicy.com/jobs/demo',
+  dribbble: 'https://dribbble.com/jobs/demo',
+  remoteok: 'https://remoteok.com/remote-jobs/demo',
+  remotive: 'https://remotive.com/remote-jobs/demo',
+}
+
+interface RadarSeed {
+  n: number
+  source: RadarSourceId
+  category: RadarFixture['category']
+  title: string
+  company: string
+  location?: string | null
+  salary?: string | null
+  jobType?: string | null
+  tags?: string[]
+  summary?: string | null
+  /** Hours since the source posted it; null: the source gave no date. */
+  postedHours: number | null
+  isActive?: boolean
+}
+
+const RADAR_SEEDS: RadarSeed[] = [
+  { n: 901, source: 'greenhouse', category: 'uiux', title: 'Senior Product Designer, Design System', company: 'Lumenfield', location: 'Remote · Asia Pasifik', salary: 'USD 95.000–125.000 per tahun', jobType: 'full-time', tags: ['Figma', 'Design system', 'B2B SaaS', 'Accessibility'], postedHours: 3,
+    summary: 'Lumenfield membangun platform analitik untuk tim operasional. Kamu akan memimpin evolusi design system lintas web dan mobile, bekerja dengan dua tim front-end.\n• 5+ tahun desain produk\n• Portofolio design system\n• Nyaman presentasi ke stakeholder' },
+  { n: 902, source: 'himalayas', category: 'uiux', title: 'UX Researcher (Contract, 6 bulan)', company: 'Northpine Health', location: 'Remote · GMT+7 ± 3 jam', salary: null, jobType: 'contract', tags: ['User research', 'Usability testing', 'Healthcare'], postedHours: 9,
+    summary: 'Riset kualitatif untuk aplikasi telemedisin: wawancara pasien dan dokter, sintesis temuan, dan rekomendasi untuk tim produk.' },
+  { n: 903, source: 'weworkremotely', category: 'uiux', title: 'UI/UX Designer for Fintech Mobile App', company: 'Kasa Ledger', location: 'Anywhere in the World', salary: 'USD 4.000–6.000 per bulan', jobType: 'full-time', tags: ['Mobile', 'Fintech', 'Prototyping'], postedHours: 20,
+    summary: 'Mendesain alur onboarding dan pembayaran untuk aplikasi dompet digital, dari wireframe sampai prototipe interaktif.' },
+  { n: 904, source: 'jobicy', category: 'uiux', title: 'Product Designer (Growth)', company: 'Orbitly', location: 'Remote · Eropa & Asia', salary: 'EUR 60.000–75.000 per tahun', jobType: 'full-time', tags: ['Growth', 'Experimentation', 'Figma'], postedHours: 30, summary: null },
+  { n: 905, source: 'remoteok', category: 'uiux', title: 'Interaction Designer', company: 'Tidewave Studio', location: 'Worldwide', salary: null, jobType: null, tags: ['Interaction design', 'Motion', 'Web'], postedHours: 52,
+    summary: 'Studio kecil yang mengerjakan produk web untuk klien pendidikan. Fokus pada interaksi mikro dan prototipe yang bisa diuji.' },
+  { n: 906, source: 'greenhouse', category: 'uiux', title: 'Staff UX Designer, Enterprise Workflows and Administration Console Experience', company: 'Granite & Vale Software Collective International', location: 'Remote · Amerika Utara atau Asia Tenggara', salary: 'USD 140.000–170.000 per tahun', jobType: 'full-time', tags: ['Enterprise', 'Workflow', 'Research', 'Design system', 'Leadership'], postedHours: 75,
+    summary: 'Peran senior untuk konsol admin produk enterprise. Mendefinisikan arah UX lintas tim dan membimbing desainer lain.' },
+  { n: 907, source: 'himalayas', category: 'uiux', title: 'Junior UI Designer', company: 'Paperkite', location: 'Remote', salary: 'USD 2.000–2.800 per bulan', jobType: 'part-time', tags: ['UI', 'Web', 'Landing page'], postedHours: 110, summary: null },
+  { n: 908, source: 'remotive', category: 'uiux', title: 'Design Lead, Mobile', company: 'Brightquay', location: 'Remote · Indonesia', salary: null, jobType: 'full-time', tags: ['Leadership', 'Mobile', 'iOS', 'Android'], postedHours: 160,
+    summary: 'Memimpin tiga desainer untuk aplikasi logistik. Bertanggung jawab atas kualitas desain dan ritme rilis.' },
+  { n: 909, source: 'ashby', category: 'uiux', title: 'Product Designer, Billing', company: 'Ledgerline', location: 'Remote · Americas, Europe', salary: 'USD 150.000–190.000 per tahun', jobType: 'full-time', tags: ['Product', 'Design'], postedHours: 12,
+    summary: 'Mendesain alur penagihan dan langganan untuk produk B2B, dari riset pengguna sampai spesifikasi siap dibangun.' },
+  { n: 910, source: 'dribbble', category: 'uiux', title: 'UX UI Design Lead', company: 'Petalpost', location: 'Remote', salary: null, jobType: null, tags: [], postedHours: 36, summary: null },
+  { n: 911, source: 'dribbble', category: 'uiux', title: 'Senior Product Designer, Remote EU', company: 'Outfold Studio', location: 'Eropa', salary: null, jobType: null, tags: [], postedHours: 90, summary: null },
+  { n: 921, source: 'greenhouse', category: 'developer', title: 'Senior Frontend Engineer (React)', company: 'Lumenfield', location: 'Remote · Asia Pasifik', salary: 'USD 110.000–140.000 per tahun', jobType: 'full-time', tags: ['React', 'TypeScript', 'Vite', 'Testing'], postedHours: 2,
+    summary: 'Membangun dashboard analitik real-time dengan React dan TypeScript. Bekerja dekat dengan tim design system.\n• 5+ tahun front-end\n• Pengalaman performa dan aksesibilitas' },
+  { n: 922, source: 'weworkremotely', category: 'developer', title: 'Full-Stack Developer (Node.js + Postgres)', company: 'Kasa Ledger', location: 'Anywhere in the World', salary: 'USD 5.000–7.500 per bulan', jobType: 'full-time', tags: ['Node.js', 'PostgreSQL', 'TypeScript'], postedHours: 6,
+    summary: 'Mengembangkan API pembayaran dan rekonsiliasi. Stack: Node.js, Postgres, Redis, dan antrean pekerjaan.' },
+  { n: 923, source: 'himalayas', category: 'developer', title: 'Backend Engineer, Go', company: 'Northpine Health', location: 'Remote · GMT+7 ± 3 jam', salary: null, jobType: 'full-time', tags: ['Go', 'gRPC', 'Kubernetes'], postedHours: 14, summary: null },
+  { n: 924, source: 'jobicy', category: 'developer', title: 'Mobile Developer (Flutter)', company: 'Orbitly', location: 'Remote · Eropa & Asia', salary: 'EUR 55.000–70.000 per tahun', jobType: 'contract', tags: ['Flutter', 'Dart', 'Firebase'], postedHours: 26,
+    summary: 'Membangun ulang aplikasi pelanggan dengan Flutter, termasuk mode offline dan notifikasi.' },
+  { n: 925, source: 'remoteok', category: 'developer', title: 'DevOps Engineer', company: 'Saltmarsh Cloud', location: 'Worldwide', salary: 'USD 90.000–120.000 per tahun', jobType: 'full-time', tags: ['AWS', 'Terraform', 'CI/CD'], postedHours: 40, summary: null },
+  { n: 926, source: 'greenhouse', category: 'developer', title: 'Software Engineer, Platform', company: 'Granite & Vale Software Collective International', location: 'Remote · Amerika Utara atau Asia Tenggara', salary: null, jobType: 'full-time', tags: ['Rust', 'Distributed systems'], postedHours: 58,
+    summary: 'Tim platform yang mengurus infrastruktur data internal: antrean, penyimpanan, dan observabilitas.' },
+  { n: 927, source: 'remotive', category: 'developer', title: 'WordPress Developer', company: 'Paperkite', location: 'Remote', salary: 'USD 25–40 per jam', jobType: 'freelance', tags: ['WordPress', 'PHP', 'WooCommerce'], postedHours: 80, summary: null },
+  { n: 928, source: 'himalayas', category: 'developer', title: 'Data Engineer', company: 'Tidewave Studio', location: 'Remote', salary: null, jobType: 'full-time', tags: ['Python', 'dbt', 'Airflow'], postedHours: 96, summary: null },
+  { n: 929, source: 'weworkremotely', category: 'developer', title: 'Senior iOS Engineer', company: 'Brightquay', location: 'Anywhere in the World', salary: 'USD 120.000–150.000 per tahun', jobType: 'full-time', tags: ['Swift', 'SwiftUI'], postedHours: 130,
+    summary: 'Membangun fitur pelacakan pengiriman di aplikasi iOS dengan SwiftUI.' },
+  { n: 930, source: 'jobicy', category: 'developer', title: 'QA Automation Engineer', company: 'Saltmarsh Cloud', location: 'Remote · Asia', salary: null, jobType: 'full-time', tags: ['Playwright', 'TypeScript'], postedHours: null, summary: null },
+  { n: 933, source: 'ashby', category: 'developer', title: 'Senior Fullstack Engineer', company: 'Ledgerline', location: 'Remote · Europe', salary: null, jobType: 'full-time', tags: ['Engineering'], postedHours: 18,
+    summary: 'Membangun fitur sinkronisasi real-time dengan TypeScript dan Postgres, dari API sampai UI.' },
+  { n: 934, source: 'ashby', category: 'developer', title: 'Staff Backend Engineer, Sync', company: 'Quillmark', location: 'Remote - North America', salary: 'USD 190.000–240.000 per tahun', jobType: 'full-time', tags: ['Engineering', 'Infrastructure'], postedHours: 70, summary: null },
+  // Gone from its source, but the team applied to it: it stays under Ditandai / Dilamar, never in Semua.
+  { n: 931, source: 'remoteok', category: 'developer', title: 'Laravel Developer (Contract)', company: 'Marrow & Finch', location: 'Worldwide', salary: 'USD 3.500 per bulan', jobType: 'contract', tags: ['Laravel', 'PHP', 'Vue'], postedHours: 400, isActive: false,
+    summary: 'Kontrak tiga bulan untuk memigrasikan panel admin ke Laravel 11.' },
+  // Gone and never marked: the API purges such rows after 30 days; until then no list shows it.
+  { n: 932, source: 'himalayas', category: 'uiux', title: 'Visual Designer (Retired listing)', company: 'Quietloom', location: 'Remote', postedHours: 500, isActive: false, summary: null },
+]
+
+const radarFixture = (seed: RadarSeed): RadarFixture => ({
+  id: uid(seed.n),
+  source: seed.source,
+  category: seed.category,
+  title: seed.title,
+  company: seed.company,
+  location: seed.location ?? null,
+  salary: seed.salary ?? null,
+  jobType: seed.jobType ?? null,
+  tags: seed.tags ?? [],
+  url: `${RADAR_HOST[seed.source]}-${seed.n}`,
+  summary: seed.summary ?? null,
+  postedAt: seed.postedHours === null ? null : hoursAgo(seed.postedHours),
+  fetchedAt: hoursAgo(Math.min(1, seed.postedHours ?? 1)),
+  isActive: seed.isActive ?? true,
+})
+
+export const initialRadarJobs = () => RADAR_SEEDS.map(radarFixture)
+
+/** "Ramai": forty more openings, so the list pages ("Muat lebih banyak"). */
+export function crowdRadarJobs(): RadarFixture[] {
+  const roles: [RadarFixture['category'], string, string[]][] = [
+    ['developer', 'Backend Engineer', ['Node.js', 'PostgreSQL']],
+    ['developer', 'Frontend Developer', ['React', 'CSS']],
+    ['uiux', 'Product Designer', ['Figma', 'Prototyping']],
+    ['developer', 'Python Developer', ['Python', 'Django']],
+    ['uiux', 'UX Designer', ['Research', 'Wireframing']],
+  ]
+  const companies = ['Corvid Labs', 'Halyard', 'Mintgrove', 'Pellucid', 'Stonebay', 'Wrenford', 'Yarrow Works', 'Zephyrine']
+  return Array.from({ length: 40 }, (_, index) => {
+    const [category, title, tags] = roles[index % roles.length]!
+    const source = RADAR_SOURCES[index % RADAR_SOURCES.length]!.id
+    return radarFixture({ n: 1000 + index, source, category, title: `${title} ${index + 1}`, company: companies[index % companies.length]!, location: 'Remote', tags, postedHours: 170 + index * 5 })
+  })
+}
+
+/** Marks the workspace already has: saved, applied with a note, and one on an opening gone from its source. */
+export const initialRadarMarks = (): [string, RadarMarkFixture][] => [
+  [uid(901), { saved: true, applied: false, note: null, markedBy: 'Sinta Maharani', markedAt: hoursAgo(2) }],
+  [uid(923), { saved: true, applied: false, note: 'Cocok untuk Rizky, cek dulu zona waktunya.', markedBy: 'Dimas Saputra', markedAt: hoursAgo(10) }],
+  [uid(922), { saved: true, applied: true, note: 'Sudah dilamar lewat form perusahaan, CV versi Desember. Follow up Jumat.', markedBy: 'Dimas Saputra', markedAt: hoursAgo(4) }],
+  [uid(931), { saved: false, applied: true, note: 'Dilamar 2 minggu lalu; lowongan sudah ditutup di sumber, tunggu kabar.', markedBy: 'Raka Pratama', markedAt: daysAgo(12) }],
+]
