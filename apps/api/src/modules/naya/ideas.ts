@@ -33,7 +33,21 @@ const internalOnly = async (c: Context<any, string>, next: () => Promise<void>) 
   if (getActorRole(c) !== "internal") throw new HttpError(403, "Hanya untuk claude-worker.");
   await next();
 };
-const people = [requireRole(), canUse] as const;
+/**
+ * Fails the checks a dead daemon left running. Runs on people's requests too, not only on the daemon's
+ * poll: with the daemon gone for good, a check would otherwise stay running, beyond retry and delete.
+ */
+async function failStale(workspaceId: string) {
+  await db
+    .update(nayaIdeaChecks)
+    .set({ status: "failed", error: "Claude berhenti sebelum selesai. Klik Cek ulang.", finishedAt: new Date() })
+    .where(and(eq(nayaIdeaChecks.workspaceId, workspaceId), eq(nayaIdeaChecks.status, "running"), lt(nayaIdeaChecks.startedAt, new Date(Date.now() - STALE_RUN_MS))));
+}
+const sweep = async (c: Context<any, string>, next: () => Promise<void>) => {
+  await failStale(getWorkspaceId(c));
+  await next();
+};
+const people = [requireRole(), canUse, sweep] as const;
 const daemon = [requireInternalOrRole(), internalOnly] as const;
 
 async function findCheck(c: Context) {
@@ -84,12 +98,16 @@ async function claim(workspaceId: string) {
 ideasApi.get("/next", ...daemon, async (c) => {
   const workspaceId = getWorkspaceId(c);
   const until = Date.now() + Math.min(Math.max(Number(c.req.query("wait")) || 0, 0) * 1000, MAX_WAIT_MS);
-  await db
-    .update(nayaIdeaChecks)
-    .set({ status: "failed", error: "Claude berhenti sebelum selesai. Klik Cek ulang.", finishedAt: new Date() })
-    .where(and(eq(nayaIdeaChecks.workspaceId, workspaceId), eq(nayaIdeaChecks.status, "running"), lt(nayaIdeaChecks.startedAt, new Date(Date.now() - STALE_RUN_MS))));
+  // A daemon that restarts mid-poll leaves the request behind; a check claimed for it would run nowhere.
+  const { signal } = c.req.raw;
+  await failStale(workspaceId);
   for (;;) {
+    if (signal.aborted) return c.json({ check: null });
     const check = await claim(workspaceId);
+    if (check && signal.aborted) {
+      await db.update(nayaIdeaChecks).set({ status: "queued", startedAt: null }).where(and(eq(nayaIdeaChecks.id, check.id), eq(nayaIdeaChecks.status, "running")));
+      return c.json({ check: null });
+    }
     const left = until - Date.now();
     if (check || left <= 0) return c.json({ check });
     await new Promise((resolve) => setTimeout(resolve, Math.min(left, POLL_MS)));

@@ -49,6 +49,7 @@ FALLBACK_TIMEOUT = 100                # the API gives up on a fallback turn afte
 IDEA_MODEL = os.environ.get("NAYA_IDEA_MODEL", "sonnet")
 IDEA_PARALLEL = max(1, int(os.environ.get("NAYA_IDEA_PARALLEL", "1")))
 IDEA_TIMEOUT = 15 * 60                # the API fails a check after 20 minutes
+IDEA_POST_DELAYS = (5, 15, 30, 60)    # between tries to post the outcome; within those 20 minutes
 COUNCIL = HERE / "skills" / "marketing-council"  # vendored, see README.md
 WEB_TOOLS = "WebSearch,WebFetch"
 CLAUDE_TIMEOUT = 180                 # the API gives a turn to another poll after 5 minutes
@@ -237,8 +238,9 @@ def council_system() -> str:
 
 
 def utf16_cut(text: str, limit: int) -> str:
-    """At most `limit` UTF-16 code units, as the API's zod .max() counts them (an emoji is 2)."""
-    return text.encode("utf-16-le", errors="ignore")[:limit * 2].decode("utf-16-le", errors="ignore")
+    """At most `limit` UTF-16 code units, as the API's zod .max() counts them (an emoji is 2). Without NULs,
+    which Postgres refuses in text."""
+    return text.replace("\0", "").encode("utf-16-le", errors="ignore")[:limit * 2].decode("utf-16-le", errors="ignore")
 
 
 def score_idea(answer: dict) -> tuple[int, list[dict]]:
@@ -250,6 +252,31 @@ def score_idea(answer: dict) -> tuple[int, list[dict]]:
                          "reason": utf16_cut(str(answer[key]["reason"]), 600)})
     total = sum(item["score"] for item in criteria)
     return (min(total, FATAL_CAP) if any(item["fatal"] for item in criteria) else total), criteria
+
+
+def post_idea(check_id: str, body: dict) -> None:
+    """Posts the outcome, again when the API is away (a deploy): it took Claude minutes to make. An
+    outcome the API refuses ends the check as failed, rather than leaving it running."""
+    for delay in (*IDEA_POST_DELAYS, None):
+        try:
+            api("POST", f"/{check_id}/answer", body, base="/naya/ideas")
+            return
+        except urllib.error.HTTPError as e:
+            error = e
+            if e.code == 409:  # no longer running: an earlier try got through, or the API gave up on it
+                log(f"idea {check_id}: the API no longer waits for this answer")
+                return
+            if e.code < 500 and e.code not in (408, 429):
+                log(f"idea {check_id}: the API refused the answer: {e}")
+                if body["status"] != "failed":
+                    post_idea(check_id, {"status": "failed", "error": f"Hasil sidang ditolak API (HTTP {e.code}). Klik Cek ulang."})
+                return
+        except Exception as e:  # noqa: BLE001 - unreachable, timed out
+            error = e
+        if delay is not None:
+            log(f"idea {check_id}: could not post the answer, again in {delay}s: {error}")
+            time.sleep(delay)
+    log(f"idea {check_id}: could not post the answer (the API fails it after 20 minutes): {error}")
 
 
 def answer_idea(check: dict) -> None:
@@ -273,10 +300,7 @@ def answer_idea(check: dict) -> None:
     except Exception as e:  # noqa: BLE001 - every failure ends the check with its reason
         body = {"status": "failed", "error": utf16_cut(str(e), 2000)}
         log(f"idea {check['id']}: failed: {e}")
-    try:
-        api("POST", f"/{check['id']}/answer", body, base="/naya/ideas")
-    except Exception as e:  # noqa: BLE001
-        log(f"idea {check['id']}: could not post the answer (the API fails it after 20 minutes): {e}")
+    post_idea(check["id"], body)
 
 
 def poll(base: str, key: str, parallel: int, handle) -> None:

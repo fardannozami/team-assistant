@@ -100,6 +100,43 @@ describe.skipIf(!url)("cek laku", () => {
     expect((await req("pm", `/${id}`)).status).toBe(404);
   });
 
+  test("without a daemon, people can still retry and delete what it left running", async () => {
+    const { eq } = await import("drizzle-orm");
+    const orphan = async () => {
+      const created = (await (await req("pm", "", "POST", input)).json()).id;
+      await db.update(schema.nayaIdeaChecks).set({ status: "running", startedAt: new Date(Date.now() - 21 * 60_000) }).where(eq(schema.nayaIdeaChecks.id, created));
+      return created;
+    };
+    const listed = await orphan();
+    expect((await (await req("pm", "")).json()).checks).toMatchObject([{ id: listed, status: "failed" }]);
+    expect((await req("pm", `/${listed}`, "DELETE")).status).toBe(200);
+    const again = await orphan();
+    expect((await req("pm", `/${again}/retry`, "POST")).status).toBe(200);
+    expect((await req("pm", `/${again}`, "DELETE")).status).toBe(200);
+    expect((await req("pm", `/${await orphan()}`, "DELETE")).status).toBe(200);
+  });
+
+  test("a poll its daemon hung up on claims nothing", async () => {
+    // A real server, so the signal is the one Bun raises when the connection drops.
+    let served: Promise<Response> | undefined;
+    const server = Bun.serve({ port: 0, fetch: (request) => (served = Promise.resolve(app.fetch(request))) });
+    const gone = new AbortController();
+    const poll = fetch(`http://localhost:${server.port}/naya/ideas/next?wait=3`, {
+      signal: gone.signal,
+      headers: { "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": workspaces[0]! },
+    }).catch(() => null);
+    await Bun.sleep(300);
+    gone.abort();
+    await poll;
+    await Bun.sleep(100);
+    const created = (await (await req("pm", "", "POST", input)).json()).id;
+    expect(served).toBeDefined();
+    await served;
+    expect((await (await req("pm", `/${created}`)).json()).status).toBe("queued");
+    expect((await req("pm", `/${created}`, "DELETE")).status).toBe(200);
+    await server.stop(true);
+  });
+
   test("at most five wait per workspace", async () => {
     const statuses = await Promise.all(Array.from({ length: 7 }, async () => (await req("pm", "", "POST", input)).status));
     expect(statuses.sort()).toEqual([201, 201, 201, 201, 201, 409, 409]);

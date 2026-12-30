@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -84,6 +85,33 @@ class IdeaTest(unittest.TestCase):
         self.run.return_value = subprocess.CompletedProcess([], 1, "", "weekly limit")
         discuss.answer_idea(CHECK)
         self.assertIn("weekly limit", self.posted()["error"])
+
+    def test_the_answer_is_posted_again_while_the_api_is_away(self):
+        self.returns({**ANSWER, "report": "a\0b"})
+        self.api.side_effect = [urllib.error.URLError("refused"), urllib.error.HTTPError("", 502, "", None, None), {}]
+        with mock.patch.object(discuss.time, "sleep") as sleep:
+            discuss.answer_idea(CHECK)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [5, 15])
+        self.assertEqual(self.api.call_count, 3)
+        self.assertEqual((self.posted()["status"], self.posted()["report"]), ("done", "ab"))
+
+    def test_gives_up_after_the_last_try(self):
+        self.returns(ANSWER)
+        self.api.side_effect = urllib.error.URLError("refused")
+        with mock.patch.object(discuss.time, "sleep"):
+            discuss.answer_idea(CHECK)
+        self.assertEqual(self.api.call_count, len(discuss.IDEA_POST_DELAYS) + 1)
+
+    def test_a_refused_answer_fails_the_check_and_one_not_awaited_is_dropped(self):
+        self.returns({**ANSWER, "summary": ""})
+        self.api.side_effect = [urllib.error.HTTPError("", 400, "", None, None), {}]
+        discuss.answer_idea(CHECK)
+        self.assertEqual(self.posted()["status"], "failed")
+        self.assertIn("HTTP 400", self.posted()["error"])
+        self.api.reset_mock()
+        self.api.side_effect = urllib.error.HTTPError("", 409, "", None, None)
+        discuss.answer_idea(CHECK)
+        self.assertEqual(self.api.call_count, 1)
 
 
 if __name__ == "__main__":

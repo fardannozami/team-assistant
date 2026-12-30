@@ -173,7 +173,8 @@ terakhir). Tanpa daemon, orangnya mendapat pesan bahwa asisten sedang sibuk.
 Daemon yang sama mengerjakan halaman **Cek Laku** di Naya (Owner, Admin, PM). Orang mengisi ide dan
 target market; `discuss.py` mengambilnya lewat `GET /naya/ideas/next`, lalu Claude menggelar sidang
 dewan marketing dengan skill `marketing-council` dan mengirim skor, ringkasan, dan laporan lengkap ke
-`POST /naya/ideas/<id>/answer`. Batas waktunya 15 menit.
+`POST /naya/ideas/<id>/answer`. Batas waktunya 15 menit. Bila API sedang mati (mis. saat deploy), hasilnya
+dikirim ulang sampai 4 kali; bila API menolaknya, cek ditandai gagal.
 
 Claude menilai lima aspek secara terpisah (permintaan pasar 30, pembeda 20, kemampuan bayar 15, untung
 per penjualan 20, kemudahan menjangkau pembeli 15); `discuss.py` yang menjumlahkannya menjadi skor.
