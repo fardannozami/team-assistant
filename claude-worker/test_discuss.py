@@ -63,6 +63,15 @@ class IdeaTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--tools") + 1], "")
         self.assertNotIn("--allowedTools", cmd)
 
+    def test_a_pdf_goes_along_as_a_document(self):
+        self.returns({"reply": "hai", "brief": {"idea": "Kopi", "target": ""}, "ready": False})
+        discuss.answer({"id": "d1", "turn": 1, "kind": "ceklaku", "system": "s", "prompt": "p", "schema": {}, "images": [],
+                        "documents": [{"label": "Dokumen 1", "data": "JVBERg=="}]})
+        self.assertEqual(self.api.call_args.args[2]["brief"], {"idea": "Kopi", "target": ""})
+        content = json.loads(self.run.call_args.kwargs["input"])["message"]["content"]
+        self.assertEqual([part.get("text") for part in content], ["p", "Dokumen 1", None])
+        self.assertEqual(content[2], {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERg=="}})
+
     def test_answer_is_cut_to_what_the_api_takes(self):
         self.returns({**ANSWER, "criteria": {key: {"score": 140, "reason": "x"} for key in POINTS}, "summary": "😀" * 1500, "advisors": ["  ", "Seth Godin"]})
         discuss.answer_idea(CHECK)

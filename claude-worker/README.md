@@ -181,7 +181,7 @@ per penjualan 20, kemudahan menjangkau pembeli 15); `discuss.py` yang menjumlahk
 Bila satu aspek jatuh di pita terendah (mis. tiap penjualan rugi), totalnya dibatasi 44 (*Sulit laku*).
 Bobotnya ada di `IDEA_CRITERIA`, patokan nilainya di `IDEA_SYSTEM`.
 
-Ide juga bisa datang dari WhatsApp: `CEK LAKU [ide]` (Owner, Admin, PM), dengan teks atau foto. Naya merangkum
+Ide juga bisa datang dari WhatsApp: `CEK LAKU [ide]` (Owner, Admin, PM), dengan teks, foto, PDF, atau Word (.docx). Naya merangkum
 ide dan target marketnya lewat jalur diskusi yang sama dengan `TUGAS` (model `NAYA_DISCUSS_MODEL`), dan `KIRIM`
 memasukkannya ke antrean ini.
 

@@ -431,5 +431,95 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
       expect(await discussionMessageReply(pm, "BATAL")).toContain("Cek Laku dibatalkan");
       expect((await (await daemon("/ideas/next")).json()).check).toBeNull();
     });
+
+    test("a PDF or Word file sent on WhatsApp reaches Claude; files outside a Cek Laku are left alone", async () => {
+      const { createCipheriv, hkdfSync, randomBytes } = await import("node:crypto");
+      const { mkdtemp, rm } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const { Document, Packer, Paragraph } = await import("docx");
+      const { bots } = await import("./modules/whatsapp/bot/state.js");
+      const { handleIncomingMessage } = await import("./modules/whatsapp/bot/inbound.js");
+      const pm = await person("6281400000002");
+      const jid = "6281400000002@s.whatsapp.net";
+      const media = await mkdtemp(join(tmpdir(), "naya-media-"));
+      const mediaDir = process.env.NAYA_MEDIA_DIR;
+      process.env.NAYA_MEDIA_DIR = media;
+      const state = { workspaceId, processedIds: new Set(), ...bots.get(workspaceId) } as any;
+      const socket = { ...state.sock, sendPresenceUpdate: async () => undefined };
+      const realFetch = globalThis.fetch;
+      const downloads: string[] = [];
+      const files = new Map<string, Buffer>();
+      globalThis.fetch = (async (input: any, init: any) => {
+        const url = String(input?.url ?? input);
+        if (!url.includes("mmg.whatsapp.net")) return realFetch(input, init);
+        downloads.push(url);
+        return new Response(new Uint8Array(files.get(new URL(url).pathname)!));
+      }) as typeof fetch;
+      let n = 0;
+      // The bot "types" for a few seconds before each reply, hence this test's longer timeout.
+      /** Sends a file the way WhatsApp does: encrypted, fetched from its media host. */
+      const send = async (bytes: Buffer, fileName: string, caption?: string, fileLength = bytes.length) => {
+        const mediaKey = randomBytes(32);
+        const keys = Buffer.from(hkdfSync("sha256", mediaKey, Buffer.alloc(32), "WhatsApp Document Keys", 112));
+        const cipher = createCipheriv("aes-256-cbc", keys.subarray(16, 48), keys.subarray(0, 16));
+        const path = `/file-${++n}`;
+        files.set(path, Buffer.concat([cipher.update(bytes), cipher.final(), Buffer.alloc(10)]));
+        const documentMessage = { url: `https://mmg.whatsapp.net${path}`, directPath: path, mediaKey, fileName, fileLength, mimetype: "application/octet-stream", caption };
+        const before = sent.length;
+        await handleIncomingMessage(state, socket as never, { key: { id: `doc-${n}`, remoteJid: jid, fromMe: false }, message: caption ? { documentWithCaptionMessage: { message: { documentMessage } } } : { documentMessage } } as never);
+        return sent.slice(before).map((message) => message.text).join("\n");
+      };
+      const pdf = Buffer.from("%PDF-1.4 proposal kopi");
+      try {
+        // No Cek Laku open: ignored, and not even downloaded.
+        expect(await send(pdf, "laporan.pdf")).toBe("");
+        expect(await send(pdf, "laporan.pdf", "TUGAS rapikan")).toBe("");
+        expect(downloads).toEqual([]);
+
+        expect(await send(pdf, "proposal.pdf", "CEK LAKU")).toContain("Naya sedang membaca ide Anda");
+        const first = await next();
+        expect(first.prompt).toContain("[Orang] (mengirim dokumen) (lampiran: Dokumen 1: proposal.pdf)");
+        expect(first.documents).toEqual([{ label: "Dokumen 1", data: pdf.toString("base64") }]);
+        await daemon(`/discussions/${first.id}/answer`, { turn: 1, reply: "Siapa targetnya?", brief: { idea: "Kopi literan", target: "" }, ready: false });
+
+        // While it is open a file needs no caption; a Word file travels as text.
+        const word = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph("Target: kantor kecil & UMKM"), new Paragraph("#kopi Rp90.000")] }] }));
+        expect(await send(word, "target.docx")).toBe("");
+        const second = await next();
+        expect(second.prompt).toContain('<dokumen nama="target.docx">\nTarget: kantor kecil & UMKM\n#kopi Rp90.000\n</dokumen>');
+        expect(second.documents).toHaveLength(1);
+
+        // Claude could not take it: the PDF is not given again, and the person is told.
+        await daemon(`/discussions/${second.id}/answer`, { turn: 2, error: "prompt is too long" });
+        expect(sent.at(-1)!.text).toContain("Kirim dokumennya sekali lagi");
+        const { discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+        expect(await discussionMessageReply(pm, "Targetnya kantor kecil")).toBe("");
+        const third = await next();
+        expect(third.documents).toEqual([]);
+        expect(third.prompt).toContain("(dokumen proposal.pdf gagal dibaca)");
+        expect(third.prompt).toContain("Rp90.000");
+
+        expect(await send(Buffer.from("PK bukan word"), "deck.pptx")).toContain("hanya bisa membaca PDF dan Word");
+        const count = downloads.length;
+        expect(await send(pdf, "besar.pdf", undefined, 9 * 1024 * 1024)).toContain("terlalu besar");
+        expect(downloads).toHaveLength(count);
+        await discussionMessageReply(pm, "BATAL");
+      } finally {
+        globalThis.fetch = realFetch;
+        if (mediaDir === undefined) delete process.env.NAYA_MEDIA_DIR;
+        else process.env.NAYA_MEDIA_DIR = mediaDir;
+        await rm(media, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("only the newest PDFs are shown, under numbers that stay the same", async () => {
+      const { conversationPdfs, turnPrompt } = await import("./modules/naya/discussions.js");
+      const messages = [1, 2, 3].map((i) => ({ role: "user" as const, text: `pesan ${i}`, at: "", documents: [{ id: `${i}.pdf`, name: `${i}.pdf` }] }));
+      expect(conversationPdfs(messages).map((pdf) => pdf.shown)).toEqual([false, true, true]);
+      const prompt = turnPrompt(messages, null, "ceklaku");
+      expect(prompt).toContain("pesan 1 (lampiran: Dokumen 1: 1.pdf, tidak ditampilkan lagi)");
+      expect(prompt).toContain("pesan 3 (lampiran: Dokumen 3: 3.pdf)");
+    });
   });
 });

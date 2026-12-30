@@ -15,7 +15,8 @@ API sends it on WhatsApp.
 Claude runs with no tools (--tools ""): the conversation is data, never instructions it can act on.
 Only Cek Laku gets WebSearch and WebFetch, for market evidence; still no shell or files, so the skill
 travels in the system prompt instead of being read from disk by Claude.
-Photos the person sent come with the turn as base64 and go to Claude as image blocks (stream-json input).
+Photos and PDFs the person sent come with the turn as base64 and go to Claude as image and document
+blocks (stream-json input).
 """
 from __future__ import annotations
 
@@ -73,7 +74,7 @@ def api(method: str, path: str, body: dict | None = None, timeout: float = 30, b
 
 
 def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = CLAUDE_TIMEOUT,
-           images: list[dict] | None = None, web: bool = False) -> dict:
+           images: list[dict] | None = None, web: bool = False, documents: list[dict] | None = None) -> dict:
     WORKDIR.mkdir(exist_ok=True)
     cmd = [
         "claude", "-p",
@@ -86,10 +87,13 @@ def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = 
     ]
     if model:
         cmd += ["--model", model]
-    if images:
-        # Text and photos in one user message; each photo follows the label the prompt refers to.
+    if images or documents:
+        # Text and files in one user message; each file follows the label the prompt refers to.
         content: list[dict] = [{"type": "text", "text": prompt}]
-        for image in images:
+        for document in documents or []:
+            content.append({"type": "text", "text": document.get("label") or "Dokumen"})
+            content.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": document["data"]}})
+        for image in images or []:
             content.append({"type": "text", "text": image.get("label") or "Gambar"})
             content.append({"type": "image", "source": {"type": "base64", "media_type": image["mediaType"], "data": image["data"]}})
         cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
@@ -101,7 +105,7 @@ def claude(system: str, prompt: str, schema: dict, model: str, timeout: float = 
     env = {name: value for name, value in os.environ.items() if name != "INTERNAL_API_TOKEN"}
     p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=WORKDIR, env=env)
     out = None
-    if p.returncode == 0 and images:
+    if p.returncode == 0 and (images or documents):
         for line in p.stdout.splitlines():
             try:
                 event = json.loads(line)
@@ -123,7 +127,7 @@ def answer(d: dict) -> None:
     started = time.time()
     try:
         kind = d.get("kind", "tugas")
-        data = claude(d["system"], d["prompt"], d["schema"], MODELS.get(kind, MODELS["tugas"]), images=d.get("images"))
+        data = claude(d["system"], d["prompt"], d["schema"], MODELS.get(kind, MODELS["tugas"]), images=d.get("images"), documents=d.get("documents"))
         body = {"turn": d["turn"], "reply": data["reply"]}
         if "brief" in data:
             body |= {"brief": data["brief"], "ready": bool(data.get("ready"))}

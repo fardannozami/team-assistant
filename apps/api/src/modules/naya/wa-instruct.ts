@@ -8,7 +8,7 @@ import { ensureEmployeeAccount, type EmployeeRef } from "./accounts.js";
 import { hermesConfigured } from "./bridge.js";
 import { createInstruction } from "./instruct.js";
 import { cardPath } from "./notify.js";
-import { brandKey, discussionReply, pickBrand, splitBrand, startChat, startDiscussion, startIdea, type BrandList, type Instructor } from "./discussions.js";
+import { brandKey, discussionReply, hasOpenIdea, pickBrand, splitBrand, startChat, startDiscussion, startIdea, type BrandList, type Instructor, type SentDocument } from "./discussions.js";
 
 // "DISKUSI" over WhatsApp: a free chat with Naya for any member (discussions.ts); STOP ends it.
 // "CEK LAKU" over WhatsApp: an idea for the marketing council, from Owner, Admin or PM (discussions.ts).
@@ -46,7 +46,7 @@ export function isCekLakuKeyword(body: string): boolean {
   return IDEA_KEYWORD.test(body);
 }
 
-export { brandKey };
+export { brandKey, hasOpenIdea };
 
 export interface TugasMessage {
   title: string;
@@ -170,16 +170,16 @@ export async function diskusiReply(employee: EmployeeRef, text: string, images: 
 }
 
 /** The reply to "CEK LAKU ...": Naya gathers the idea first. Null when Naya is not set up here. */
-export async function cekLakuReply(employee: EmployeeRef, text: string, images: string[] = []): Promise<string | null> {
+export async function cekLakuReply(employee: EmployeeRef, text: string, images: string[] = [], document?: SentDocument): Promise<string | null> {
   if (!appUrl("naya")) return null;
   if (!isOperatorWorkspace(employee.workspaceId)) return "Cek Laku belum aktif di workspace ini.";
   const who = await nayaAccountOf(employee);
   if (typeof who === "string") return who;
   if (!nayaSees(who.role, "ideas")) return "Cek Laku hanya untuk Owner, Admin, dan PM.";
-  return startIdea(employee, who, text.replace(IDEA_KEYWORD, ""), images);
+  return startIdea(employee, who, text.replace(IDEA_KEYWORD, ""), images, document);
 }
 
 /** A message for an open discussion (or LANJUT); null when there is none or it is a known command, "" when Naya answers later. */
-export function discussionMessageReply(employee: EmployeeRef, body: string, images: string[] = []): Promise<string | null> {
-  return discussionReply(employee, body, () => brandsOf(employee.workspaceId), images);
+export function discussionMessageReply(employee: EmployeeRef, body: string, images: string[] = [], document?: SentDocument): Promise<string | null> {
+  return discussionReply(employee, body, () => brandsOf(employee.workspaceId), images, document);
 }

@@ -4,8 +4,8 @@ import { handleStandupMessage } from "../../standups/engine.js";
 import { handleCheckinMessage } from "../../checkins/engine.js";
 import { handleAdminMessage } from "../admin.js";
 import { isJobKeyword, isNayaKeyword, jobLoginReply, nayaLoginReply } from "../../naya/login.js";
-import { cekLakuReply, discussionMessageReply, diskusiReply, isCekLakuKeyword, isDiskusiKeyword, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
-import { inboundImage } from "./media.js";
+import { cekLakuReply, discussionMessageReply, diskusiReply, hasOpenIdea, isCekLakuKeyword, isDiskusiKeyword, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
+import { documentCaption, inboundDocument, inboundImage } from "./media.js";
 import { replyText } from "./send.js";
 import { withAuditContext } from "../../../lib/audit-context.js";
 import { loggableError } from "../../../lib/log-error.js";
@@ -27,6 +27,19 @@ async function senderPhone(workspaceId: string, socket: Socket, msg: WAMessage, 
     }
   }
   return String(phone).replace(/@lid$/, "").replace(/:\d+$/, "").trim();
+}
+
+/**
+ * A file that is not an image is for Cek Laku only: with CEK LAKU as its caption, or sent while one is
+ * open. Null for any other file, which the bot leaves alone and does not download.
+ */
+async function documentReply(state: BotState, socket: Socket, msg: WAMessage, employee: Employee, caption: string): Promise<string | null> {
+  const opens = isCekLakuKeyword(caption);
+  const other = isNayaKeyword(caption) || isJobKeyword(caption) || isTugasKeyword(caption) || isDiskusiKeyword(caption);
+  if (!opens && (other || !(await hasOpenIdea(employee)))) return null;
+  const read = await inboundDocument(state.workspaceId, socket, msg);
+  if ("error" in read) return read.error;
+  return opens ? cekLakuReply(employee, caption, [], read.document) : discussionMessageReply(employee, caption, [], read.document);
 }
 
 /** Tries each handler in turn for a registered employee; returns the reply. */
@@ -110,7 +123,9 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
       logger.info({ workspaceId, phone }, "Incoming message from inactive employee");
     }
 
+    const caption = employee ? documentCaption(msg) : null;
     const reply = await withAuditContext({ source: "whatsapp", employeeId: employee?.id }, async () =>
+      employee && caption !== null ? documentReply(state, socket, msg, employee, caption) :
       (employee && isNayaKeyword(body) ? await nayaLoginReply(employee) : null) ??
       (employee && isJobKeyword(body) ? await jobLoginReply(employee) : null) ??
       (employee && isTugasKeyword(body) ? await tugasReply(employee, body, images) : null) ??

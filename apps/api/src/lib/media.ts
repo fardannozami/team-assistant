@@ -7,6 +7,7 @@ import { NAYA_IMAGE_ID } from "@repo/shared";
 // disk under an id; messages and cards keep only the id ("[gambar:<id>]" in a card's text, see
 // @repo/shared naya-images), and whoever hands them to a model loads them back as base64. Files
 // older than a quarter are pruned: a card is reviewed and reworked well within that.
+// PDFs for a CEK LAKU are kept the same way, under ids of their own that no card accepts.
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
@@ -14,11 +15,17 @@ export type ImageType = (typeof IMAGE_TYPES)[number];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Images handed to a model in one turn, newest first: each costs tokens. */
 export const MAX_TURN_IMAGES = 5;
+/** With two of these and a few photos a turn stays under the 32 MB Claude takes in one request. */
+export const MAX_PDF_BYTES = 8 * 1024 * 1024;
+/** PDFs handed to a model in one turn, newest first: each page costs about 1,500 tokens. */
+export const MAX_TURN_PDFS = 2;
 const KEEP_MS = 90 * 24 * 60 * 60_000;
 const PRUNE_EVERY_MS = 6 * 60 * 60_000;
 
 const EXTENSIONS: Record<ImageType, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 const ID = new RegExp(`^${NAYA_IMAGE_ID.source}$`);
+
+const PDF_ID = /^[0-9a-f-]{36}\.pdf$/;
 
 export type StoredImage = { id: string; mediaType: ImageType; data: string };
 
@@ -63,6 +70,25 @@ export async function loadImages(ids: string[]): Promise<StoredImage[]> {
   return (await Promise.all(ids.map(loadImage))).filter((image): image is StoredImage => image !== null);
 }
 
+/** Whether these are the bytes of a PDF; its header may follow a little junk. */
+export const isPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 1024)).includes("%PDF-");
+
+/** Stores a PDF and returns its id. */
+export async function savePdf(bytes: Uint8Array): Promise<string> {
+  const id = `${randomUUID()}.pdf`;
+  await mkdir(mediaDir(), { recursive: true });
+  await Bun.write(join(mediaDir(), id), bytes);
+  void pruneOld();
+  return id;
+}
+
+/** A PDF as base64, or null when it is gone (pruned) or the id is not one of ours. */
+export async function loadPdf(id: string): Promise<string | null> {
+  if (!PDF_ID.test(id)) return null;
+  const file = Bun.file(join(mediaDir(), id));
+  return (await file.exists()) ? Buffer.from(await file.arrayBuffer()).toString("base64") : null;
+}
+
 export const dataUrl = (image: StoredImage) => `data:${image.mediaType};base64,${image.data}`;
 
 let lastPrune = 0;
@@ -71,7 +97,7 @@ async function pruneOld(now = Date.now()) {
   lastPrune = now;
   try {
     for (const name of await readdir(mediaDir())) {
-      if (!ID.test(name)) continue;
+      if (!ID.test(name) && !PDF_ID.test(name)) continue;
       const path = join(mediaDir(), name);
       if (now - (await stat(path)).mtimeMs > KEEP_MS) await rm(path, { force: true });
     }
