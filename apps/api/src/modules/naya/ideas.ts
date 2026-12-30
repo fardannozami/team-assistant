@@ -1,15 +1,17 @@
 import { Hono, type Context } from "hono";
-import { nayaIdeaAnswerSchema, nayaIdeaSchema, nayaSees } from "@repo/shared";
+import { nayaIdeaAnswerSchema, nayaIdeaSchema, nayaSees, type NayaIdeaInput } from "@repo/shared";
 import { createDbClient, nayaIdeaChecks, users } from "@repo/database";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { audit, requireInternalOrRole, requireRole } from "../auth/index.js";
 import { parseWith } from "../../lib/validate.js";
 import { HttpError } from "../../lib/http-error.js";
 import { getActorId, getActorRole, getWorkspaceId } from "../../lib/tenant.js";
+import { notifyIdeaOutcome } from "./idea-notice.js";
 
 // Cek Laku: Owner, Admin and PM put in an idea and its target market; claude-worker/discuss.py on the
 // host long-polls /next with the internal token, has Claude Code hold a marketing council (the
-// marketing-council skill) on it, and posts the outcome to /:id/answer.
+// marketing-council skill) on it, and posts the outcome to /:id/answer. CEK LAKU over WhatsApp
+// (discussions.ts) puts its ideas in the same queue; idea-notice.ts tells the sender how it ended.
 
 const db = createDbClient(
   process.env.DATABASE_URL ?? "postgres://teamassistant:teamassistant@localhost:5432/teamassistant",
@@ -38,10 +40,12 @@ const internalOnly = async (c: Context<any, string>, next: () => Promise<void>) 
  * poll: with the daemon gone for good, a check would otherwise stay running, beyond retry and delete.
  */
 async function failStale(workspaceId: string) {
-  await db
+  const failed = await db
     .update(nayaIdeaChecks)
     .set({ status: "failed", error: "Claude berhenti sebelum selesai. Klik Cek ulang.", finishedAt: new Date() })
-    .where(and(eq(nayaIdeaChecks.workspaceId, workspaceId), eq(nayaIdeaChecks.status, "running"), lt(nayaIdeaChecks.startedAt, new Date(Date.now() - STALE_RUN_MS))));
+    .where(and(eq(nayaIdeaChecks.workspaceId, workspaceId), eq(nayaIdeaChecks.status, "running"), lt(nayaIdeaChecks.startedAt, new Date(Date.now() - STALE_RUN_MS))))
+    .returning({ id: nayaIdeaChecks.id });
+  for (const { id } of failed) notifyIdeaOutcome(id);
 }
 const sweep = async (c: Context<any, string>, next: () => Promise<void>) => {
   await failStale(getWorkspaceId(c));
@@ -59,8 +63,10 @@ async function findCheck(c: Context) {
   return row;
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /** Runs `write` unless the workspace already has its fill of waiting checks. */
-async function withinQueue(workspaceId: string, write: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<void>) {
+async function withinQueue(workspaceId: string, write: (tx: Tx) => Promise<void>) {
   await db.transaction(async (tx) => {
     // Serializes count + write per workspace, so concurrent requests cannot pass the cap together.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`naya-idea:${workspaceId}`}))`);
@@ -71,6 +77,17 @@ async function withinQueue(workspaceId: string, write: (tx: Parameters<Parameter
     if ((pending?.count ?? 0) >= MAX_PENDING) throw new HttpError(409, `Sudah ada ${MAX_PENDING} ide dalam antrean. Tunggu sampai ada yang selesai.`);
     await write(tx);
   });
+}
+
+/** Queues an idea; `alongside` writes in the same transaction. Throws HttpError 409 when the queue is full. */
+export async function createIdeaCheck(workspaceId: string, actorId: string | null, input: NayaIdeaInput, alongside?: (tx: Tx, id: string) => Promise<void>): Promise<string> {
+  const id = crypto.randomUUID();
+  await withinQueue(workspaceId, async (tx) => {
+    await tx.insert(nayaIdeaChecks).values({ id, workspaceId, ...input, createdBy: actorId });
+    await alongside?.(tx, id);
+  });
+  await audit(workspaceId, actorId, "naya.idea.create", "naya_idea_check", id);
+  return id;
 }
 
 /* ---------- claude-worker/discuss.py (x-internal-token + x-workspace-id) ---------- */
@@ -127,6 +144,7 @@ ideasApi.post("/:id/answer", ...daemon, async (c) => {
     .returning({ id: nayaIdeaChecks.id });
   if (!saved.length) throw new HttpError(409, "Cek ini tidak sedang berjalan.");
   await audit(row.workspaceId, null, `naya.idea.${answer.status}`, "naya_idea_check", row.id);
+  notifyIdeaOutcome(row.id);
   return c.json({ ok: true });
 });
 
@@ -154,14 +172,7 @@ ideasApi.get("/", ...people, async (c) => {
 
 ideasApi.post("/", ...people, async (c) => {
   const input = parseWith(nayaIdeaSchema, await c.req.json());
-  const workspaceId = getWorkspaceId(c);
-  const actorId = getActorId(c);
-  const id = crypto.randomUUID();
-  await withinQueue(workspaceId, async (tx) => {
-    await tx.insert(nayaIdeaChecks).values({ id, workspaceId, ...input, createdBy: actorId });
-  });
-  await audit(workspaceId, actorId, "naya.idea.create", "naya_idea_check", id);
-  return c.json({ id }, 201);
+  return c.json({ id: await createIdeaCheck(getWorkspaceId(c), getActorId(c), input) }, 201);
 });
 
 ideasApi.get("/:id", ...people, async (c) => {

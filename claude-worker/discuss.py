@@ -2,7 +2,8 @@
 """Naya's side of WhatsApp conversations, answered by Claude Code on the host.
 
 TUGAS: before a task reaches the agents, Naya talks it through and keeps a draft brief, which KIRIM
-sends to the Kanban. DISKUSI: any member chats with Naya until STOP. Fallback: when the workspace's AI
+sends to the Kanban. DISKUSI: any member chats with Naya until STOP. CEK LAKU: Naya gathers an idea and
+its target market for the council below. Fallback: when the workspace's AI
 provider (e.g. Gemini) keeps failing, the WhatsApp assistant's turn comes here instead; Claude answers
 with a reply or one tool to call, and the API runs the tool and carries on. Cek Laku: an idea and its
 target market from Naya's web page go before a marketing council (skills/marketing-council). This daemon runs all the time

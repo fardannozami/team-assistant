@@ -1,4 +1,4 @@
-import { nayaCan, withImageMarkers } from "@repo/shared";
+import { nayaCan, nayaSees, withImageMarkers } from "@repo/shared";
 import { createDbClient, nayaBrands, roles, users } from "@repo/database";
 import { asc, eq } from "drizzle-orm";
 import { appUrl, createLoginLink, HANDOVER_LINK_TTL_MS } from "../auth/login-links.js";
@@ -8,9 +8,10 @@ import { ensureEmployeeAccount, type EmployeeRef } from "./accounts.js";
 import { hermesConfigured } from "./bridge.js";
 import { createInstruction } from "./instruct.js";
 import { cardPath } from "./notify.js";
-import { brandKey, discussionReply, pickBrand, splitBrand, startChat, startDiscussion, type BrandList, type Instructor } from "./discussions.js";
+import { brandKey, discussionReply, pickBrand, splitBrand, startChat, startDiscussion, startIdea, type BrandList, type Instructor } from "./discussions.js";
 
 // "DISKUSI" over WhatsApp: a free chat with Naya for any member (discussions.ts); STOP ends it.
+// "CEK LAKU" over WhatsApp: an idea for the marketing council, from Owner, Admin or PM (discussions.ts).
 // "TUGAS" over WhatsApp: an instruction to Naya from Owner, Admin or PM, the same as the dashboard's
 // "Instruksi ke Naya". It is talked through with Naya first (discussions.ts) and goes to the agents
 // on KIRIM; "TUGAS LANGSUNG" sends it straight away. The first line is the title, the next lines the
@@ -36,6 +37,13 @@ const CHAT_KEYWORD = /^\s*DISKUSI(?=\s|:|$)[\s:]*/i;
 
 export function isDiskusiKeyword(body: string): boolean {
   return CHAT_KEYWORD.test(body);
+}
+
+/** "CEK LAKU [ide]": the idea and its target market go to Cek Laku. */
+const IDEA_KEYWORD = /^\s*CEK[\s-]*LAKU(?=\s|:|$)[\s:]*/i;
+
+export function isCekLakuKeyword(body: string): boolean {
+  return IDEA_KEYWORD.test(body);
 }
 
 export { brandKey };
@@ -159,6 +167,16 @@ export async function diskusiReply(employee: EmployeeRef, text: string, images: 
   const who = await nayaAccountOf(employee);
   if (typeof who === "string") return who;
   return startChat(employee, who, text.replace(CHAT_KEYWORD, ""), await brandsOf(employee.workspaceId), images);
+}
+
+/** The reply to "CEK LAKU ...": Naya gathers the idea first. Null when Naya is not set up here. */
+export async function cekLakuReply(employee: EmployeeRef, text: string, images: string[] = []): Promise<string | null> {
+  if (!appUrl("naya")) return null;
+  if (!isOperatorWorkspace(employee.workspaceId)) return "Cek Laku belum aktif di workspace ini.";
+  const who = await nayaAccountOf(employee);
+  if (typeof who === "string") return who;
+  if (!nayaSees(who.role, "ideas")) return "Cek Laku hanya untuk Owner, Admin, dan PM.";
+  return startIdea(employee, who, text.replace(IDEA_KEYWORD, ""), images);
 }
 
 /** A message for an open discussion (or LANJUT); null when there is none or it is a known command, "" when Naya answers later. */

@@ -82,6 +82,17 @@ describe('Cek Laku page', { timeout: 20_000 }, () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  it('opens the check a WhatsApp link names, and drops it from the address on closing', async () => {
+    const id = '3f0c1a52-9f0e-4d0a-8a53-1f2e3d4c5b6a'
+    window.location.hash = `#/ideas/${id}`
+    await mount([{ ...DONE, id }])
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Perlu bukti mau bayar.')
+    await click(document.querySelector<HTMLElement>('[aria-label^="Tutup "]'))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(window.location.hash).toBe('#/ideas')
+    window.location.hash = ''
+  })
+
   it('explains a total held down by one fatal aspect, and only then', async () => {
     const aspects = [{ name: 'Permintaan pasar', score: 30, max: 30, reason: '', fatal: false }, { name: 'Untung per penjualan', score: 4, max: 20, reason: '', fatal: true }, { name: 'Kemampuan bayar', score: 15, max: 15, reason: '', fatal: false }]
     await mount([{ ...DONE, score: 44, criteria: aspects }])

@@ -337,5 +337,99 @@ describe.skipIf(!url)("instructions over WhatsApp", () => {
       expect(row).toMatchObject({ kind: "tugas", status: "sent" });
     });
   });
-});
 
+  describe("CEK LAKU: an idea for the marketing council", () => {
+    const daemon = (path: string, body?: unknown) =>
+      app.request(`/naya${path}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { "content-type": "application/json", "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "dev-internal-token", "x-workspace-id": workspaceId } });
+    const next = async () => (await (await daemon("/discussions/next")).json()).discussion;
+    const person = async (phone: string) => {
+      const { eq } = await import("drizzle-orm");
+      return (await db.select().from(schema.employees).where(eq(schema.employees.phone, phone)))[0];
+    };
+    /** The notice goes out after the daemon's request is answered. */
+    const notice = async (before: number) => {
+      for (let i = 0; i < 100 && sent.length === before; i++) await Bun.sleep(20);
+      return sent.slice(before);
+    };
+    const outcome = { status: "done", score: 58, criteria: [], summary: "Uji dulu ke 10 kantor.", advisors: ["April Dunford"], report: "## Sidang" };
+
+    test("the keyword, and who may use it", async () => {
+      const { cekLakuReply, isCekLakuKeyword } = await import("./modules/naya/wa-instruct.js");
+      expect(["CEK LAKU", "cek laku: kopi", "Ceklaku kopi", "cek-laku kopi"].map(isCekLakuKeyword)).toEqual([true, true, true, true]);
+      expect(["cek lakukan ini", "tolong cek laku", "cek"].map(isCekLakuKeyword)).toEqual([false, false, false]);
+      expect(await cekLakuReply(await person("6281400000001"), "CEK LAKU kopi literan")).toBe("Cek Laku hanya untuk Owner, Admin, dan PM.");
+    });
+
+    test("a photo and a target market become one check, and its sender hears the outcome", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { cekLakuReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      const pm = await person("6281400000002");
+      const jid = "6281400000002@s.whatsapp.net";
+      expect(await cekLakuReply(pm, "CEK LAKU", ["b4b4b4b4-0000-4000-8000-000000000001.jpg"])).toContain("Naya sedang membaca ide Anda");
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("masih membaca");
+
+      const turn = await next();
+      expect(turn).toMatchObject({ kind: "ceklaku", turn: 1 });
+      expect(turn.schema.properties.brief.required).toEqual(["idea", "target"]);
+      expect(turn.system).toContain("jangan memberi skor");
+      expect(turn.prompt).toContain("(mengirim gambar) (lampiran: Gambar 1)");
+      await daemon(`/discussions/${turn.id}/answer`, { turn: 1, reply: "Siapa target marketnya?", brief: { idea: "Kopi literan langganan, Rp90.000 per liter", target: "" }, ready: false });
+      expect(sent.at(-1)!.text).toContain("*Target market:* (belum ada)");
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("Isi target market.");
+
+      // A line starting with # is part of the idea, not a brand.
+      expect(await discussionMessageReply(pm, "Kantor kecil di Surabaya\n#kopiliteran")).toBe("");
+      const second = await next();
+      expect(second.prompt).toContain("#kopiliteran");
+      expect(second.prompt).toContain("Rp90.000");
+      await daemon(`/discussions/${second.id}/answer`, { turn: 2, reply: "Siap, balas KIRIM.", brief: { idea: "Kopi literan langganan, Rp90.000 per liter", target: "Kantor kecil di Surabaya" }, ready: true });
+      expect(sent.at(-1)!.text).toContain("*Target market:* Kantor kecil di Surabaya");
+
+      // KIRIM twice at once makes one check.
+      const replies = await Promise.all([discussionMessageReply(pm, "KIRIM"), discussionMessageReply(pm, "KIRIM")]);
+      expect(replies.filter((reply) => reply?.includes("masuk antrean"))).toHaveLength(1);
+      const checks = await db.select().from(schema.nayaIdeaChecks).where(eq(schema.nayaIdeaChecks.workspaceId, workspaceId));
+      expect(checks).toHaveLength(1);
+      expect(checks[0]).toMatchObject({ idea: "Kopi literan langganan, Rp90.000 per liter", target: "Kantor kecil di Surabaya", status: "queued" });
+      expect(checks[0].createdBy).not.toBeNull();
+
+      const id = checks[0].id;
+      expect((await (await daemon("/ideas/next")).json()).check.id).toBe(id);
+      const before = sent.length;
+      expect((await daemon(`/ideas/${id}/answer`, outcome)).status).toBe(200);
+      const [message, ...more] = await notice(before);
+      expect(more).toEqual([]);
+      expect(message!.jid).toBe(jid);
+      expect(message!.text).toContain("*Perlu validasi* · skor 58/100");
+      expect(message!.text).toContain("Uji dulu ke 10 kantor.");
+      expect(message!.text).toContain(encodeURIComponent(`/ideas/${id}`));
+    });
+
+    test("a failed check is told too; one from the web page is not; BATAL sends nothing", async () => {
+      const { createIdeaCheck } = await import("./modules/naya/ideas.js");
+      const { cekLakuReply, discussionMessageReply } = await import("./modules/naya/wa-instruct.js");
+      const pm = await person("6281400000002");
+      expect(await cekLakuReply(pm, "CEK LAKU")).toContain("Ide apa yang mau dicek?");
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("Belum ada ide");
+      expect(await discussionMessageReply(pm, "Katering diet untuk karyawan kantor")).toBe("");
+      const turn = await next();
+      await daemon(`/discussions/${turn.id}/answer`, { turn: 1, reply: "Siap.", brief: { idea: "Katering diet kantor", target: "Karyawan kantor" }, ready: true });
+      expect(await discussionMessageReply(pm, "KIRIM")).toContain("masuk antrean");
+      const { id } = (await (await daemon("/ideas/next")).json()).check;
+      let before = sent.length;
+      await daemon(`/ideas/${id}/answer`, { status: "failed", error: "Waktu habis." });
+      expect((await notice(before))[0]!.text).toContain("Cek Laku gagal");
+
+      const web = await createIdeaCheck(workspaceId, null, { idea: "Ide dari halaman web", target: "Kantor" });
+      await daemon("/ideas/next");
+      before = sent.length;
+      await daemon(`/ideas/${web}/answer`, outcome);
+      await Bun.sleep(200);
+      expect(sent).toHaveLength(before);
+
+      await cekLakuReply(pm, "CEK LAKU sewa kursi kantor");
+      expect(await discussionMessageReply(pm, "BATAL")).toContain("Cek Laku dibatalkan");
+      expect((await (await daemon("/ideas/next")).json()).check).toBeNull();
+    });
+  });
+});

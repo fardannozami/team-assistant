@@ -367,7 +367,8 @@ export const nayaBrands = pgTable(
 
 /**
  * A conversation with Naya over WhatsApp (Claude Code on the host): a TUGAS talked through before it
- * becomes a card, or a DISKUSI, a free chat any member may start (kind "tugas" | "diskusi").
+ * becomes a card, or a DISKUSI, a free chat any member may start (kind "tugas" | "diskusi"),
+ * or a CEK LAKU, an idea gathered for the marketing council (kind "ceklaku"; `task_id` is then its check).
  * open | sent (became a card) | cancelled | closed (timed out or a standup came; LANJUT reopens it).
  * `turns` counts the person's messages, `briefTurn` the ones Naya has answered: more turns than
  * that is a turn waiting for Naya.
@@ -387,7 +388,7 @@ export const nayaDiscussions = pgTable(
     brandId: uuid("brand_id").references(() => nayaBrands.id, { onDelete: "set null" }),
     /** [{ role: "user" | "naya", text, at }] */
     messages: jsonb("messages").notNull().default([]),
-    /** The brief as Naya last wrote it: { title, body }. */
+    /** The brief as Naya last wrote it: { title, body }, or { idea, target } for "ceklaku". */
     brief: jsonb("brief"),
     turns: integer("turns").notNull().default(0),
     briefTurn: integer("brief_turn").notNull().default(0),

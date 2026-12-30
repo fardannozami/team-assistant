@@ -4,7 +4,7 @@ import { handleStandupMessage } from "../../standups/engine.js";
 import { handleCheckinMessage } from "../../checkins/engine.js";
 import { handleAdminMessage } from "../admin.js";
 import { isJobKeyword, isNayaKeyword, jobLoginReply, nayaLoginReply } from "../../naya/login.js";
-import { discussionMessageReply, diskusiReply, isDiskusiKeyword, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
+import { cekLakuReply, discussionMessageReply, diskusiReply, isCekLakuKeyword, isDiskusiKeyword, isTugasKeyword, tugasReply } from "../../naya/wa-instruct.js";
 import { inboundImage } from "./media.js";
 import { replyText } from "./send.js";
 import { withAuditContext } from "../../../lib/audit-context.js";
@@ -115,7 +115,8 @@ export async function handleIncomingMessage(state: BotState, socket: Socket, msg
       (employee && isJobKeyword(body) ? await jobLoginReply(employee) : null) ??
       (employee && isTugasKeyword(body) ? await tugasReply(employee, body, images) : null) ??
       (employee && isDiskusiKeyword(body) ? await diskusiReply(employee, body, images) : null) ??
-      // An open TUGAS discussion takes the message ("" = Naya answers in a moment).
+      (employee && isCekLakuKeyword(body) ? await cekLakuReply(employee, body, images) : null) ??
+      // An open discussion takes the message ("" = Naya answers in a moment).
       (employee && (body.trim() || images.length) ? await discussionMessageReply(employee, body, images) : null) ??
       // Admin commands are text; a photo goes on to the assistant.
       (images.length ? null : await handleAdminMessage({ workspaceId, phone, body, employee, roleName })) ??

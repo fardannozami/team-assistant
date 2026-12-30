@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { orderedStatuses } from './format.ts'
 import { mergeRefresh } from './request-state.ts'
-import { canOpen, cardFromHash, navigation, pageFromHash, pageSlug } from './routes.ts'
+import { canOpen, cardFromHash, ideaFromHash, navigation, pageFromHash, pageSlug } from './routes.ts'
 
 describe('hash routing', () => {
   it('round-trips every page and falls back to the Office home', () => {
@@ -27,6 +27,10 @@ describe('hash routing', () => {
     expect(pageFromHash('#/my-tasks/default/t_9')).toBe('My Tasks')
     expect(cardFromHash('#/my-tasks/default/t_9')).toEqual({ board: 'default', id: 't_9' })
     expect(cardFromHash('#/my-tasks')).toBeNull()
+    const id = '3f0c1a52-9f0e-4d0a-8a53-1f2e3d4c5b6a'
+    expect(pageFromHash(`#/ideas/${id}`)).toBe('Ideas')
+    expect(ideaFromHash(`#/ideas/${id}`)).toBe(id)
+    expect(ideaFromHash('#/ideas')).toBeUndefined()
   })
 })
 

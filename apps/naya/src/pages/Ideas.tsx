@@ -1,10 +1,11 @@
 import { ChevronRight, Clock, LoaderCircle, Plus, RefreshCw, Search, TriangleAlert } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, CARD_ICON, CONTROL_ICON, Dialog, Input } from '../components/ny-ui/index.ts'
 import { StatePanel } from '../design/ny-ui.tsx'
 import { COMPACT, useMediaQuery } from '../design/use-media-query.ts'
 import { formatDateTime, formatRelative, formatTime } from '../format.ts'
 import { usePolling } from '../polling.ts'
+import { ideaFromHash } from '../routes.ts'
 import { categoryOf, EMPTY_DRAFT, IDEA_CATEGORIES, IDEA_FORM_LEAD, IDEA_STATUS_META, isPending, searchIdeas, verdictOf, type IdeaCategory, type IdeaSummary } from './ideas/idea-model.ts'
 import { IdeaDetail } from './ideas/IdeaDetail.tsx'
 import { IdeaForm } from './ideas/IdeaForm.tsx'
@@ -42,7 +43,13 @@ function IdeaCard({ check, onOpen }: { check: IdeaSummary; onOpen: (id: string) 
 
 export function Ideas() {
   const compact = useMediaQuery(COMPACT)
-  const [open, setOpen] = useState<string>()
+  // A WhatsApp link names the check to open (#/ideas/<id>); closing it takes the name out of the address again.
+  const [open, setOpen] = useState(() => ideaFromHash(window.location.hash))
+  useEffect(() => {
+    const onHashChange = () => { const id = ideaFromHash(window.location.hash); if (id) setOpen(id) }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
   const [composing, setComposing] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [query, setQuery] = useState('')
@@ -53,7 +60,10 @@ export function Ideas() {
   const checks = list.status === 'ready' ? list.data.checks : []
   const pending = checks.some(isPending)
   if (pending !== busy) setBusy(pending)
-  const close = useCallback(() => setOpen(undefined), [])
+  const close = useCallback(() => {
+    if (ideaFromHash(window.location.hash)) window.history.replaceState(null, '', '#/ideas')
+    setOpen(undefined)
+  }, [])
   const returnFocus = useCallback(() => (open ? document.querySelector<HTMLElement>(`[data-idea-id="${CSS.escape(open)}"]`) : null), [open])
 
   const reset = () => { setQuery(''); setCategory(undefined) }

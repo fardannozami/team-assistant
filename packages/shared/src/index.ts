@@ -659,7 +659,11 @@ export type NayaInstruction = z.infer<typeof nayaInstructionSchema>;
 export const nayaDiscussionAnswerSchema = z.object({
   turn: z.number().int().min(1),
   reply: z.string().trim().min(1).max(4000).optional(),
-  brief: z.object({ title: z.string().trim().min(1).max(500), body: z.string().max(20_000) }).optional(),
+  /** A TUGAS's brief, or for CEK LAKU the idea and its target market (empty while unknown). */
+  brief: z.union([
+    z.object({ title: z.string().trim().min(1).max(500), body: z.string().max(20_000) }),
+    z.object({ idea: z.string().max(20_000), target: z.string().max(5_000) }),
+  ]).optional(),
   ready: z.boolean().optional(),
   error: z.string().max(2000).optional(),
 });

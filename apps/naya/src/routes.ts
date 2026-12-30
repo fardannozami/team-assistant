@@ -60,6 +60,11 @@ export function cardFromHash(hash: string): { board: string; id: string } | null
   }
 }
 
+/** A check named in the address, as WhatsApp links give it: `#/ideas/<id>`. */
+export function ideaFromHash(hash: string): string | undefined {
+  return /^#\/?ideas\/([0-9a-f-]{36})$/i.exec(hash)?.[1]
+}
+
 /** The address of a card in Tugas Saya (what WhatsApp links and "Lanjut" open). */
 export function cardHash(board: string, id: string): string {
   return `#/my-tasks/${encodeURIComponent(board)}/${encodeURIComponent(id)}`
